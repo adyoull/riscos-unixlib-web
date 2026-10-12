@@ -1,4 +1,11 @@
-# riscos-unixlib
+# riscos-unixlib-web
+
+> **Experimental. For the RISC OS web browser port only.** This is a
+> separate copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib)
+> (itself an unofficial fork of GCCSDK's UnixLib) where the changes the
+> browser engine needs are tried first. It is linked statically into the
+> browser and nothing else. Don't install it in a toolchain or use it for
+> other programs: use riscos-unixlib. What's here and why: [WEB.md](WEB.md).
 
 > **This is an unofficial fork of GCCSDK's UnixLib.** It is not made,
 > released or supported by the GCCSDK developers. Its version numbers
@@ -15,7 +22,7 @@ changes, so every port links against the same library.
 
 AI (Anthropic's Claude) has been used as a coding assistant on this fork.
 
-**Version: UnixLib 5.0.3.7 (pre-release 5.0.3.7-rc2).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
+**Version: UnixLib 5.0.3.4-web1 (experimental, browser only; see WEB.md).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
 from [jhamby/riscos-gccsdk](https://github.com/jhamby/riscos-gccsdk) at
 `64c6f81` (2023-08-11). The first commit is that copy, unchanged; every change
 after it is a separate commit.

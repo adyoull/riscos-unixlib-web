@@ -5,6 +5,17 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.4-web1 (2026-10-12, experimental, browser only, tag v5.0.3.4-web1)
+
+The first build of riscos-unixlib-web (see WEB.md). The code is exactly
+riscos-unixlib's 5.0.3.4-rc1, which riscos-unixlib withdrew on 2026-10-11
+before it ran on RISC OS (its commit a5c2382 and MODIFICATIONS section 7
+there). The web browser needs these fixes (processor count, pthread_once,
+timed condition waits, semaphores, .fini_array), so they are tried here,
+linked statically into the browser only. Not yet run on RISC OS. Only the
+version strings and the documents differ from 5.0.3.4-rc1.
+
+## 5.0.3.4-rc1 (2026-10-11, pre-release, tag v5.0.3.4-rc1)
 ## 5.0.3.7-rc2 (2026-11-06, pre-release, tag v5.0.3.7-rc2)
 
 5.0.3.7-rc1 plus Q2. Not yet run on RISC OS. libtool `-version-info`

@@ -30,6 +30,7 @@ mkdir -p "$M/!System/310/Modules"
 cp "$B/pthticker" "$M/!System/310/Modules/PThrTicker,ffa"
 case $TAG in
   *-rc*) STATUS="** Pre-release: not yet tested on RISC OS hardware. **" ;;
+  *-web*) STATUS="** riscos-unixlib-web: experimental, for the web browser port only. **" ;;
   *) STATUS= ;;
 esac
 awk -v v="$MODVER" -v t="$TAG" -v st="$STATUS" \
