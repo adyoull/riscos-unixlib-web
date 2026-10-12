@@ -18,6 +18,12 @@ for p in dsptest miditest nosound ejtest fsrotest tickertest schedtest lfstest h
   GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/$p.elf >/dev/null
   "$ELF2AIF" -e out/$p.elf $O/$p,ff8
 done
+# thumbtest: C plus Thumb-2/ARM assembly (riscos-unixlib-web)
+VER0=$(git --no-optional-locks describe --tags 2>/dev/null | sed 's/^v//')
+arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection -DTHUMBTEST_VERSION="\"${VER0:-unknown}\"" \
+  -isystem ../../libunixlib/include -L$L thumbtest.c thumbasm.S -o out/thumbtest.elf -lm
+GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/thumbtest.elf >/dev/null
+"$ELF2AIF" -e out/thumbtest.elf $O/thumbrun,ff8
 # C++ tests
 for p in finitest; do
   arm-riscos-gnueabihf-g++ -O2 -static -fstack-clash-protection -isystem ../../libunixlib/include -L$L $p.cc -o out/$p.elf -lm
@@ -45,4 +51,11 @@ cp ReadMe $O/ReadMe,fff
 dups=$(ls $O | sed 's/,[0-9a-f][0-9a-f][0-9a-f]$//' | tr A-Z a-z | sort | uniq -d)
 [ -z "$dups" ] || { echo "names clash on RISC OS: $dups" >&2; exit 1; }
 python3 ../../tools/mkrozip.py out/UnixLibTests.zip $O
+# ThumbTest.zip: just the Thumb-2 tests, for the web browser port
+T=out/ThumbTest
+mkdir -p $T
+cp $O/thumbrun,ff8 $O/Thumb*,feb $T/
+cp ThumbReadMe $T/ReadMe,fff
+python3 ../../tools/mkrozip.py out/ThumbTest.zip $T
+ls -l out/ThumbTest.zip
 ls -l out/UnixLibTests.zip

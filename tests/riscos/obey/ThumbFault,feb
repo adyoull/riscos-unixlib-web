@@ -1,0 +1,5 @@
+| A load from unmapped memory in ARM, then Thumb-2: reported as
+| SIGSEGV?  May stop the program: if it does, send the screen
+Set UST$Dir <Obey$Dir>
+WimpSlot -min 8000K
+Run <UST$Dir>.thumbrun fault

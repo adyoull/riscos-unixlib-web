@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## Unreleased
+
+- **ThumbTest (tests only; the library is unchanged).** WebKit's JavaScript
+  JIT on 32-bit ARM makes Thumb-2 code only, and RISC OS doesn't use Thumb.
+  New Pi test program `thumbrun` (`tests/riscos/thumbtest.c`,
+  `thumbasm.S`; Obey files ThumbTest, ThumbWimp, ThumbStack, ThumbFault;
+  also packed alone as ThumbTest.zip): Thumb-2 calling C and back; 3
+  Thumb-2 and 2 ARM threads in register-, flag-, IT- and VFP-heavy loops
+  switched by the ticker, checked against the ARM copy of the same loop;
+  code made at run time in mmap/static/malloc memory with
+  OS_SynchroniseCodeAreas, changed and run again; the same threads with
+  Wimp_Poll in between; never-used stack pages touched from Thumb-2 (the
+  PRM: data aborts from Thumb go straight to the abort environment
+  handler, which is where ARMEABISupport maps stack pages); and SIGSEGV
+  from a Thumb-2 load. Checked under qemu-arm (arm-linux-gnueabihf build);
+  mutants caught (a changed Thumb-2 loop instruction; a JIT copy not
+  really rewritten). Not yet run on RISC OS.
+
 ## 5.0.3.4-web1 (2026-10-12, experimental, browser only, tag v5.0.3.4-web1)
 
 The first build of riscos-unixlib-web (see WEB.md). The code is exactly

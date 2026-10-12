@@ -1,0 +1,5 @@
+| Never-used stack pages touched from Thumb-2, then ARM.  May stop the
+| program: if it does, send the screen
+Set UST$Dir <Obey$Dir>
+WimpSlot -min 8000K
+Run <UST$Dir>.thumbrun stack

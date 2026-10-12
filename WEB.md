@@ -87,6 +87,26 @@ host tests. Order follows what the engine needs first.
 - **Later, for the JIT: W6.** `mmap`/`mprotect` with `PROT_EXEC`, followed
   by `OS_SynchroniseCodeAreas` on the changed range.
 
+## Thumb-2 (for the JIT)
+
+JavaScriptCore's JIT on 32-bit ARM makes Thumb-2 code only: its ARM
+backend (ARM_TRADITIONAL) was removed from WebKit in November 2018
+(r238439). RISC OS doesn't use Thumb, and the PRM (OS_AbortTrap) says data
+aborts from Thumb are passed straight to the abort environment handler.
+Reading the code suggests that may be enough:
+
+- UnixLib's thread switch (`pthread/_context.s`, `__pthread_callback`)
+  restores the whole saved PSR (`MSR SPSR_cxsf`, `MOVS pc, lr`), so the T
+  bit and IT state come back with the thread.
+- ARMEABISupport maps stack pages on demand from a data abort
+  *environment* handler (`abort-asm.s`, installed with
+  OS_ChangeEnvironment 3), and returns the same way, restoring the SPSR.
+
+`tests/riscos/thumbtest.c` (ThumbTest.zip) checks all of this on the Pi.
+If Thumb-2 aborts turn out not to reach ARMEABISupport, the fix belongs
+here: UnixLib's abort handler maps the page for a Thumb abort in a
+known stack and retries (or stacks are fully mapped when made, W1).
+
 ## Building and testing
 
 As riscos-unixlib (docs/MAINTAINING.md): `make sources`, `make lib`,
