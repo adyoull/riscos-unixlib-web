@@ -33,7 +33,9 @@ lib:
 	build/build-unixlib.sh
 
 install:
-	INSTALL=yes build/build-unixlib.sh
+	@echo "riscos-unixlib-web is never installed in a toolchain (WEB.md):" >&2
+	@echo "link the browser with -L build/work/build/.libs instead." >&2
+	@exit 1
 
 patches:
 	tools/make-patches.sh

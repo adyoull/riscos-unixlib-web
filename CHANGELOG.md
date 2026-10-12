@@ -7,6 +7,11 @@ How to release: docs/MAINTAINING.md.
 
 ## Unreleased
 
+- **Private, and kept out of riscos-crossdev.** README and WEB.md say the
+  repository is private and that nothing from it goes into
+  riscos-crossdev. `make install` and `INSTALL=yes build/build-unixlib.sh`
+  refuse (they copy the library into a toolchain). configure.ac's
+  bug-report field no longer points at riscos-unixlib's public issues.
 - **ThumbTest (tests only; the library is unchanged).** WebKit's JavaScript
   JIT on 32-bit ARM makes Thumb-2 code only, and RISC OS doesn't use Thumb.
   New Pi test program `thumbrun` (`tests/riscos/thumbtest.c`,

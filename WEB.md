@@ -22,8 +22,16 @@ web browser notes; this file covers only the library.
 
 ## Rules
 
-- Linked **statically into the browser only**. Never installed in a
-  toolchain, never shipped as a shared library, never used by other ports.
+- **Private.** The repository isn't published: if it goes on GitHub at all,
+  it's a private repository. No releases, forum posts or public links.
+- **Not in riscos-crossdev.** Nothing from here goes into riscos-crossdev's
+  toolchain, devkit, sysroot or releases, and no handoffs go there about
+  it. `make install` (and `INSTALL=yes build/build-unixlib.sh`) refuse,
+  because they would copy the library into a toolchain. riscos-crossdev
+  keeps riscos-unixlib's released library.
+- Linked **statically into the browser only**, from this repo's build
+  folder (`-L`). Never installed in a toolchain, never shipped as a shared
+  library, never used by other ports.
 - **SharedUnixLibrary is not changed**; module work goes in PThreadTicker,
   as in riscos-unixlib.
 - Versions are `5.0.3.4-webN`, tags `v5.0.3.4-webN`. Not a release of

@@ -1,11 +1,13 @@
 # riscos-unixlib-web
 
-> **Experimental. For the RISC OS web browser port only.** This is a
-> separate copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib)
+> **Private and experimental. For the RISC OS web browser port only.**
+> This is a separate copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib)
 > (itself an unofficial fork of GCCSDK's UnixLib) where the changes the
-> browser engine needs are tried first. It is linked statically into the
-> browser and nothing else. Don't install it in a toolchain or use it for
-> other programs: use riscos-unixlib. What's here and why: [WEB.md](WEB.md).
+> browser engine needs are tried first. The repository is private and not
+> published. It is linked statically into the browser and nothing else: it
+> is never installed in a toolchain, and never goes into riscos-crossdev
+> (`make install` refuses). Other programs use riscos-unixlib. What's here
+> and why: [WEB.md](WEB.md).
 
 > **This is an unofficial fork of GCCSDK's UnixLib.** It is not made,
 > released or supported by the GCCSDK developers. Its version numbers

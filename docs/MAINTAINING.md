@@ -43,7 +43,7 @@ so far. Read this before changing anything.
 ```sh
 make sources                 # GCCSDK + GCC source into build/src, checked
 make lib                     # -> build/work/build/.libs/libunixlib.a
-make install                 # also copies lib + headers into $GCCSDK_ENV
+make install                 # riscos-unixlib-web: refuses (never installed in a toolchain)
 make riscos-tests            # -> tests/riscos/out/UnixLibTests.zip
 ```
 

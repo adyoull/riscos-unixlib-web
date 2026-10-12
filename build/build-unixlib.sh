@@ -76,6 +76,9 @@ fi
 # Refuse a library built from mismatched objects (see tools/check-lib.sh).
 GCCSDK_ENV="$GCCSDK_ENV" "$REPO/tools/check-lib.sh" "$W/build/.libs/libunixlib.a"
 if [ "$INSTALL" = yes ]; then
+  # riscos-unixlib-web: never installed in a toolchain (WEB.md, Rules).
+  echo "riscos-unixlib-web is never installed in a toolchain (WEB.md)" >&2
+  exit 1
   cp .libs/libunixlib.a "$GCCSDK_ENV/$T/lib/libunixlib.a"
   # UnixLib's own headers (a few change, e.g. fdatasync in unistd.h)
   cp -r "$REPO/libunixlib/include/." "$GCCSDK_ENV/$T/include/"
