@@ -11,7 +11,10 @@ ThumbTest   Thumb-2 code calling C and back; 3 Thumb-2 and 2 ARM threads
             switched by UnixLib's ticker (results must all be "right");
             Thumb-2 and ARM code made at run time in mmap memory, made
             runnable with OS_SynchroniseCodeAreas, changed and run again.
-            Static and malloc memory are tried too, for information.
+            Static, malloc and a plain dynamic area are tried too, for
+            information (Iris's JIT is reportedly off because Thumb-2
+            wouldn't run from its dynamic-area heap: these lines show
+            which kinds of memory can run ARM and Thumb-2 code here).
             About 30 seconds on a Pi 4.
 ThumbWimp   the same threads while the program calls Wimp_Poll, so other
             tasks run in between.  The desktop keeps working meanwhile.

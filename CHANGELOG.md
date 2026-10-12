@@ -19,7 +19,7 @@ How to release: docs/MAINTAINING.md.
   also packed alone as ThumbTest.zip): Thumb-2 calling C and back; 3
   Thumb-2 and 2 ARM threads in register-, flag-, IT- and VFP-heavy loops
   switched by the ticker, checked against the ARM copy of the same loop;
-  code made at run time in mmap/static/malloc memory with
+  code made at run time in mmap/static/malloc/dynamic-area memory with
   OS_SynchroniseCodeAreas, changed and run again; the same threads with
   Wimp_Poll in between; never-used stack pages touched from Thumb-2 (the
   PRM: data aborts from Thumb go straight to the abort environment

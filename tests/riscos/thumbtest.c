@@ -12,7 +12,10 @@
                 switches between them; every result must match.
      jit        Thumb-2 and ARM code copied into static, malloc and mmap
                 memory, made runnable with OS_SynchroniseCodeAreas, run,
-                changed, run again (the second run must see the change).
+                changed, run again (the second run must see the change);
+                also static, malloc and a plain dynamic area, for
+                information (Iris's JIT is said to be off because its
+                dynamic-area heap couldn't run Thumb-2).
      wimp       Thumb-2 threads keep running and stay correct while the
                 program calls Wimp_Poll (other tasks paged in and out).
      stack      a fresh thread touches deep, never-used stack pages from
@@ -398,6 +401,21 @@ static void test_jit (void)
   jit_one (ma, 0, "malloc", 0);
   jit_one (ma, 1, "malloc", 0);
   free (m);
+#ifdef __riscos__
+  /* A plain dynamic area of our own (Iris is said to have turned its JIT
+     off because Thumb-2 code wouldn't run from its dynamic-area heap).  */
+  int num, base;
+  if (_swix (OS_DynamicArea, _INR(0,8) | _OUT(1) | _OUT(3), 0, -1, 65536, -1,
+	     0x80, 65536, 0, -1, "ThumbTest JIT", &num, &base))
+    say ("WARN couldn't make a dynamic area: not tried\n");
+  else
+    {
+      say ("     dynamic area %d at &%08X\n", num, (unsigned) base);
+      jit_one ((unsigned char *) base, 0, "a plain dynamic area", 0);
+      jit_one ((unsigned char *) base, 1, "a plain dynamic area", 0);
+      _swix (OS_DynamicArea, _INR(0,1), 1, num);
+    }
+#endif
 }
 
 /* ---------------------------------------------------------------- */
