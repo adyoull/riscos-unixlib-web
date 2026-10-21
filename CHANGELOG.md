@@ -7,6 +7,25 @@ How to release: docs/MAINTAINING.md.
 
 ## Unreleased
 
+- **W1: stacks mapped up front (`pthread/stackcommit.c`).** On a Pi 4,
+  ThumbTest showed Thumb-2 code running correctly (calls to and from C,
+  thread switching, Wimp_Poll, code made at run time in mmap, static,
+  malloc and dynamic-area memory), but a store from Thumb-2 to a stack
+  page never used before stopped the program: ARMEABISupport maps stack
+  pages on demand, and the PRM says data aborts from Thumb skip part of
+  the usual handling. New `__unixlib_commit_range (base, top)` touches
+  every page from ARM code, so each is mapped the normal way;
+  `__unixlib_stack_commit ()` does the calling thread's stack; a program
+  that defines `int __unixlib_commit_stacks = 1;` (weak reference) has
+  each new thread's stack committed in `__pthread_new_stack`. Declared in
+  `<unixlib/local.h>`. New host test `tests/host/stackcommit` (each page
+  touched once, none outside, contents kept; 4 mutants caught).
+- **ThumbTest:** `stack` now commits first and touches deep pages from
+  Thumb-2 and ARM in new threads and on the main thread; the old case is
+  `stacklazy` (Obey ThumbLazy). `fault arm` / `fault thumb` are separate
+  runs whose handler exits: UnixLib's data abort path doesn't expect a
+  handler to return or jump back out, which stopped the old version even
+  for ARM.
 - **Private, and kept out of riscos-crossdev.** README and WEB.md say the
   repository is private and that nothing from it goes into
   riscos-crossdev. `make install` and `INSTALL=yes build/build-unixlib.sh`

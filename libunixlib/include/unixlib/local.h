@@ -153,6 +153,19 @@ extern unsigned int __cpucap_have_rex (void);
    and double words are available, otherwise 0.  */
 extern unsigned int __cpucap_have_rexbhd (void);
 
+/* 2026 (riscos-unixlib-web W1): mapping stack pages up front, so that
+   Thumb-2 code (a JIT's) never faults on a never-used stack page.
+   Define  int __unixlib_commit_stacks = 1;  in the program to have every
+   new thread's stack mapped when it's made; call __unixlib_stack_commit
+   on the main thread.  */
+extern int __unixlib_commit_stacks;
+
+/* Map every page in [base, top) by touching it from ARM code.  */
+extern void __unixlib_commit_range (void *__base, void *__top);
+
+/* Map the calling thread's whole stack.  0, or -1 if it isn't known.  */
+extern int __unixlib_stack_commit (void);
+
 __END_DECLS
 
 #endif

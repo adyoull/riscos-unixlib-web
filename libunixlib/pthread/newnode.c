@@ -12,6 +12,12 @@
 #include <internal/os.h>
 #include <internal/unix.h>
 #include <internal/swiparams.h>
+#include <unixlib/local.h>
+
+/* 2026 (riscos-unixlib-web W1): a program defines this as non-zero to
+   have every new thread's stack mapped in full when it's made (see
+   stackcommit.c).  A weak reference: most programs don't define it.  */
+extern int __unixlib_commit_stacks __attribute__ ((weak));
 
 /* #define DEBUG_PTHREAD */
 #ifdef DEBUG_PTHREAD
@@ -155,6 +161,11 @@ __pthread_new_stack (pthread_t thread)
 #endif
       return NULL;
     }
+  /* 2026 (riscos-unixlib-web W1): map the whole stack now if asked.  */
+  if (&__unixlib_commit_stacks && __unixlib_commit_stacks)
+    __unixlib_commit_range ((void *) stack_base,
+			    (char *) stack_base
+			    + (thread->stack_size & ~(size_t) 0xFFF));
 #endif
   return stack;
 }

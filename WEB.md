@@ -72,7 +72,10 @@ for riscos-unixlib about the withdrawn fixes.
 Each in its own commit, generic (nothing WebKit-specific in UnixLib), with
 host tests. Order follows what the engine needs first.
 
-- **W1. Thread stacks.** Larger default `pthread` stacks (JavaScriptCore
+- **W1. Thread stacks. Done (Unreleased):** `__unixlib_commit_range`,
+  `__unixlib_stack_commit`, `__unixlib_commit_stacks` (stackcommit.c),
+  after the Pi showed Thumb-2 stores to never-used stack pages stop the
+  program. Was planned as: Larger default `pthread` stacks (JavaScriptCore
   wants about 1 MB; settable with `pthread_attr_setstacksize`, honoured up
   to a limit), each touched once when the thread is made so a fault from an
   SVC-mode store can't be lost (riscos-gcc16 report 07; riscos-unixlib R2).

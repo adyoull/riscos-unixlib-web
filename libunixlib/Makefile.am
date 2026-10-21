@@ -678,6 +678,7 @@ pthread_src = \
 	pthread/schedparam.c \
 	pthread/self.c \
 	pthread/sem.c \
+	pthread/stackcommit.c \
 	pthread/testcancel.c \
 	pthread/ticker.c \
 	pthread/_context.s \
