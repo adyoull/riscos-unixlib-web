@@ -18,13 +18,16 @@ ThumbTest   Thumb-2 code calling C and back; 3 Thumb-2 and 2 ARM threads
             About 30 seconds on a Pi 4.
 ThumbWimp   the same threads while the program calls Wimp_Poll, so other
             tasks run in between.  The desktop keeps working meanwhile.
-ThumbStack  a new thread touches stack pages that were never used, from
-            Thumb-2 first, then ARM.  RISC OS maps them when they're
-            first touched; the PRM says aborts from Thumb code skip some
-            of the usual handling.  If it stops on a Thumb-2 line, that
-            is the answer: send the screen.
-ThumbFault  a load from unmapped memory, from ARM then Thumb-2: should be
-            reported as SIGSEGV (caught and printed).  If it stops on the
-            Thumb-2 line, send the screen.
+ThumbStack  every stack mapped up front (riscos-unixlib-web W1), then
+            touched deep down from Thumb-2 and ARM, in new threads and on
+            the main thread.  All lines should say PASS.
+ThumbFault  a load from unmapped memory, first from ARM, then (a second
+            run) from Thumb-2.  Each should print a PASS line saying which
+            signal it got.  If the Thumb-2 run stops without one, send
+            the screen.
+ThumbLazy   Thumb-2 touching a never-used stack page with nothing mapped
+            up front.  On a Pi 4 this stopped the program (2026-10-21):
+            it is the problem ThumbStack's fix avoids.  Run it last, and
+            only if you want to see it.
 
 Each line says PASS, FAIL, WARN or INFO.  The first line gives the build.

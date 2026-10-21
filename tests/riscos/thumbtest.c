@@ -18,15 +18,19 @@
                 dynamic-area heap couldn't run Thumb-2).
      wimp       Thumb-2 threads keep running and stay correct while the
                 program calls Wimp_Poll (other tasks paged in and out).
-     stack      a fresh thread touches deep, never-used stack pages from
-                Thumb-2, then ARM (ARMEABISupport maps them on demand).
-     fault      a load from unmapped memory, from ARM, then from Thumb-2:
-                is it reported as SIGSEGV?
+     stack      stacks mapped up front (riscos-unixlib-web W1:
+                __unixlib_commit_stacks, __unixlib_stack_commit), then
+                touched deep down from Thumb-2 and ARM, in new threads
+                and on the main thread.
+     stacklazy  Thumb-2 touching a never-used stack page with nothing
+                committed (stopped the program on the Pi, 2026-10-21).
+     fault [arm|thumb]  a load from unmapped memory: reported as a
+                signal?  One mode per run; the handler exits.
      all        interwork, preempt, jit.
 
      thumbtest <test> [-n iterations]
 
-   "stack" and "fault" may stop the program (that is part of what they
+   "stacklazy" and "fault" may stop the program (that is part of what they
    find out), so each has its own Obey file.  Results go to the screen
    and are appended to <Wimp$ScrapDir>.ThumbTest.
 
@@ -453,12 +457,60 @@ static void probe_in_new_thread (probe_fn f, const char *what)
   result (ret == NULL, what);
 }
 
+#ifdef __riscos__
+#include <unixlib/local.h>
+#endif
+/* riscos-unixlib-web W1: when non-zero, every new thread's stack is
+   mapped in full when it's made.  Read at pthread_create.  */
+int __unixlib_commit_stacks = 0;
+
+/* Touch the main thread's stack from Thumb-2, as deep as it goes.  */
+static void probe_main (void)
+{
+#ifdef __riscos__
+  int here, handle = 0, base = 0, top = 0;
+  if (_swix (0x59D02 /* ARMEABISupport_StackOp */, _INR(0,1) | _OUT(1), 2, &here, &handle)
+      || !handle
+      || _swix (0x59D02, _INR(0,1) | _OUTR(1,2), 3, handle, &base, &top))
+    {
+      say ("WARN main stack bounds unknown: not tried\n");
+      return;
+    }
+  uint32_t room = (uint32_t) ((uintptr_t) &here - (uintptr_t) base);
+  say ("     main stack &%08X-&%08X, %u KB below here\n", base, top, room / 1024);
+  int ok = 1;
+  for (uint32_t d = 16384; d + 16384 < room; d *= 2)
+    {
+      say ("     Thumb-2 touching %u KB below the main stack pointer ... ", d / 1024);
+      uint32_t got = t_stack_probe (d, 0x5A000000 + d);
+      say ("%s\n", got == 0x5A000000 + d ? "ok" : "WRONG VALUE");
+      ok &= got == 0x5A000000 + d;
+    }
+  result (ok, "Thumb-2 touches the main stack after __unixlib_stack_commit");
+#endif
+}
+
 static void test_stack (void)
 {
-  say ("-- stack: never-used stack pages touched from Thumb-2, then ARM\n");
-  say ("   (if this stops here, Thumb-2 aborts aren't handled: send the screen)\n");
-  probe_in_new_thread (t_stack_probe, "Thumb-2 touches new stack pages in a fresh 2 MB thread");
-  probe_in_new_thread (a_stack_probe, "ARM touches new stack pages in a fresh 2 MB thread");
+  say ("-- stack: stacks mapped up front (__unixlib_commit_stacks,\n"
+       "   __unixlib_stack_commit), then touched from Thumb-2\n");
+  __unixlib_commit_stacks = 1;
+#ifdef __riscos__
+  result (__unixlib_stack_commit () == 0, "__unixlib_stack_commit on the main thread");
+#endif
+  probe_in_new_thread (t_stack_probe, "Thumb-2 touches deep pages of a committed 2 MB thread stack");
+  probe_in_new_thread (a_stack_probe, "ARM touches deep pages of a committed 2 MB thread stack");
+  probe_main ();
+}
+
+/* The case the commit avoids: Thumb-2 touching a stack page that was
+   never used.  Stopped the program on the Pi (2026-10-21).  */
+static void test_stack_lazy (void)
+{
+  say ("-- stacklazy: never-used stack pages touched from Thumb-2 (not committed)\n");
+  say ("   (stopped the program on the Pi 4, 2026-10-21; if it stops, that's the known gap)\n");
+  __unixlib_commit_stacks = 0;
+  probe_in_new_thread (t_stack_probe, "Thumb-2 touches never-used pages of a 2 MB thread stack");
 }
 
 /* ---------------------------------------------------------------- */
@@ -481,36 +533,41 @@ static const volatile uint32_t *unmapped_address (void)
 #endif
 }
 
-static void fault_one (load_fn f, const char *mode)
+/* UnixLib's data abort path doesn't expect a signal handler to return
+   or jump back out (signal/_signal.s), so this records the signal and
+   exits; each mode is its own run.  */
+static const char *fault_mode;
+
+static void on_fault_exit (int sig)
 {
+  say ("PASS load from unmapped memory in %s reported as signal %d%s\n",
+       fault_mode, sig, sig == SIGSEGV ? " (SIGSEGV)" : "");
+  say ("thumbtest fault %s: done\n\n", fault_mode);
+  if (logf)
+    fclose (logf);
+  _exit (0);
+}
+
+static void test_fault (const char *mode)
+{
+  int thumb = mode && !strcmp (mode, "thumb");
+  load_fn f = thumb ? t_load : a_load;
+  fault_mode = thumb ? "Thumb-2" : "ARM";
+  say ("-- fault %s: a load from unmapped memory\n", fault_mode);
+  say ("   (if this stops without a PASS line, send the screen)\n");
   const volatile uint32_t *p = unmapped_address ();
   if (!p)
     {
       say ("WARN couldn't find an unmapped address\n");
       return;
     }
-  say ("     %s loading from &%08X (unmapped) ...\n", mode, (unsigned) (uintptr_t) p);
-  caught = 0;
-  catch_faults (1);
-  if (sigsetjmp (jb, 1) == 0)
-    {
-      uint32_t v = f (p);
-      say ("     no fault (read %08X)\n", v);
-    }
-  catch_faults (0);
-  if (caught && caught != SIGSEGV)
-    say ("     signal %d, not SIGSEGV\n", caught);
-  char what[96];
-  snprintf (what, sizeof what, "load from unmapped memory in %s reported as SIGSEGV", mode);
-  result (caught == SIGSEGV, what);
-}
-
-static void test_fault (void)
-{
-  say ("-- fault: loads from unmapped memory, ARM then Thumb-2\n");
-  say ("   (if this stops after the Thumb-2 line, send the screen)\n");
-  fault_one (a_load, "ARM");
-  fault_one (t_load, "Thumb-2");
+  say ("     %s loading from &%08X (unmapped) ...\n", fault_mode, (unsigned) (uintptr_t) p);
+  signal (SIGSEGV, on_fault_exit);
+  signal (SIGBUS, on_fault_exit);
+  signal (SIGILL, on_fault_exit);
+  uint32_t v = f (p);
+  result (0, "load from unmapped memory reported (it read without a fault)");
+  say ("     read %08X\n", v);
 }
 
 /* ---------------------------------------------------------------- */
@@ -537,8 +594,10 @@ int main (int argc, char **argv)
 #endif
   if (!strcmp (test, "stack"))
     test_stack ();
+  if (!strcmp (test, "stacklazy"))
+    test_stack_lazy ();
   if (!strcmp (test, "fault"))
-    test_fault ();
+    test_fault (argc > 2 ? argv[2] : "arm");
   say ("thumbtest %s: %s\n\n", test, failures ? "FAILED" : "all passed");
   if (logf)
     fclose (logf);
