@@ -5,7 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## Unreleased
+## 5.0.3.4-web2 (2026-10-21, experimental, browser only, tag v5.0.3.4-web2)
+
+Pi 4 (ThumbTest, 2026-10-21): with stacks committed, Thumb-2 and ARM
+stores 16 KB to 1.5 MB below the stack pointer of a fresh 2 MB thread,
+and 16 KB to 512 KB down the main stack, all PASS; ThumbTest (interwork,
+5 threads switched, JIT in mmap/static/malloc/dynamic area) and ThumbWimp
+still all PASS. Before W1, the first Thumb-2 store to a never-used stack
+page stopped the program.
 
 - **W1: stacks mapped up front (`pthread/stackcommit.c`).** On a Pi 4,
   ThumbTest showed Thumb-2 code running correctly (calls to and from C,
