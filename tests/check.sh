@@ -27,6 +27,8 @@ echo "== host tests: fread/fwrite short transfers"
 tests/host/stdio/run.sh
 echo "== host tests: committing stack pages (riscos-unixlib-web W1)"
 tests/host/stackcommit/run.sh
+echo "== host tests: mkdtemp (riscos-unixlib-web W5)"
+tests/host/mkdtemp/run.sh
 
 echo "== host tests: group and password lookups (getgrgid_r and friends)"
 tests/host/getpwgr/run.sh

@@ -5,6 +5,23 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## Unreleased
+
+- **W3: `pthread_suspend_thread` really stops the thread
+  (`pthread/context.c`).** The scheduler's `continue` for a suspended
+  thread went to the do-while's test, which looked only at the state, so
+  a suspended thread (still STATE_RUNNING) was scheduled anyway (also in
+  GCCSDK). The test now checks `suspended` too. WebKit's garbage
+  collector suspends other threads and reads their registers with
+  `pthread_get_thread_registers`, which a stopped thread's saved context
+  makes exact. `<pthread.h>` declares `struct mcontext` at file scope, so
+  `pthread_get_thread_registers` takes `<ucontext.h>`'s `mcontext_t`
+  without a warning. New Pi test `susptest` (Obey Suspend). Not yet run
+  on RISC OS.
+- **W5: `mkdtemp` (`stdlib/mkdtemp.c`, `<stdlib.h>`).** POSIX.1-2008;
+  WebKit's WTF uses it. mktemp + mkdir 0700, retried on EEXIST. Host test
+  `tests/host/mkdtemp` (8 checks).
+
 ## 5.0.3.4-web2 (2026-10-21, experimental, browser only, tag v5.0.3.4-web2)
 
 Pi 4 (ThumbTest, 2026-10-21): with stacks committed, Thumb-2 and ARM

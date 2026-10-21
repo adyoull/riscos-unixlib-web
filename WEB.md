@@ -85,14 +85,17 @@ host tests. Order follows what the engine needs first.
   as threads of one program, and its Unix IPC then works almost unchanged.
   Readiness through `poll` and GLib's main loop, waking with the existing
   eventfd machinery.
-- **W3. Thread suspend/resume** through PThreadTicker (an internal call
+- **W3. Thread suspend/resume. Done (Unreleased):** the scheduler fix
+  in `pthread/context.c` makes the existing `pthread_suspend_thread` /
+  `pthread_resume_thread` / `pthread_get_thread_registers` work. Was
+  planned as: through PThreadTicker (an internal call
   that takes a thread off and back onto the run queue, and reads its saved
   registers), for JavaScriptCore's conservative stack scan. Replaces the
   signal-plus-semaphore route WTF uses on Linux.
 - **W4. `memfd_create` and `MAP_SHARED` of it** within one program, for
   WebKit's shared memory (`SharedMemory`, `ShareableBitmap`): the same
   pages, mapped as often as asked.
-- **W5. Small gaps found while building**: `getrandom`, `madvise` (advice
+- **W5. Small gaps found while building** (so far: `mkdtemp`): `getrandom`, `madvise` (advice
   only), `posix_memalign` limits, `pthread_setname_np`, `sched_getaffinity`
   (one CPU), and whatever the WebKit configure and link steps report.
 - **Later, for the JIT: W6.** `mmap`/`mprotect` with `PROT_EXEC`, followed
