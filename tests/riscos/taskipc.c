@@ -209,10 +209,12 @@ static int poll_wimp (unsigned until_cs)
   int reason = 0, mask = 0;
   int *word = ctl ? (int *) &ctl->pollword[me] : NULL;
 
+  /* PRM (Wimp_Poll, PollWord_NonZero): bit 22 = watch the poll word at
+     R3; bit 23 = high priority (before redraws); bit 13 masks reason 13. */
   if (mode == MODE_POLLWORD && word)
-    mask = 1 << 22;			/* poll word, high priority */
+    mask = (1 << 22) | (1 << 23);
   else
-    mask = 1 << 13;			/* no poll word events */
+    mask = 1 << 13;
   mask |= (1 << 1) | (1 << 2) | (1 << 3);	/* no window events: none */
   if ((reason = wimp_pollidle (mask, block, now_cs () + until_cs, word)) < 0)
     return -1;
