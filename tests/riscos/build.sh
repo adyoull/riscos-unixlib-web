@@ -24,6 +24,12 @@ arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection -DTHUMBTEST_VERSIO
   -isystem ../../libunixlib/include -L$L thumbtest.c thumbasm.S -o out/thumbtest.elf -lm
 GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/thumbtest.elf >/dev/null
 "$ELF2AIF" -e out/thumbtest.elf $O/thumbrun,ff8
+# taskipc: two Wimp tasks over a handed-over socket and shared memory
+# (riscos-unixlib-web W7; the web browser's process model)
+arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection -DTASKIPC_VERSION="\"${VER0:-unknown}\"" \
+  -isystem ../../libunixlib/include -L$L taskipc.c -o out/taskipc.elf -lm
+GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/taskipc.elf >/dev/null
+"$ELF2AIF" -e out/taskipc.elf $O/taskipcrun,ff8
 # C++ tests
 for p in finitest; do
   arm-riscos-gnueabihf-g++ -O2 -static -fstack-clash-protection -isystem ../../libunixlib/include -L$L $p.cc -o out/$p.elf -lm
@@ -37,7 +43,7 @@ done
 VER=$(git --no-optional-locks describe --tags 2>/dev/null | sed 's/^v//')
 VER=${VER:-unknown}
 for f in obey/*,feb; do
-  case $f in */TickerChild,feb) cp "$f" $O/; continue;; esac
+  case $f in */TickerChild,feb|*/TaskIPCChild,feb) cp "$f" $O/; continue;; esac
   awk -v v="$VER" -v n="$(basename "$f" ,feb)" '
     !done && !/^\|/ { print "Echo UnixLibTests " v ": " n; done = 1 }
     { print }
@@ -57,5 +63,12 @@ mkdir -p $T
 cp $O/thumbrun,ff8 $O/Thumb*,feb $T/
 cp ThumbReadMe $T/ReadMe,fff
 python3 ../../tools/mkrozip.py out/ThumbTest.zip $T
+# TaskIPC.zip: just the two-task test, for the web browser port
+I=out/TaskIPC
+mkdir -p $I
+cp $O/taskipcrun,ff8 $O/TaskIPC,feb $O/TaskIPCChild,feb $O/PThrTicker,ffa $I/
+cp TaskIPCReadMe $I/ReadMe,fff
+python3 ../../tools/mkrozip.py out/TaskIPC.zip $I
+ls -l out/TaskIPC.zip
 ls -l out/ThumbTest.zip
 ls -l out/UnixLibTests.zip

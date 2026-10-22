@@ -29,6 +29,8 @@ echo "== host tests: committing stack pages (riscos-unixlib-web W1)"
 tests/host/stackcommit/run.sh
 echo "== host tests: mkdtemp (riscos-unixlib-web W5)"
 tests/host/mkdtemp/run.sh
+echo "== host tests: TaskIPC's logic, two processes (riscos-unixlib-web W7)"
+tests/host/taskipc/run.sh
 
 echo "== host tests: group and password lookups (getgrgid_r and friends)"
 tests/host/getpwgr/run.sh

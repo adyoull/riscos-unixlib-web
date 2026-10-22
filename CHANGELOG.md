@@ -18,6 +18,23 @@ How to release: docs/MAINTAINING.md.
   `pthread_get_thread_registers` takes `<ucontext.h>`'s `mcontext_t`
   without a warning. New Pi test `susptest` (Obey Suspend). Not yet run
   on RISC OS.
+- **W7: moving a socket to another Wimp task (`netlib/socketxfer.c`,
+  `<unixlib/local.h>`).** For the web browser's processes, which run as
+  separate Wimp tasks (as Iris does) connected by UnixLib's loopback
+  `socketpair`. A socket's handle is the Internet module's and means the
+  same in every task; a descriptor is this program's own. New
+  `__unixlib_socket_release (fd)` takes a socket out of the descriptor
+  table without closing it and returns its handle;
+  `__unixlib_socket_adopt (handle)` makes a descriptor for it in the
+  receiving task (EBADF if the handle isn't an open socket: checked with
+  FIONREAD). Shared memory needs nothing new: ARMEABISupport's shm
+  handles are already the same in every task, and its mmap areas are
+  global dynamic areas (same address everywhere). New Pi test `taskipc`
+  (Obey TaskIPC, TaskIPC.zip): two tasks, socket and shared memory
+  handed over, round-trip times with 2 cs idle polling, with poll words,
+  and with the main thread waiting in Wimp_Poll; 1 MB throughput; the
+  child quitting. Its logic is checked on Linux (`tests/host/taskipc`,
+  two processes). Not yet run on RISC OS.
 - **W5: `mkdtemp` (`stdlib/mkdtemp.c`, `<stdlib.h>`).** POSIX.1-2008;
   WebKit's WTF uses it. mktemp + mkdir 0700, retried on EEXIST. Host test
   `tests/host/mkdtemp` (8 checks).

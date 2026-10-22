@@ -640,7 +640,8 @@ netlib_src += \
 	netlib/sendto.c \
 	netlib/setsockopt.c \
 	netlib/shutdown.c \
-	netlib/socket.c
+	netlib/socket.c \
+	netlib/socketxfer.c
 
 # No pthread support for SharedCLibrary:
 if UNIXLIB_BUILDING_SCL

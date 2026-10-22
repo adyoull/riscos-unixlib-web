@@ -98,6 +98,13 @@ host tests. Order follows what the engine needs first.
 - **W5. Small gaps found while building** (so far: `mkdtemp`): `getrandom`, `madvise` (advice
   only), `posix_memalign` limits, `pthread_setname_np`, `sched_getaffinity`
   (one CPU), and whatever the WebKit configure and link steps report.
+- **W7. Moving a socket to another Wimp task. Done (Unreleased):**
+  `__unixlib_socket_release` / `__unixlib_socket_adopt`
+  (netlib/socketxfer.c). The browser's processes are separate Wimp tasks
+  (decided 2026-10-22, replacing W2 and W4's "processes as threads"):
+  WebKit's IPC over loopback `socketpair`, socket handles passed instead
+  of SCM_RIGHTS, shared memory as ARMEABISupport shm handles (already
+  global). Pi test TaskIPC.
 - **Later, for the JIT: W6.** `mmap`/`mprotect` with `PROT_EXEC`, followed
   by `OS_SynchroniseCodeAreas` on the changed range.
 

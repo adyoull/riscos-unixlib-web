@@ -166,6 +166,19 @@ extern void __unixlib_commit_range (void *__base, void *__top);
 /* Map the calling thread's whole stack.  0, or -1 if it isn't known.  */
 extern int __unixlib_stack_commit (void);
 
+/* 2026 (riscos-unixlib-web W7): moving a socket to another Wimp task.
+   A socket's handle (the Internet module's) means the same in every task;
+   a descriptor doesn't.  The sender releases its descriptor without
+   closing the socket and sends the handle; the receiver adopts it.  */
+
+/* Take socket FD out of the descriptor table without closing it; returns
+   the socket handle, or -1 (EBADF, ENOTSOCK).  */
+extern int __unixlib_socket_release (int __fd);
+
+/* A new descriptor for socket handle SD (from __unixlib_socket_release in
+   any task); returns it, or -1 (EBADF if SD isn't an open socket).  */
+extern int __unixlib_socket_adopt (int __sd);
+
 __END_DECLS
 
 #endif
