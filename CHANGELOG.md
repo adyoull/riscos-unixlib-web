@@ -7,6 +7,13 @@ How to release: docs/MAINTAINING.md.
 
 ## Unreleased
 
+- **W11: `pthread_rwlock_init` no longer says EBUSY
+  (`pthread/rwlock.c`).** It refused memory whose type word happened to
+  read LOCK_READ or LOCK_WRITE, as a freed lock's memory does when
+  malloc hands it out again (GCCSDK's FIXME). GLib aborts when its
+  rwlock_init fails ("Unexpected error from C library during
+  'pthread_rwlock_init': Device busy"): WebKit's jsc did, at random,
+  running Octane in the RISC OS on Linux test bed.
 - **W3: `pthread_suspend_thread` really stops the thread
   (`pthread/context.c`).** The scheduler's `continue` for a suspended
   thread went to the do-while's test, which looked only at the state, so
