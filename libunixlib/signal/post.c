@@ -723,7 +723,11 @@ death:
 	    __os_swi (Wimp_CommandWindow, regs);
 	  }
 
-	if (signo == SIGOSERROR && __pthread_running_thread->errbuf_valid)
+	/* Web (W13): SIGEMT (a serious RISC OS error: a hardware exception
+	   such as an abort RISC OS reported as an error) and SIGFPE say
+	   which error too; its text gives the faulting address.  */
+	if ((signo == SIGOSERROR || signo == SIGEMT || signo == SIGFPE)
+	    && __pthread_running_thread->errbuf_valid)
 	  fprintf(stderr, "\nError 0x%x: %s\n  pc: %x\n",
 			  __ul_errbuf.errnum, __ul_errbuf.errmess,
 			  (int)(int *)__ul_errbuf.pc);

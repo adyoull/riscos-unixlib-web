@@ -7,6 +7,12 @@ How to release: docs/MAINTAINING.md.
 
 ## Unreleased
 
+- **W13: a fatal SIGEMT or SIGFPE says which RISC OS error raised it
+  (`signal/post.c`).** Only SIGOSERROR printed the error; a serious error
+  (bit 31, e.g. an abort RISC OS turned into an error) gave just "EMT
+  trap" and a backtrace. Now its number, message and pc come first, as
+  for SIGOSERROR. Seen: the web browser k12 on a Pi 4 stopping with
+  "EMT trap" in malloc.
 - **W12: a fatal SIGILL, SIGSEGV or SIGBUS shows the registers at the
   fault (`signal/post.c`).** EABI programs' backtraces stop at the first
   function without a frame record (all Thumb code, and JIT code), so the
