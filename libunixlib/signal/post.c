@@ -460,6 +460,21 @@ __write_backtrace (int signo)
 	  fprintf(stderr, abort_msg[0], abort_error_code);
       }
   }
+
+  /* Web (W12): the backtrace below can't say where a fault happened in
+     code without frame records (Thumb, JIT code), so show the registers
+     the SIGILL/SIGSEGV/SIGBUS handler saved (pc is 4 past an undefined ARM
+     instruction, 2 past a Thumb one; cpsr bit 5 set for Thumb).  */
+  if ((signo == SIGILL || signo == SIGSEGV || signo == SIGBUS)
+      && __ul_global.pthread_callevery_rma != NULL)
+    {
+      const int *r = __ul_global.pthread_callevery_rma->callback_regs;
+      fputs ("Registers at the fault:\n", stderr);
+      for (int reg = 0; reg < 16; reg++)
+	fprintf (stderr, "  r%-2d %08x%s", reg, (unsigned int) r[reg],
+		 (reg & 3) == 3 ? "\n" : "");
+      fprintf (stderr, "  cpsr %08x\n\n", (unsigned int) r[16]);
+    }
 #endif
 
 #ifndef __SOFTFP__

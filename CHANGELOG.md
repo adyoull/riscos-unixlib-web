@@ -7,6 +7,11 @@ How to release: docs/MAINTAINING.md.
 
 ## Unreleased
 
+- **W12: a fatal SIGILL, SIGSEGV or SIGBUS shows the registers at the
+  fault (`signal/post.c`).** EABI programs' backtraces stop at the first
+  function without a frame record (all Thumb code, and JIT code), so the
+  report gave no clue where the fault was. The handler's saved r0-r15
+  and CPSR now come first.
 - **W11: `pthread_rwlock_init` no longer says EBUSY
   (`pthread/rwlock.c`).** It refused memory whose type word happened to
   read LOCK_READ or LOCK_WRITE, as a freed lock's memory does when
