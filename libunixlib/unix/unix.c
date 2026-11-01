@@ -169,11 +169,28 @@ __free_process (struct __sul_process *process)
 
    No calls to 'brk', 'sbrk' or 'malloc' should occur before calling
    this function.  */
+#ifdef __ARM_EABI__
+/* Defined (as 1) by a program that runs Thumb-2 code: see W1 in
+   pthread/stackcommit.c and <unixlib/local.h>.  */
+extern int __unixlib_commit_stacks __attribute__ ((weak));
+#endif
+
 void
 __unixinit (void)
 {
   struct ul_global *gbl = &__ul_global;
   struct __sul_process *sulproc = gbl->sulproc;
+
+#ifdef __ARM_EABI__
+  /* 2026 (riscos-unixlib-web W14): map the main stack now, from ARM
+     code, if the program asks for its stacks to be committed.  The
+     program's C++ constructors run soon after this, and in a Thumb-2
+     program they are the first to use the main stack: on a Pi, a Thumb-2
+     store to a never-used stack page stops the program, and the page is
+     then broken for later ARM code too (malloc's stack probe aborted).  */
+  if (&__unixlib_commit_stacks && __unixlib_commit_stacks)
+    __unixlib_stack_commit ();
+#endif
 
 #ifdef DEBUG
   debug_printf ("-- __unixinit: new process\n");

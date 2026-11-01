@@ -7,6 +7,15 @@ How to release: docs/MAINTAINING.md.
 
 ## Unreleased
 
+- **W14: the main stack is committed at start-up too (`unix/unix.c`).**
+  A program defining `__unixlib_commit_stacks = 1` had only new threads'
+  stacks mapped up front; the main thread had to call
+  `__unixlib_stack_commit` itself, but a program built as Thumb-2 runs
+  Thumb-2 constructors on the main stack before `main`. On a Pi 4 the web
+  browser (WebKit, all Thumb-2 for its JIT) then stopped in its first
+  malloc: "Internal error: abort on data transfer" at malloc's stack probe,
+  ~4 KB below the top of the stack. `__unixinit` now commits the main
+  stack, from ARM code, before the constructors run.
 - **W13: a fatal SIGEMT or SIGFPE says which RISC OS error raised it
   (`signal/post.c`).** Only SIGOSERROR printed the error; a serious error
   (bit 31, e.g. an abort RISC OS turned into an error) gave just "EMT
