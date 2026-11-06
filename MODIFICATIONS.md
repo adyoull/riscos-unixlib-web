@@ -56,7 +56,7 @@ the commits are named below.
 | `sched/sched_prio.c` (**new**), `include/sched.h` | P1 `sched_get_priority_min/max` |
 | `pthread/schedparam.c`, `pthread/newnode.c` | P2 `pthread_setschedparam` |
 | `pthread/ticker.c` (**new**), `incl-local/internal/ticker.s` (**new**), `module/pthticker.s` (**new**), `pthread/_context.s`, `pthread/context.c`, `pthread/pthinit.c`, `incl-local/pthread.h`, `incl-local/internal/asm_dec.s`, `sys/_syslib.s`, `sys/exec.c` | K1-K7, K9 thread ticker (`sys/_syslib.s` also A2) |
-| `sys/vfork.c`, `sys/_vfork.s`, `incl-local/internal/unix.h` | K8 fork on EABI: the child's exit and the parent's stack (K10 follow-ups) |
+| `sys/vfork.c`, `sys/_vfork.s`, `incl-local/internal/unix.h` | K8 fork on EABI: the child's exit and the parent's stack (K10 follow-ups), K11 the exec flag |
 | `pthread/join.c`, `pthread/newnode.c`, `incl-local/pthread.h` | K10 only the forking thread exists in a fork child |
 | `include/sys/stat.h`, `incl-local/sys/stat.h`, `unix/stat64.c` (**new**), `unix/stat.c`, `unix/lstat.c`, `unix/fstat.c`, `unix/scl_fstat.c` | L1 `struct stat64` with a 64-bit size |
 | `unix/ul_lseek.c`, `stdio/fseeko.c`, `stdio/ftello.c`, `stdio/fgetpos.c`, `stdio/fsetpos.c` | L2 64-bit seeking to 4GB-1 |
@@ -469,6 +469,30 @@ several areas and loads a 4096x4096 map (tile array 128 MB + 16 bytes).
 - **The older RISC OS:** 40 × 512 KB with at most 20 calls (at most 45 with fixed bases refused too). The first version fails this check.
 
 All 42 checks pass.
+### A4. A vfork + exec child's heap stays below the copy of its parent (`sys/stackalloc.c`, `sys/_syslib.s`, `incl-local/internal/unix.h`, `incl-local/internal/asm_dec.s`)
+
+**Problem.** Found and fixed by Rob Heaton (riscos-gcc16, his report 08). He saw it as a parent dying with "abort on data transfer" after a native C++ compile it ran had ended normally. Confirmed in our tree.
+
+**Cause.** While a child started by vfork + exec runs, SharedUnixLibrary keeps a copy of the parent above the child's permitted RAM limit (the OS_GetEnv limit, `appspace_himem`), and up to the end of the Wimp slot (`appspace_limit`). A child whose heap is in the Wimp slot, rather than in a dynamic area, grows through `__stackalloc_incr_wimpslot`. That raised `appspace_himem` up to and beyond `appspace_limit`, straight over the copy.
+
+**Change** (Rob Heaton's patch, adapted):
+- At start-up `_syslib.s` records the permitted RAM limit in a new last field, `__ul_memory.appspace_himem_max` (offset 52), when it is below the application space limit; otherwise -1.
+- `__stackalloc_incr_wimpslot` never raises `appspace_himem` above it. The caller gets an error (brk: `ENOMEM`), and malloc falls back to mmap for a Wimp-slot heap.
+- A fork child, whose `__fork_post` sets `appspace_himem` to the new limit, is unaffected: the unsigned difference wraps.
+
+**Performance and behaviour.**
+- One comparison per Wimp-slot growth.
+- A program whose permitted RAM limit equals its slot is unaffected: the usual case, and every program started from the desktop.
+- A program run below some other program's memory can no longer grow into it.
+- Our ports keep their heap in dynamic areas (A1/A2), so this only matters for programs with `__dynamic_no_da` or where no area could be made.
+- EABI only in effect. In a chunked-stack build (`__UNIXLIB_CHUNKED_STACK`), `__stackalloc_init` starts `appspace_himem` at the top of the slot, so growth already begins above the parent's copy and this check never fires.
+
+**Verification.**
+- The library builds; `make check` and the emulator heap test (42 checks) pass.
+- New Pi test `VforkHeap` (`tests/riscos/vhtest.c`). The parent fills 4 MB with a pattern and runs itself through `system ()`. The child keeps its heap in the Wimp slot and fills up to 48 MB. The parent's pattern must be intact.
+
+Not yet run on RISC OS.
+
 ### F1. `fsync` on read-only files; `fdatasync` (`unix/sync.c`, `include/unistd.h`) - commit `751de68`
 
 **Problem.** `fsync()` on a descriptor opened only for reading returned -1
@@ -2114,8 +2138,8 @@ PThreadTicker ReadMe say the same.
 - **The module.** It is built with the library: `bin_PROGRAMS = sul
   pthticker`.
 - **`vscript`.** The new internal symbols (`__midi*`, `__pthread_ticker_*`,
-  `__pthread_call_every_code*`, `__pthread_callevery_block_size`) are local,
-  like the existing `__dsp*`.
+  `__pthread_call_every_code*`, `__pthread_callevery_block_size`,
+  `__register_fini_array` (I1)) are local, like the existing `__dsp*`.
 
 Outside `libunixlib/`, the repository has its own build and test kit:
 `build/`, `tests/`, `tools/` (including a fixed `elf2aif` for images over

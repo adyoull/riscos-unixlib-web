@@ -125,6 +125,8 @@ sem_queue (sem_t *sem)
   return (pthread_cond_t *) (void *) &sem->usem_waiters;
 }
 
+#define SEM_STATE(sem) ((struct sem_state *) (sem)->usem_waiters)
+
 #define	USEM_MAGIC	0x09fa4012
 #define	USEM_USER	0	/* assumes kernel does not use NULL */
 
@@ -132,55 +134,43 @@ sem_queue (sem_t *sem)
    and non-zero if invalid.  */
 static __inline int sem_check_validity (const sem_t *sem)
 {
-  if (sem != NULL && sem->usem_magic == USEM_MAGIC)
+  if (sem != NULL && sem->usem_magic == USEM_MAGIC && sem->usem_waiters != NULL)
     return 0;
 
   return __set_errno (EINVAL);
-}
-
-static __inline void sem_free (sem_t *sem)
-{
-#ifdef PTHREAD_DEBUG_SEMS
-  __os_print("-- sem_free: Freeing semaphore (");
-  __os_prhex((int)sem);
-  __os_print(")\r\n");
-#endif
-  sem->usem_magic = 0;
 }
 
 /* Initialise a semaphore structure.  User has already passed a valid
    piece of memory in 'sem'.  */
 int sem_init (sem_t *sem, int pshared, unsigned int value)
 {
-  semid_t semid = USEM_USER;
+  struct sem_state *state;
 
   /* Semaphores shared between processes aren't supported on RISC OS */
   if (pshared)
     return __set_errno (ENOSYS);
 
-  if (value > SEM_VALUE_MAX)
+  if (sem == NULL || value > SEM_VALUE_MAX)
     return __set_errno (EINVAL);
 
-#ifdef PTHREAD_DEBUG_SEMS
-  __os_print("-- sem_alloc: Allocating semaphore (");
-  __os_prhex((int)sem);
-  __os_print(" id: ");
-  __os_prhex((int)semid);
-  __os_print(" value: ");
-  __os_prdec((int)value);
-  __os_print(")\r\n");
-#endif
+  state = malloc (sizeof (struct sem_state));
+  if (state == NULL)
+    return __set_errno (ENOMEM);
+  pthread_mutex_init (&state->lock, NULL);
+  pthread_cond_init (&state->cond, NULL);
+
   sem->usem_magic = USEM_MAGIC;
   pthread_rwlock_init(&sem->usem_interlock, NULL);
   sem_queue (sem)->waiting = NULL;
   sem->usem_count = value;
-  sem->usem_semid = semid;
   return 0;
 }
 
 int
 sem_destroy (sem_t *sem)
 {
+  struct sem_state *state;
+
   if (sem_check_validity (sem))
     return -1;
 
