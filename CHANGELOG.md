@@ -16,6 +16,14 @@ pthread_once, the timed condition waits, the processor count and
 .fini_array), then W1-W14 as before (their entries follow).
 
 - Semaphores are 5.0.3.6's (P7), not 5.0.3.4-rc1's P5.
+- **W16: a fatal SIGEMT (a hardware exception RISC OS turned into an
+  error, e.g. "Internal error: abort on data transfer") shows the
+  registers at the exception (`signal/post.c`)**, from RISC OS's
+  exception dump area (OS_ChangeEnvironment 13), and 64 bytes from each
+  register that points at memory. With it the web browser's random crash
+  natively on RISC OS on Linux was found: a Thumb-2 IT block's
+  conditional instruction ran after a fault in the block (the IT state
+  lost on the way back: a RISC OS on Linux problem, handed to it).
 - **W15 is dropped:** riscos-unixlib's O1 does the same job properly. On
   RISC OS on Linux, UnixLib's mode changes and USR-register work go
   through the port's HAL device (found at start-up), so they don't depend

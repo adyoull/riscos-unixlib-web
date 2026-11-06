@@ -732,6 +732,44 @@ death:
 			  __ul_errbuf.errnum, __ul_errbuf.errmess,
 			  (int)(int *)__ul_errbuf.pc);
 
+	/* Web (W16): for a hardware exception that RISC OS reported as an
+	   error (an abort, an undefined instruction...), the registers at
+	   the exception, from RISC OS's exception dump area
+	   (OS_ChangeEnvironment 13, PRM 1-317).  */
+	if (signo == SIGEMT && __pthread_running_thread->errbuf_valid
+	    && (__ul_errbuf.errnum & 0x80000000u))
+	  {
+	    int regs[10] = { 13, 0, 0, 0 };
+	    if (!__os_swi (OS_ChangeEnvironment, regs) && regs[1])
+	      {
+		const unsigned *d = (const unsigned *) regs[1];
+		fprintf (stderr, "  registers at the exception (RISC OS's dump):\n");
+		for (int i = 0; i < 16; i++)
+		  fprintf (stderr, "  r%-2d %08x%s", i, d[i], (i & 3) == 3 ? "\n" : "");
+		/* and 64 bytes from each register that points at memory */
+		for (int i = 0; i < 13; i++)
+		  {
+		    unsigned a = d[i] & ~3u;
+		    if (a < 0x8000 || !__valid_address ((void *) a, (void *) (a + 64)))
+		      continue;
+		    const unsigned char *m = (const unsigned char *) a;
+		    for (int row = 0; row < 4; row++)
+		      {
+			fprintf (stderr, "  r%-2d+%02x:", i, row * 16);
+			for (int j = 0; j < 16; j++)
+			  fprintf (stderr, " %02x", m[row * 16 + j]);
+			fprintf (stderr, "  ");
+			for (int j = 0; j < 16; j++)
+			  {
+			    unsigned char c = m[row * 16 + j];
+			    fputc (c >= 32 && c < 127 ? c : '.', stderr);
+			  }
+			fputc ('\n', stderr);
+		      }
+		  }
+	      }
+	  }
+
 	if (act == term)
 	  write_termination (signo);
 	else if (act == core)
