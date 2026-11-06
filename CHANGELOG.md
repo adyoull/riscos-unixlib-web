@@ -5,7 +5,29 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## Unreleased
+## 5.0.3.6-web3 (unreleased, experimental, browser only)
+
+**Rebuilt on riscos-unixlib 5.0.3.6** (2026-11-06). Until now this copy
+was riscos-unixlib's withdrawn 5.0.3.4-rc1 plus W1-W15, and had nothing
+riscos-unixlib released after it. Now it is 5.0.3.6 (O1, T5, G1, U1,
+P6, H2, M1, P7: the entries below), then the 5.0.3.4-rc1 changes again
+(riscos-unixlib's rollback a5c2382 reverted: the browser needs
+pthread_once, the timed condition waits, the processor count and
+.fini_array), then W1-W14 as before (their entries follow).
+
+- Semaphores are 5.0.3.6's (P7), not 5.0.3.4-rc1's P5.
+- **W15 is dropped:** riscos-unixlib's O1 does the same job properly. On
+  RISC OS on Linux, UnixLib's mode changes and USR-register work go
+  through the port's HAL device (found at start-up), so they don't depend
+  on NativeSupport patching the program. Natively in ROL's kit (1.0.0018),
+  a 70 MB test program (too big for NativeSupport to patch) with three
+  threads making SWIs and a SIGALRM through the callback handler runs
+  correctly: the HAL device is found (&2080097C).
+- Known, from riscos-unixlib (not changed here): a handler set with
+  `sigaction` is reset to SIG_DFL each time it runs, as if SA_RESETHAND
+  were given (`signal/post.c`, from GCCSDK). A repeating `setitimer` (which
+  works since T5) kills a program on its second SIGALRM. The browser
+  doesn't use them.
 
 - **W14: the main stack is committed at start-up too (`unix/unix.c`).**
   A program defining `__unixlib_commit_stacks = 1` had only new threads'
