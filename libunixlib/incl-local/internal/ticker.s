@@ -40,6 +40,49 @@
 @ Syntax: keep it valid in both divided and unified syntax (no
 @ conditional LDM/STM), so any module source can use it.
 
+@ No privileged instructions (MRS, MSR) in these routines. RISC OS on Linux
+@ runs RISC OS in a Linux user-mode process, and NativeSupport 0.21 and
+@ later patch such instructions in a program's image when it starts
+@ (programs over 64 MB too); a patched instruction is a branch to a stub
+@ near it, so the copy UnixLib makes in the RMA would branch to the wrong
+@ place (MiniBrowser ran away at start-up). So the flags are kept with
+@ FLAGS_SAVE and FLAGS_RESTORE, and IRQs are turned off with OS_IntOff.
+
+	@ FLAGS_SAVE f: f = N Z C V as bits 3-0. Corrupts nothing else.
+.macro	FLAGS_SAVE f
+	MOV	\f, #0
+	ORRMI	\f, \f, #8
+	ORREQ	\f, \f, #4
+	ORRCS	\f, \f, #2
+	ORRVS	\f, \f, #1
+.endm
+
+	@ FLAGS_RESTORE f: set N Z C V from FLAGS_SAVE's bits (N and Z both
+	@ set, which no ALU result gives, comes back as N). Corrupts a1-a3, lr.
+.macro	FLAGS_RESTORE f
+	@ N and Z from a3: &80000000 (N), 0 (Z) or 1 (neither)
+	MOV	a3, #1
+	TST	\f, #4
+	MOVNE	a3, #0
+	TST	\f, #8
+	MOVNE	a3, #0x80000000
+	@ C and V from a1 - a2
+	AND	lr, \f, #3
+	CMP	lr, #1
+	MOVLT	a1, #0			@ C0 V0: 0 - 1
+	MOVLT	a2, #1
+	MOVEQ	a1, #0			@ C0 V1: 0 - &80000000
+	MOVEQ	a2, #0x80000000
+	CMP	lr, #2
+	MOVEQ	a1, #1			@ C1 V0: 1 - 0
+	MOVEQ	a2, #0
+	MOVGT	a1, #0x80000000		@ C1 V1: &80000000 - 1
+	MOVGT	a2, #1
+	CMP	a1, a2
+	@ a register operand without a shift leaves C as it is; TST leaves V
+	TST	a3, a3
+.endm
+
 .macro	TICKER_ROUTINES p
 
 	@ OS_CallEvery handler: every 2 cs, SVC or IRQ mode, IRQs disabled.
@@ -102,11 +145,10 @@
 \p\()_ours_out:
 	LDMFD	sp!, {pc}		@ flags as set above
 
-	@ Start the ticker. Any mode; preserves all registers and flags,
-	@ returns no errors.
+	@ Start the ticker. Any mode; preserves all registers (not the flags:
+	@ only __pthread_ticker_call, from C, calls it), returns no errors.
 \p\()_start:
 	STMFD	sp!, {a1-a4, lr}
-	MRS	a4, CPSR
 	MOV	a1, #0
 	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POLLING]
 	LDR	a1, [ip, #PTHREAD_CALLEVERY_RMA_TICKER_STARTED]
@@ -119,13 +161,11 @@
 	MOVVC	a1, #1
 	STRVC	a1, [ip, #PTHREAD_CALLEVERY_RMA_TICKER_STARTED]
 \p\()_start_out:
-	MSR	CPSR_f, a4
 	LDMFD	sp!, {a1-a4, pc}
 
 	@ Stop the ticker. As \p\()_start.
 \p\()_stop:
 	STMFD	sp!, {a1-a4, lr}
-	MRS	a4, CPSR
 	MOV	a1, #0
 	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POLLING]
 	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_PENDING]
@@ -138,7 +178,6 @@
 	MOV	a1, #0
 	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_TICKER_STARTED]
 \p\()_stop_out:
-	MSR	CPSR_f, a4
 	LDMFD	sp!, {a1-a4, pc}
 
 	@ Wimp filters (Filter_RegisterPreFilter/PostFilter with R2 = the
@@ -146,28 +185,31 @@
 	@ another task (FilterManager, H1): only count.
 \p\()_prefilter:
 	STMFD	sp!, {a1-a4, lr}
-	MRS	a4, CPSR
+	FLAGS_SAVE a4
 	STMFD	sp!, {a4}
 	LDR	a1, [ip, #PTHREAD_CALLEVERY_RMA_PRE_CALLS]
 	ADD	a1, a1, #1
 	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_PRE_CALLS]
 	@ IRQs off from the check to setting 'polling', so a tick can't set
-	@ a callback in between (restored at _filter_out).
-	ORR	a1, a4, #IFlag32
-	MSR	CPSR_c, a1
+	@ a callback in between. The Wimp calls the filters from Wimp_Poll
+	@ with IRQs on, so they're turned on again at _prefilter_out. (A SWI
+	@ in SVC mode overwrites lr: it's on the stack.)
+	SWI	XOS_IntOff
 	BL	\p\()_ours
-	BVS	\p\()_filter_out
-	BNE	\p\()_filter_out
+	BVS	\p\()_prefilter_out
+	BNE	\p\()_prefilter_out
 	MOV	a1, #1
 	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POLLING]
+\p\()_prefilter_out:
+	SWI	XOS_IntOn
 \p\()_filter_out:
 	LDMFD	sp!, {a4}
-	MSR	CPSR_cf, a4
+	FLAGS_RESTORE a4
 	LDMFD	sp!, {a1-a4, pc}
 
 \p\()_postfilter:
 	STMFD	sp!, {a1-a4, lr}
-	MRS	a4, CPSR
+	FLAGS_SAVE a4
 	STMFD	sp!, {a4}
 	LDR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POST_CALLS]
 	ADD	a1, a1, #1

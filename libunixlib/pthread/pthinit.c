@@ -25,7 +25,7 @@ _Static_assert (OFFSET (post_switches) == 160,
 		"post_switches: keep in step with asm_dec.s");
 _Static_assert (OFFSET (ticker_code) == 164,
 		"ticker_code: keep in step with asm_dec.s");
-_Static_assert (sizeof (struct __pthread_callevery_block) == 640,
+_Static_assert (sizeof (struct __pthread_callevery_block) == 804,
 		"__pthread_callevery_block: keep in step with asm_dec.s");
 #undef OFFSET
 

@@ -207,7 +207,8 @@ struct __pthread_callevery_block
      isn't loaded.  OS_CallEvery runs the handler from
      here: the ticker can fire while another task is paged in, when the
      application's own copy isn't there.  */
-  unsigned ticker_code[119];
+  unsigned ticker_code[160];	/* 2026: was 119; the last field, so not
+				   part of the interface with the module.  */
 };
 
 /* pthread/ticker.c (2026).  */

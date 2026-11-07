@@ -418,7 +418,7 @@ PTHREAD_CALLEVERY_RMA_PENDING:			.skip 4
 	@ Thread switches started by the post-filter (for the statistics)
 PTHREAD_CALLEVERY_RMA_POST_SWITCHES:		.skip 4
 	@ A copy of the ticker routines (see _context.s)
-PTHREAD_CALLEVERY_RMA_TICKER_CODE:		.skip 476
+PTHREAD_CALLEVERY_RMA_TICKER_CODE:		.skip 640	@ was 476
 PTHREAD_CALLEVERY_STRUCT_SIZE:
 
 	.text
