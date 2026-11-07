@@ -173,6 +173,13 @@ extern int __unixlib_stack_commit (void);
 
 /* Take socket FD out of the descriptor table without closing it; returns
    the socket handle, or -1 (EBADF, ENOTSOCK).  */
+/* 2026 (riscos-unixlib-web W10): is FD shared memory (ARMEABISupport's)?
+   And the name it was opened by (kept with its dups), for another task to
+   open the same object with shm_open: ARMEABISupport's fds belong to the
+   program that has them.  NULL if not known.  */
+extern int __unixlib_is_shm (int __fd);
+extern const char *__unixlib_shm_name (int __fd);
+
 extern int __unixlib_socket_release (int __fd);
 
 /* A new descriptor for socket handle SD (from __unixlib_socket_release in

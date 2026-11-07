@@ -475,6 +475,66 @@ shm_size_get (int fd)
   return 0;
 }
 
+/* 2026 (riscos-unixlib-web W10): the name each shared memory fd was
+   opened by, kept with its dups. ARMEABISupport's fds belong to the
+   program that has them, so another task can't use the number; it opens
+   the same object by name instead. The web browser's tasks pass shared
+   memory that way (__unixlib_shm_name), and tell such fds from sockets
+   and files with __unixlib_is_shm.  */
+#define SHM_NAMES_MAX 256
+#define SHM_NAME_LEN 64
+static struct { int fd; char name[SHM_NAME_LEN]; } shm_names[SHM_NAMES_MAX];
+
+static void
+shm_name_set (int fd, const char *name)
+{
+  int free_slot = -1;
+  for (int i = 0; i < SHM_NAMES_MAX; i++)
+    {
+      if (shm_names[i].name[0] && shm_names[i].fd == fd)
+	{
+	  free_slot = i;
+	  break;
+	}
+      if (!shm_names[i].name[0] && free_slot < 0)
+	free_slot = i;
+    }
+  if (free_slot < 0)
+    return;
+  if (name && name[0] && strlen (name) < SHM_NAME_LEN)
+    {
+      shm_names[free_slot].fd = fd;
+      strcpy (shm_names[free_slot].name, name);
+    }
+  else
+    shm_names[free_slot].name[0] = '\0';
+}
+
+const char *
+__unixlib_shm_name (int fd)
+{
+  for (int i = 0; i < SHM_NAMES_MAX; i++)
+    if (shm_names[i].name[0] && shm_names[i].fd == fd)
+      return shm_names[i].name;
+  return NULL;
+}
+
+static void
+shm_name_copy (int from, int to)
+{
+  const char *name = __unixlib_shm_name (from);
+  char copy[SHM_NAME_LEN];
+  if (name)
+    strcpy (copy, name);
+  shm_name_set (to, name ? copy : NULL);
+}
+
+int
+__unixlib_is_shm (int fd)
+{
+  return fd != -1 && __armeabi_fd_type (fd) == ARMEABISUPPORT_FD_TYPE_SHM;
+}
+
 int shm_open(const char *name, int oflag, mode_t mode)
 {
   _kernel_oserror *err;
@@ -488,6 +548,7 @@ int shm_open(const char *name, int oflag, mode_t mode)
   if (err)
     return __ul_seterr (err, __errno_from_armeabisupport (err->errnum));
   shm_size_set (fd, 0);
+  shm_name_set (fd, name);
   return fd;
 }
 
@@ -664,14 +725,17 @@ __armeabi_fd_close (int fd)
 	return __set_errno (EBADF);
       err = _swix (ARMEABISupport_ShmOp, _INR(0,1),
 		   ARMEABISUPPORT_SHMOP_CLOSE_105, fd);
-      return err ? __ul_seterr (err, __errno_from_armeabisupport (err->errnum))
-		 : 0;
+      if (err)
+	return __ul_seterr (err, __errno_from_armeabisupport (err->errnum));
+      shm_name_set (fd, NULL);
+      return 0;
     }
 
   err = _swix (ARMEABISupport_FdOp, _INR(0,1), ARMEABISUPPORT_FDOP_CLOSE, fd);
   if (err)
     return fd_error (err);
   shm_size_set (fd, 0);
+  shm_name_set (fd, NULL);
   return 0;
 }
 
@@ -822,9 +886,11 @@ __armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 	    int duplicate_fd;
 	    err = _swix (ARMEABISupport_ShmOp, _INR(0,1) | _OUT(0),
 			 ARMEABISUPPORT_SHMOP_DUP_105, fd, &duplicate_fd);
-	    return err
-	      ? __ul_seterr (err, __errno_from_armeabisupport (err->errnum))
-	      : duplicate_fd;
+	    if (err)
+	      return __ul_seterr (err, __errno_from_armeabisupport (err->errnum));
+	    if (duplicate_fd != fd)
+	      shm_name_copy (fd, duplicate_fd);
+	    return duplicate_fd;
 	  }
 	case F_GETFD: case F_SETFD: case F_GETFL: case F_SETFL:
 	case F_GETUNL: case F_SETUNL: case F_SETOWN:
@@ -852,6 +918,7 @@ __armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 	    if (err)
 	      return fd_error (err);
 	    shm_size_set (duplicate_fd, shm_size_get (fd));
+	    shm_name_copy (fd, duplicate_fd);
 	    return duplicate_fd;
 	  }
 	/* The lowest free number from LOWEST, as POSIX has it.  */
@@ -864,6 +931,7 @@ __armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 	      if (err)
 		return fd_error (err);
 	      shm_size_set (n, shm_size_get (fd));
+	    shm_name_copy (fd, n);
 	      return n;
 	    }
 	return __set_errno (EMFILE);
@@ -953,6 +1021,7 @@ __armeabi_fd_dup2 (int fd, int fd2, int *result)
   else
     {
       shm_size_set (fd2, shm_size_get (fd));
+	    shm_name_copy (fd, fd2);
       *result = fd2;
     }
   return 1;
