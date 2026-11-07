@@ -5,6 +5,28 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.7-rc2-web5 (unreleased, experimental, browser only)
+
+- **W17: the ticker routines have no MRS/MSR** (`incl-local/internal/ticker.s`).
+  NativeSupport 0.21 and later (RISC OS on Linux) patch privileged
+  instructions in the image of programs over 64 MB as well, and a patched
+  instruction is a branch to a stub near it. Without the PThreadTicker
+  module UnixLib copies these routines into the RMA and runs the copy, so
+  the copy would carry patches made for another address. Start and stop
+  no longer keep the flags (only `__pthread_ticker_call`, from C, calls
+  them); the Wimp filters keep them with FLAGS_SAVE/FLAGS_RESTORE
+  (ordinary conditional instructions, a CMP and a TST); the pre-filter
+  turns IRQs off and on with OS_IntOff/OS_IntOn. The copy no longer fits
+  476 bytes: `ticker_code`, the last field of the RMA block and not part
+  of the interface with the module, is 640 bytes, and the block 804
+  (`tools/check-lib.sh` expects 804).
+- Not a UnixLib problem, found on the way (handed to RISC OS on Linux):
+  NativeSupport patches any word in a program's image that looks like a
+  privileged ARM instruction, read-only data included, and patches the
+  web browser's JIT code (Thumb-2) when it's synchronised. 70 MB test
+  programs with threads, signals, timers, `_swix` flags, malloc and
+  conditional user-bank LDM/STM all behave the same patched as not.
+
 ## 5.0.3.7-rc2-web4 (unreleased, experimental, browser only)
 
 **Rebuilt on riscos-unixlib 5.0.3.7-rc2** (2026-11-07): 5.0.3.6-web3's
