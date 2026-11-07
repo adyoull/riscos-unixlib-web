@@ -483,7 +483,10 @@ shm_size_get (int fd)
    and files with __unixlib_is_shm.  */
 #define SHM_NAMES_MAX 256
 #define SHM_NAME_LEN 64
-static struct { int fd; char name[SHM_NAME_LEN]; } shm_names[SHM_NAMES_MAX];
+static struct { int fd; int refs; char name[SHM_NAME_LEN]; } shm_names[SHM_NAMES_MAX];
+
+/* ARMEABISupport 1.05 gives the same handle back for a dup: each such
+   reference is counted, and the name goes with the last close.  */
 
 static void
 shm_name_set (int fd, const char *name)
@@ -504,10 +507,36 @@ shm_name_set (int fd, const char *name)
   if (name && name[0] && strlen (name) < SHM_NAME_LEN)
     {
       shm_names[free_slot].fd = fd;
+      shm_names[free_slot].refs = 1;
       strcpy (shm_names[free_slot].name, name);
     }
   else
     shm_names[free_slot].name[0] = '\0';
+}
+
+/* One more reference to FD's handle (a 1.05 dup gave the same handle).  */
+static void
+shm_name_ref (int fd)
+{
+  for (int i = 0; i < SHM_NAMES_MAX; i++)
+    if (shm_names[i].name[0] && shm_names[i].fd == fd)
+      {
+	shm_names[i].refs++;
+	return;
+      }
+}
+
+/* FD closed: its name goes with its last reference.  */
+static void
+shm_name_unref (int fd)
+{
+  for (int i = 0; i < SHM_NAMES_MAX; i++)
+    if (shm_names[i].name[0] && shm_names[i].fd == fd)
+      {
+	if (--shm_names[i].refs <= 0)
+	  shm_names[i].name[0] = '\0';
+	return;
+      }
 }
 
 const char *
@@ -727,7 +756,7 @@ __armeabi_fd_close (int fd)
 		   ARMEABISUPPORT_SHMOP_CLOSE_105, fd);
       if (err)
 	return __ul_seterr (err, __errno_from_armeabisupport (err->errnum));
-      shm_name_set (fd, NULL);
+      shm_name_unref (fd);
       return 0;
     }
 
@@ -735,7 +764,7 @@ __armeabi_fd_close (int fd)
   if (err)
     return fd_error (err);
   shm_size_set (fd, 0);
-  shm_name_set (fd, NULL);
+  shm_name_unref (fd);
   return 0;
 }
 
@@ -890,6 +919,8 @@ __armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 	      return __ul_seterr (err, __errno_from_armeabisupport (err->errnum));
 	    if (duplicate_fd != fd)
 	      shm_name_copy (fd, duplicate_fd);
+	    else
+	      shm_name_ref (fd);
 	    return duplicate_fd;
 	  }
 	case F_GETFD: case F_SETFD: case F_GETFL: case F_SETFL:
