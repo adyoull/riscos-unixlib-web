@@ -263,7 +263,7 @@ index b5e931d..0825bef 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31c..f06506f 100644
+index 53fe31c..a44a07c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -271,17 +271,17 @@ index 53fe31c..f06506f 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.7-rc2-web4, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.7-rc2-web5, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d56..3c1718b 100644
+index 7775d56..9facecf 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                               UnixLib 5.0.3.7-rc2-web4
++                               UnixLib 5.0.3.7-rc2-web5
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -441,7 +441,7 @@ index 2813d02..5fe9487 100644
    if (result != NULL)
      *result = result_buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
-index 7f01c57..6b19dde 100644
+index 7f01c57..e03ed77 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
 @@ -45,6 +45,8 @@
@@ -498,7 +498,7 @@ index 7f01c57..6b19dde 100644
 +	@ Thread switches started by the post-filter (for the statistics)
 +PTHREAD_CALLEVERY_RMA_POST_SWITCHES:		.skip 4
 +	@ A copy of the ticker routines (see _context.s)
-+PTHREAD_CALLEVERY_RMA_TICKER_CODE:		.skip 476
++PTHREAD_CALLEVERY_RMA_TICKER_CODE:		.skip 640	@ was 476
  PTHREAD_CALLEVERY_STRUCT_SIZE:
  
  	.text
@@ -1017,10 +1017,10 @@ index 943fb0d..3b3d490 100644
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/ticker.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/ticker.s
 new file mode 100644
-index 0000000..fc1f0c9
+index 0000000..4363ea2
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/ticker.s
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,251 @@
 +@ Thread ticker routines, shared by the PThreadTicker module and UnixLib
 +@ Copyright (c) 2026 UnixLib Developers
 +@
@@ -1062,6 +1062,49 @@ index 0000000..fc1f0c9
 +@
 +@ Syntax: keep it valid in both divided and unified syntax (no
 +@ conditional LDM/STM), so any module source can use it.
++
++@ No privileged instructions (MRS, MSR) in these routines. RISC OS on Linux
++@ runs RISC OS in a Linux user-mode process, and NativeSupport 0.21 and
++@ later patch such instructions in a program's image when it starts
++@ (programs over 64 MB too); a patched instruction is a branch to a stub
++@ near it, so the copy UnixLib makes in the RMA would branch to the wrong
++@ place (MiniBrowser ran away at start-up). So the flags are kept with
++@ FLAGS_SAVE and FLAGS_RESTORE, and IRQs are turned off with OS_IntOff.
++
++	@ FLAGS_SAVE f: f = N Z C V as bits 3-0. Corrupts nothing else.
++.macro	FLAGS_SAVE f
++	MOV	\f, #0
++	ORRMI	\f, \f, #8
++	ORREQ	\f, \f, #4
++	ORRCS	\f, \f, #2
++	ORRVS	\f, \f, #1
++.endm
++
++	@ FLAGS_RESTORE f: set N Z C V from FLAGS_SAVE's bits (N and Z both
++	@ set, which no ALU result gives, comes back as N). Corrupts a1-a3, lr.
++.macro	FLAGS_RESTORE f
++	@ N and Z from a3: &80000000 (N), 0 (Z) or 1 (neither)
++	MOV	a3, #1
++	TST	\f, #4
++	MOVNE	a3, #0
++	TST	\f, #8
++	MOVNE	a3, #0x80000000
++	@ C and V from a1 - a2
++	AND	lr, \f, #3
++	CMP	lr, #1
++	MOVLT	a1, #0			@ C0 V0: 0 - 1
++	MOVLT	a2, #1
++	MOVEQ	a1, #0			@ C0 V1: 0 - &80000000
++	MOVEQ	a2, #0x80000000
++	CMP	lr, #2
++	MOVEQ	a1, #1			@ C1 V0: 1 - 0
++	MOVEQ	a2, #0
++	MOVGT	a1, #0x80000000		@ C1 V1: &80000000 - 1
++	MOVGT	a2, #1
++	CMP	a1, a2
++	@ a register operand without a shift leaves C as it is; TST leaves V
++	TST	a3, a3
++.endm
 +
 +.macro	TICKER_ROUTINES p
 +
@@ -1125,11 +1168,10 @@ index 0000000..fc1f0c9
 +\p\()_ours_out:
 +	LDMFD	sp!, {pc}		@ flags as set above
 +
-+	@ Start the ticker. Any mode; preserves all registers and flags,
-+	@ returns no errors.
++	@ Start the ticker. Any mode; preserves all registers (not the flags:
++	@ only __pthread_ticker_call, from C, calls it), returns no errors.
 +\p\()_start:
 +	STMFD	sp!, {a1-a4, lr}
-+	MRS	a4, CPSR
 +	MOV	a1, #0
 +	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POLLING]
 +	LDR	a1, [ip, #PTHREAD_CALLEVERY_RMA_TICKER_STARTED]
@@ -1142,13 +1184,11 @@ index 0000000..fc1f0c9
 +	MOVVC	a1, #1
 +	STRVC	a1, [ip, #PTHREAD_CALLEVERY_RMA_TICKER_STARTED]
 +\p\()_start_out:
-+	MSR	CPSR_f, a4
 +	LDMFD	sp!, {a1-a4, pc}
 +
 +	@ Stop the ticker. As \p\()_start.
 +\p\()_stop:
 +	STMFD	sp!, {a1-a4, lr}
-+	MRS	a4, CPSR
 +	MOV	a1, #0
 +	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POLLING]
 +	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_PENDING]
@@ -1161,7 +1201,6 @@ index 0000000..fc1f0c9
 +	MOV	a1, #0
 +	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_TICKER_STARTED]
 +\p\()_stop_out:
-+	MSR	CPSR_f, a4
 +	LDMFD	sp!, {a1-a4, pc}
 +
 +	@ Wimp filters (Filter_RegisterPreFilter/PostFilter with R2 = the
@@ -1169,28 +1208,31 @@ index 0000000..fc1f0c9
 +	@ another task (FilterManager, H1): only count.
 +\p\()_prefilter:
 +	STMFD	sp!, {a1-a4, lr}
-+	MRS	a4, CPSR
++	FLAGS_SAVE a4
 +	STMFD	sp!, {a4}
 +	LDR	a1, [ip, #PTHREAD_CALLEVERY_RMA_PRE_CALLS]
 +	ADD	a1, a1, #1
 +	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_PRE_CALLS]
 +	@ IRQs off from the check to setting 'polling', so a tick can't set
-+	@ a callback in between (restored at _filter_out).
-+	ORR	a1, a4, #IFlag32
-+	MSR	CPSR_c, a1
++	@ a callback in between. The Wimp calls the filters from Wimp_Poll
++	@ with IRQs on, so they're turned on again at _prefilter_out. (A SWI
++	@ in SVC mode overwrites lr: it's on the stack.)
++	SWI	XOS_IntOff
 +	BL	\p\()_ours
-+	BVS	\p\()_filter_out
-+	BNE	\p\()_filter_out
++	BVS	\p\()_prefilter_out
++	BNE	\p\()_prefilter_out
 +	MOV	a1, #1
 +	STR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POLLING]
++\p\()_prefilter_out:
++	SWI	XOS_IntOn
 +\p\()_filter_out:
 +	LDMFD	sp!, {a4}
-+	MSR	CPSR_cf, a4
++	FLAGS_RESTORE a4
 +	LDMFD	sp!, {a1-a4, pc}
 +
 +\p\()_postfilter:
 +	STMFD	sp!, {a1-a4, lr}
-+	MRS	a4, CPSR
++	FLAGS_SAVE a4
 +	STMFD	sp!, {a4}
 +	LDR	a1, [ip, #PTHREAD_CALLEVERY_RMA_POST_CALLS]
 +	ADD	a1, a1, #1
@@ -1282,7 +1324,7 @@ index 9f57871..1b77d17 100644
  extern unsigned int __get_cpu_arch (void);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61..e3acf0a 100644
+index eed3e61..24718df 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -102,6 +102,13 @@ struct __pthread_thread
@@ -1299,7 +1341,7 @@ index eed3e61..e3acf0a 100644
    __sigset_t blocked; /* Signal mask for this thread. */
    __sigset_t pending; /* Pending signals for this thread */
    pthread_cond_t sigwait_cond;
-@@ -180,8 +187,41 @@ struct __pthread_callevery_block
+@@ -180,8 +187,42 @@ struct __pthread_callevery_block
    volatile int pthread_callback_semaphore; /* Prevent a callback being set
      whilst servicing another callback.  */
    char filter_name[20];
@@ -1323,7 +1365,8 @@ index eed3e61..e3acf0a 100644
 +     isn't loaded.  OS_CallEvery runs the handler from
 +     here: the ticker can fire while another task is paged in, when the
 +     application's own copy isn't there.  */
-+  unsigned ticker_code[119];
++  unsigned ticker_code[160];	/* 2026: was 119; the last field, so not
++				   part of the interface with the module.  */
  };
  
 +/* pthread/ticker.c (2026).  */
@@ -1341,7 +1384,7 @@ index eed3e61..e3acf0a 100644
  extern pthread_t __pthread_thread_list; /* Linked list of all threads */
  
  /* Called once early in program initialisation */
-@@ -216,6 +256,11 @@ extern stack_t __pthread_new_stack (pthread_t node);
+@@ -216,6 +257,11 @@ extern stack_t __pthread_new_stack (pthread_t node);
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
  
@@ -3056,7 +3099,7 @@ index 9d432e6..aadf842 100644
 +  return __set_errno (save_errno);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
-index fada843..df7f5da 100644
+index fada843..ee09ebb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
 @@ -28,251 +28,53 @@
@@ -3324,7 +3367,7 @@ index fada843..df7f5da 100644
 +__pthread_call_every_code:
 +	TICKER_ROUTINES ul_ticker
 +__pthread_call_every_code_end:
-+	.if	__pthread_call_every_code_end - __pthread_call_every_code > 476
++	.if	__pthread_call_every_code_end - __pthread_call_every_code > 640
 +	.error	"The ticker routines don't fit in PTHREAD_CALLEVERY_RMA_TICKER_CODE"
 +	.endif
 +	.if	ul_ticker_handler - __pthread_call_every_code
@@ -4033,7 +4076,7 @@ index 3c9205e..57666d7 100644
  
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 9457494..e37d337 100644
+index 9457494..8f09665 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -14,8 +14,26 @@
@@ -4051,7 +4094,7 @@ index 9457494..e37d337 100644
 +		"post_switches: keep in step with asm_dec.s");
 +_Static_assert (OFFSET (ticker_code) == 164,
 +		"ticker_code: keep in step with asm_dec.s");
-+_Static_assert (sizeof (struct __pthread_callevery_block) == 640,
++_Static_assert (sizeof (struct __pthread_callevery_block) == 804,
 +		"__pthread_callevery_block: keep in step with asm_dec.s");
 +#undef OFFSET
 +
