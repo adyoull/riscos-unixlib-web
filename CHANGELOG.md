@@ -5,6 +5,28 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.7-rc2-web4 (unreleased, experimental, browser only)
+
+**Rebuilt on riscos-unixlib 5.0.3.7-rc2** (2026-11-07): 5.0.3.6-web3's
+changes on top of rc2 (Q1: ARMEABISupport 1.05 and 1.07+'s fds, shared
+files; Q2: fstat and fsync of 1.08 shared memory).
+
+- **W9 and W10 are dropped for Q1:** riscos-unixlib now handles 1.07+'s fds
+  (from 1000, through FdOp) and 1.05's handles itself. What the browser
+  still needs from them is kept, rewritten on Q1's code
+  (`sys/mman-armeabi.c`): the name each shared memory fd was opened by,
+  carried with its dups (`__unixlib_shm_name`), so another task can open
+  the same object, and `__unixlib_is_shm`. With 1.05 a dup gives the same
+  handle back, so references are counted and the name goes with the last
+  close. (The first try didn't count them: the browser's IPC lost the
+  name when a dup was closed and stopped at start-up.)
+- `__unixlib_shm_adopt` (W9) is gone: nothing used it.
+- The headers' changes since web3 (`O_SHAREDFILE`, the new SWI numbers,
+  the shm declarations) don't change any layout.
+- Natively in ROL's kit (1.0.0018, ARMEABISupport 1.05), and in the QEMU
+  test bed, the browser starts and its start page passes as before.
+  ARMEABISupport 1.08 (Iris's) has not been tried with the browser.
+
 ## 5.0.3.6-web3 (unreleased, experimental, browser only)
 
 **Rebuilt on riscos-unixlib 5.0.3.6** (2026-11-06). Until now this copy
@@ -156,7 +178,6 @@ timed condition waits, semaphores, .fini_array), so they are tried here,
 linked statically into the browser only. Not yet run on RISC OS. Only the
 version strings and the documents differ from 5.0.3.4-rc1.
 
-## 5.0.3.4-rc1 (2026-10-11, pre-release, tag v5.0.3.4-rc1)
 ## 5.0.3.7-rc2 (2026-11-06, pre-release, tag v5.0.3.7-rc2)
 
 5.0.3.7-rc1 plus Q2. Not yet run on RISC OS. libtool `-version-info`
