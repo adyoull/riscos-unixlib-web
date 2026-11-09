@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.7-rc2-web6 (unreleased, experimental, browser only)
+
+- **W18: the VFP context is switched off before the heap goes**
+  (`unix/unix.c` `__exit`, `sys/exec.c` `execve`). A thread's VFP context
+  is in the heap, and the heap's dynamic area was removed before
+  anything switched the context off (sul_exit and the SUL's exec path do,
+  but only afterwards). The PRMs (VFPSupport) say a context must be
+  inactive before its memory is reused; otherwise VFPSupport may save
+  into memory that has gone. Both now call VFPSupport_ChangeContext 0, 0
+  (no context, saved now rather than lazily) first. A vfork parent gets
+  its own context back in `_vfork.s` as before. Seen as a data abort
+  inside VFPSupport (offset &ED8) when running the web browser on a Pi 4
+  with native RISC OS 5.31; not yet confirmed to be this.
+- **W19: start-up checks the V flag after ARMEABISupport_StackOp**
+  (`sys/_syslib.s`). It tested only for a zero stack address, so an error
+  left the error block's address in `sp` (main stack) or as the signal
+  handler stack. An error is now a failure: "Unable to allocate stack."
+
 ## 5.0.3.7-rc2-web5 (unreleased, experimental, browser only)
 
 - **W17: the ticker routines have no MRS/MSR** (`incl-local/internal/ticker.s`).

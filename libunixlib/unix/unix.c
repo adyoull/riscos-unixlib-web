@@ -471,6 +471,15 @@ __exit_status (int return_code)
     SWI_OS_Byte (229, 0, 0, NULL, NULL);
 
   __free_process (sulproc);
+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
+  /* 2026 (W18): switch the VFP context off (saving it now, not lazily)
+     before the heap's dynamic area goes.  A thread's context is in the
+     heap, and VFPSupport would otherwise save into memory that no longer
+     exists (the PRMs, VFPSupport_CreateContext and _ChangeContext: a
+     context must be inactive before its memory is reused).  sul_exit
+     does this too, but only after the areas have gone.  */
+  _swix (VFPSupport_ChangeContext, _INR (0, 1), 0, 0);
+#endif
   __dynamic_area_exit ();
   __env_riscos ();
 

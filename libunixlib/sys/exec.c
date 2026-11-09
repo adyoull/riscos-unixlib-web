@@ -455,6 +455,13 @@ execve (const char *execname, char *const argv[], char *const envp[])
   __stackalloc_trim ();
 #endif
 
+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
+  /* 2026 (W18): switch the VFP context off before the heap goes (see
+     __exit_status in unix/unix.c).  A vfork parent gets its own context
+     back in _vfork.s.  */
+  _swix (VFPSupport_ChangeContext, _INR (0, 1), 0, 0);
+#endif
+
   /* If the DAs are being used, then delete the dynamic area. */
   __dynamic_area_exit ();
 
