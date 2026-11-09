@@ -8132,7 +8132,7 @@ index 487d724..c5559ff 100644
  	TST	a1, #1<<23
  	MOVEQ	a1, #3			@ ARM7, architecture 3
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
-index 3f7c274..75ffb8f 100644
+index 3f7c274..c8aae33 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 @@ -125,6 +125,27 @@ __main:
@@ -8181,7 +8181,24 @@ index 3f7c274..75ffb8f 100644
  	@ For a description of the memory layout of a UnixLib application
  	@ see sys/brk.c.
  	LDR	a2, [fp, #MEM_RWLOMEM]		@ __ul_memory.rwlomem
-@@ -622,6 +654,18 @@ no_dynamic_area:
+@@ -219,6 +251,7 @@ __main:
+ 	TEQ	a4, #0
+ 	LDRNE	a4, [a4, #0]
+ 	SWI	XARMEABISupport_StackOp
++	MOVVS	a3, #0			@ 2026 (W19): an error is a failure too
+ 	TEQ	a3, #0
+ 	MOVEQ	a1, #ERR_NO_STACK
+ 	BEQ	__exit_with_error_num	@ Failed to allocate stack, exit.
+@@ -233,6 +266,8 @@ __main:
+ 	TEQ	a4, #0
+ 	LDRNE	a4, [a4, #0]
+ 	SWI	XARMEABISupport_StackOp
++	MOVVS	a3, #0			@ 2026 (W19): an error is a failure too,
++					@ not a stack at the error block's address
+ 	MOVS	sp, a3
+ 	MOVEQ	a1, #ERR_NO_STACK
+ 	BEQ	__exit_with_error_num	@ Failed to allocate stack, exit.
+@@ -622,6 +657,18 @@ no_dynamic_area:
   PICEQ "TEQ	a1, #0"
   PICEQ "BLNE	atexit"
  
@@ -8200,7 +8217,7 @@ index 3f7c274..75ffb8f 100644
  	@ --- Executable Initialisation ---
  	@ Call the program's _init function.
  	LDR	a1, [v2, #CRT1_EXEC_INIT]
-@@ -630,7 +674,7 @@ no_dynamic_area:
+@@ -630,7 +677,7 @@ no_dynamic_area:
  
  #ifdef __ARM_EABI__
  	@ Call the program's .init_array functions.
@@ -8209,7 +8226,7 @@ index 3f7c274..75ffb8f 100644
  	LDR	v1, [v2, #CRT1_INIT_ARRAY_START]
  	LDR	v3, [v2, #CRT1_INIT_ARRAY_END]
  	TEQ	v1, v3
-@@ -835,6 +879,7 @@ __dynamic_area_exit:
+@@ -835,6 +882,7 @@ __dynamic_area_exit:
   PICEQ "LDMFDNE	sp!, {v4, pc}"
  
  	BL	__munmap_all
@@ -8217,7 +8234,7 @@ index 3f7c274..75ffb8f 100644
  
  	LDR	a2, .L1+4		@=__ul_global
   PICEQ "LDR	a2, [v4, a2]"
-@@ -1134,7 +1179,7 @@ raise_sigstak:
+@@ -1134,7 +1182,7 @@ raise_sigstak:
  	MOV	a1, #0
  	MOV	a2, #SIGSTAK
  	BL	__unixlib_raise_signal
@@ -8226,7 +8243,7 @@ index 3f7c274..75ffb8f 100644
  
  #if __UNIXLIB_EXTREMELY_PARANOID || __UNIXLIB_STACK_CHECK_MAGIC
  stack_corrupt_msg:
-@@ -1455,7 +1500,7 @@ __unixlib_fatal_got_msg:
+@@ -1455,7 +1503,7 @@ __unixlib_fatal_got_msg:
  	SWI	XOS_Write0
  	SWI	XOS_NewLine
  	MOV	a1, #1
@@ -8235,7 +8252,7 @@ index 3f7c274..75ffb8f 100644
  	@ Should never return
  #ifdef __ARM_EABI__
  	LDMIA	sp!, {v1, fp, pc}
-@@ -1536,4 +1581,14 @@ __ul_memory:
+@@ -1536,4 +1584,14 @@ __ul_memory:
  	.word	0			@ dalimit		offset = 40
  	.word	0			@ appspace_limit	offset = 44
  	.word	0			@ old_himem		offset = 48
@@ -8682,7 +8699,7 @@ index bce2b55..081d3a4 100644
        return (void *) oldbrk;
      }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
-index cdee4d5..8da7d77 100644
+index cdee4d5..f3d5d1d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 @@ -10,6 +10,7 @@
@@ -8705,6 +8722,20 @@ index cdee4d5..8da7d77 100644
  
  #if __UNIXLIB_FEATURE_ITIMERS
    /* Stop any interval timers that might be running.  Technically
+@@ -449,6 +455,13 @@ execve (const char *execname, char *const argv[], char *const envp[])
+   __stackalloc_trim ();
+ #endif
+ 
++#if !defined(__SOFTFP__) && defined(__VFP_FP__)
++  /* 2026 (W18): switch the VFP context off before the heap goes (see
++     __exit_status in unix/unix.c).  A vfork parent gets its own context
++     back in _vfork.s.  */
++  _swix (VFPSupport_ChangeContext, _INR (0, 1), 0, 0);
++#endif
++
+   /* If the DAs are being used, then delete the dynamic area. */
+   __dynamic_area_exit ();
+ 
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 index 14d4f3e..f78563c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
@@ -10860,7 +10891,7 @@ index 9fe830b..b11c820 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19..7468121 100644
+index 7f47f19..a00fa60 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
@@ -10959,6 +10990,22 @@ index 7f47f19..7468121 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
+@@ -434,6 +471,15 @@ _exit (int return_code)
+     SWI_OS_Byte (229, 0, 0, NULL, NULL);
+ 
+   __free_process (sulproc);
++#if !defined(__SOFTFP__) && defined(__VFP_FP__)
++  /* 2026 (W18): switch the VFP context off (saving it now, not lazily)
++     before the heap's dynamic area goes.  A thread's context is in the
++     heap, and VFPSupport would otherwise save into memory that no longer
++     exists (the PRMs, VFPSupport_CreateContext and _ChangeContext: a
++     context must be inactive before its memory is reused).  sul_exit
++     does this too, but only after the areas have gone.  */
++  _swix (VFPSupport_ChangeContext, _INR (0, 1), 0, 0);
++#endif
+   __dynamic_area_exit ();
+   __env_riscos ();
+ 
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
 index 606421f..248b392 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/vscript
