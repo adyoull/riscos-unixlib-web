@@ -7,17 +7,20 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.7-rc2-web6 (unreleased, experimental, browser only)
 
-- **W18: the VFP context is switched off before the heap goes**
-  (`unix/unix.c` `__exit`, `sys/exec.c` `execve`). A thread's VFP context
-  is in the heap, and the heap's dynamic area was removed before
-  anything switched the context off (sul_exit and the SUL's exec path do,
-  but only afterwards). The PRMs (VFPSupport) say a context must be
-  inactive before its memory is reused; otherwise VFPSupport may save
-  into memory that has gone. Both now call VFPSupport_ChangeContext 0, 0
-  (no context, saved now rather than lazily) first. A vfork parent gets
-  its own context back in `_vfork.s` as before. Seen as a data abort
-  inside VFPSupport (offset &ED8) when running the web browser on a Pi 4
-  with native RISC OS 5.31; not yet confirmed to be this.
+- **W18: the main thread's VFP context is made active before the heap
+  goes** (`unix/unix.c` `__exit`, `sys/exec.c` `execve`, new
+  `__pthread_vfp_main_context` in `pthread/pthinit.c`). Other threads' VFP
+  contexts are in the heap, and the heap's dynamic area was removed while
+  one of them could still be active. The PRMs (VFPSupport) say a context
+  must be inactive before its memory is reused; otherwise VFPSupport may
+  save into memory that has gone. Exit and exec now switch to the main
+  thread's context (on its stack, which lasts until the end), saving the
+  running one at once rather than lazily. Not "no context" (0): the C
+  code that still runs after that point is built for VFP and may use it;
+  sul_exit still switches the context off at the very end. A vfork parent
+  gets its own context back in `_vfork.s` as before. Prompted by a data
+  abort inside VFPSupport (offset &ED8) when running the web browser on a
+  Pi 4 with native RISC OS 5.31; not yet confirmed to be this.
 - **W19: start-up checks the V flag after ARMEABISupport_StackOp**
   (`sys/_syslib.s`). It tested only for a zero stack address, so an error
   left the error block's address in `sp` (main stack) or as the signal
