@@ -1273,7 +1273,7 @@ index 0000000..4363ea2
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f57871..1b77d17 100644
+index 9f57871..66fd2b4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1302,7 +1302,20 @@ index 9f57871..1b77d17 100644
  };
  
  extern struct ul_memory __ul_memory;
-@@ -427,8 +439,19 @@ extern void __unixinit (void);
+@@ -338,6 +350,12 @@ extern int __funcall_error (const char *, int, unsigned int);
+ extern unsigned int __dynamic_area_refcount;
+ extern void __dynamic_area_exit (void);
+ 
++/* 2026 (W18): make the main thread's VFP context the active one, saving
++   the running thread's now (pthread/pthinit.c).  Called before the heap
++   goes: other threads' contexts are in the heap, the main thread's is on
++   its stack.  */
++extern void __pthread_vfp_main_context (void);
++
+ extern void __munmap_all (void);	/* Deallocate all mappings.  */
+ 
+ /* Stop the interval timers.  */
+@@ -427,8 +445,19 @@ extern void __unixinit (void);
  extern void __free_process (struct __sul_process *process)
  	__nonnull ((1));
  
@@ -4076,13 +4089,34 @@ index 3c9205e..57666d7 100644
  
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 9457494..8f09665 100644
+index 9457494..b72c19a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-@@ -14,8 +14,26 @@
+@@ -13,9 +13,47 @@
+ #include <internal/unix.h>
  
  static struct __pthread_thread mainthread;
- 
++#if !defined(__SOFTFP__) && defined(__VFP_FP__)
++/* 2026 (W18): the main thread's VFP context (on its stack, not in the
++   heap), kept here so that it can be found after the heap has gone.  */
++static int main_vfpcontext;
++#endif
++
++/* 2026 (W18): before the heap's dynamic area is removed (exit, exec).
++   Other threads' contexts are in the heap; VFPSupport may save into a
++   context's memory at any time while it's active (the PRMs: a context
++   must be inactive before its memory is reused).  Not "no context" (0):
++   the C code that still runs after this is built for VFP and may use it.
++   sul_exit switches it off at the very end.  */
++void
++__pthread_vfp_main_context (void)
++{
++#if !defined(__SOFTFP__) && defined(__VFP_FP__)
++  if (main_vfpcontext != 0)
++    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
++#endif
++}
++
 +/* 2026: the RMA block's layout is also in incl-local/internal/asm_dec.s
 +   (PTHREAD_CALLEVERY_RMA_*); the ticker code copy must be where the
 +   assembler expects it.  */
@@ -4097,7 +4131,7 @@ index 9457494..8f09665 100644
 +_Static_assert (sizeof (struct __pthread_callevery_block) == 804,
 +		"__pthread_callevery_block: keep in step with asm_dec.s");
 +#undef OFFSET
-+
+ 
  static const char filter_name[] = "UnixLib pthread";
  
 +/* The block size sys/_syslib.s claimed from the RMA (see there).  */
@@ -4106,7 +4140,15 @@ index 9457494..8f09665 100644
  static void
  __get_main_stack (struct __pthread_thread *thread)
  {
-@@ -68,8 +86,21 @@ __pthread_prog_init (void)
+@@ -61,6 +99,7 @@ __pthread_prog_init (void)
+ #if !defined(__SOFTFP__) && defined(__VFP_FP__)
+   /* Store the ID of the VFP context that was created earlier on */
+   _swi(VFPSupport_ActiveContext, _OUT(0), &mainthread.saved_context->vfpcontext);
++  main_vfpcontext = mainthread.saved_context->vfpcontext;
+   /* Set the bottom bit to flag that it wasn't malloc'd */
+   mainthread.saved_context->vfpcontext |= 1;
+ #endif
+@@ -68,8 +107,21 @@ __pthread_prog_init (void)
    mainthread.magic = PTHREAD_MAGIC;
    __get_main_stack (&mainthread);
  
@@ -4128,7 +4170,7 @@ index 9457494..8f09665 100644
    __pthread_thread_list = __pthread_running_thread;
    gbl->pthread_num_running_threads = 1;
  }
-@@ -83,12 +114,30 @@ __pthread_prog_fini (void)
+@@ -83,12 +135,30 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  
@@ -8699,7 +8741,7 @@ index bce2b55..081d3a4 100644
        return (void *) oldbrk;
      }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
-index cdee4d5..f3d5d1d 100644
+index cdee4d5..5ff309a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 @@ -10,6 +10,7 @@
@@ -8722,16 +8764,12 @@ index cdee4d5..f3d5d1d 100644
  
  #if __UNIXLIB_FEATURE_ITIMERS
    /* Stop any interval timers that might be running.  Technically
-@@ -449,6 +455,13 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -449,6 +455,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
    __stackalloc_trim ();
  #endif
  
-+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
-+  /* 2026 (W18): switch the VFP context off before the heap goes (see
-+     __exit_status in unix/unix.c).  A vfork parent gets its own context
-+     back in _vfork.s.  */
-+  _swix (VFPSupport_ChangeContext, _INR (0, 1), 0, 0);
-+#endif
++  /* 2026 (W18): the running thread's VFP context may be in the heap.  */
++  __pthread_vfp_main_context ();
 +
    /* If the DAs are being used, then delete the dynamic area. */
    __dynamic_area_exit ();
@@ -10891,7 +10929,7 @@ index 9fe830b..b11c820 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19..a00fa60 100644
+index 7f47f19..359be8f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
@@ -10990,19 +11028,12 @@ index 7f47f19..a00fa60 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -434,6 +471,15 @@ _exit (int return_code)
+@@ -434,6 +471,8 @@ _exit (int return_code)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
  
    __free_process (sulproc);
-+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
-+  /* 2026 (W18): switch the VFP context off (saving it now, not lazily)
-+     before the heap's dynamic area goes.  A thread's context is in the
-+     heap, and VFPSupport would otherwise save into memory that no longer
-+     exists (the PRMs, VFPSupport_CreateContext and _ChangeContext: a
-+     context must be inactive before its memory is reused).  sul_exit
-+     does this too, but only after the areas have gone.  */
-+  _swix (VFPSupport_ChangeContext, _INR (0, 1), 0, 0);
-+#endif
++  /* 2026 (W18): the running thread's VFP context may be in the heap.  */
++  __pthread_vfp_main_context ();
    __dynamic_area_exit ();
    __env_riscos ();
  
