@@ -193,13 +193,12 @@ __unixinit (void)
 
   /* 2026 (W20): map the signal handler stack now, from user mode, for
      every program.  It is one ARMEABISupport stack page, mapped when
-     first touched.  The first to touch it was usually VFPSupport, in SVC
-     mode: the thread switcher (pthread/_context.s) makes a temporary VFP
-     context on this stack with VFPSupport_CreateContext.  An abort in SVC
-     mode on such a page isn't mapped in: on native RISC OS 5.31 it was
-     "Abort on data transfer" in VFPSupport, and on RISC OS on Linux
-     "undefined instruction" in ARMEABISupport's abort handler (its MSR
-     CPSR_c, at 1.05 + &3890, 1.08 + &357C).  */
+     first touched, and its first touch was otherwise in SVC mode: by
+     VFPSupport_CreateContext (the thread switcher's temporary context,
+     pthread/_context.s) or, on RISC OS on Linux, by the push in
+     pv_setup_stack (signal/_signal.s).  ARMEABISupport's abort handler
+     does handle aborts from SVC mode, so this is a precaution: it has
+     not been shown to cure a fault.  */
   {
     int handle = 0, base = 0, top = 0;
     void *sp = gbl->signalhandler_sp;

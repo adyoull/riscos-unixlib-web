@@ -51,14 +51,12 @@ How to release: docs/MAINTAINING.md.
     own. Nothing changes with 1.05.
 - **W20: the signal handler stack is mapped at start-up, from user
   mode** (`unix/unix.c` `__unixinit`, every EABI program). It is one
-  ARMEABISupport stack page, mapped in only when it is first touched. The
-  thread switcher (`pthread/_context.s`) makes a temporary VFP context on
-  it with VFPSupport_CreateContext, so the first touch was usually
-  VFPSupport's, in SVC mode, and that abort isn't mapped in. That was
-  "Abort on data transfer" in VFPSupport (offset &ED8) on native RISC OS
-  5.31 on a Pi 4. On RISC OS on Linux it was "undefined instruction" at
-  ARMEABISupport's abort handler's MSR CPSR_c (1.08 + &357C on a Pi 4,
-  1.05 + &3890 in QEMU), with an SVC-mode abort in the registers.
+  ARMEABISupport stack page, mapped in only when first touched, and its
+  first touch was otherwise in SVC mode (VFPSupport_CreateContext for the
+  thread switcher's temporary context; on RISC OS on Linux the push in
+  `pv_setup_stack`). A precaution only: ARMEABISupport's abort handler
+  does handle aborts from SVC mode, and W20 was not what cured the
+  browser's faults (W21 was).
 - **W19: start-up checks the V flag after ARMEABISupport_StackOp**
   (`sys/_syslib.s`). It tested only for a zero stack address, so an error
   left the error block's address in `sp` (main stack) or as the signal
