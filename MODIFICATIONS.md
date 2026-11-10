@@ -55,7 +55,7 @@ the commits are named below.
 | `stdlib/atexit.c` | X1 atexit handlers with thread switching allowed |
 | `sched/sched_prio.c` (**new**), `include/sched.h` | P1 `sched_get_priority_min/max` |
 | `pthread/schedparam.c`, `pthread/newnode.c` | P2 `pthread_setschedparam` |
-| `pthread/ticker.c` (**new**), `incl-local/internal/ticker.s` (**new**), `module/pthticker.s` (**new**), `pthread/_context.s`, `pthread/context.c`, `pthread/pthinit.c`, `incl-local/pthread.h`, `incl-local/internal/asm_dec.s`, `sys/_syslib.s`, `sys/exec.c` | K1-K7, K9 thread ticker (`sys/_syslib.s` also A2) |
+| `pthread/ticker.c` (**new**), `incl-local/internal/ticker.s` (**new**), `module/pthticker.s` (**new**), `pthread/_context.s`, `pthread/context.c`, `pthread/pthinit.c`, `incl-local/pthread.h`, `incl-local/internal/asm_dec.s`, `sys/_syslib.s`, `sys/exec.c` | K1-K7, K9, K12 thread ticker (`sys/_syslib.s` also A2) |
 | `sys/vfork.c`, `sys/_vfork.s`, `incl-local/internal/unix.h` | K8 fork on EABI: the child's exit and the parent's stack (K10 follow-ups), K11 the exec flag |
 | `pthread/join.c`, `pthread/newnode.c`, `incl-local/pthread.h` | K10 only the forking thread exists in a fork child |
 | `include/sys/stat.h`, `incl-local/sys/stat.h`, `unix/stat64.c` (**new**), `unix/stat.c`, `unix/lstat.c`, `unix/fstat.c`, `unix/scl_fstat.c` | L1 `struct stat64` with a 64-bit size |
@@ -77,6 +77,7 @@ the commits are named below.
 | `netlib/ul_serv.c` | N2 services parser: `strtok_r`, broken lines, `getservent` keeps the file open |
 | `incl-local/internal/pvops.s` (**new**), `incl-local/internal/asm_dec.s`, `incl-local/internal/unix.h`, `common/global.c`, `pthread/_context.s`, `pthread/_yield.s`, `signal/_signal.s`, `sys/_getcpuarch.s`, `sys/_syslib.s` | O1 threads and signals on RISC OS for Linux |
 | `signal/_signal.s` | T5 sub-second interval timers repeat |
+| `sys/_syslib.s`, `signal/_signal.s`, `signal/post.c`, `sys/exec.c`, `incl-local/internal/unix.h` | J1 mixed linking: a dynamically linked program with the static library |
 | `grp/getgrgid_r.c`, `grp/getgrnam_r.c`, `pwd/getpwuid_r.c`, `pwd/getpwnam_r.c`, `pwd/getlogin.c`, `termios/cuserid.c` | G1 group and password lookups: `*result` and return values |
 | `common/riscosify.c` | U1 a run of leading slashes is one `/` |
 | `include/pthread.h`, `pthread/attrsched.c` (**new**), `Makefile.am` | P6 `pthread_attr_setscope`, `setinheritsched`, `setschedpolicy` and the get functions |
@@ -1036,7 +1037,9 @@ Unicorn with ARMEABISupport faked as 1.05 and as 1.08, including an
 unregistered program, a UnixLib fd that must stay local, `struct flock`
 guard words, file positions around `mmap`, `dup2`/`F_DUPFD`, and EBADF for
 unknown fds with both versions. Only the objects of the changed files
-differ from 5.0.3.6. New Pi test `Shm`. Not yet run on RISC OS. Credit:
+differ from 5.0.3.6. New Pi test `Shm`: passes on RISC OS on Linux
+(5.31-18, ARMEABISupport 1.08) in the shared build (5.0.3.7-rc2,
+ROL-Testbed, 2026-11-06). Not run on native RISC OS 5. Credit:
 Lee Noar, whose change and ARMEABISupport 1.08 this follows (UnixLib's
 licence).
 
@@ -1081,7 +1084,79 @@ checks (new: `fstat` size and mode for shared memory and IPC, a dup's
 size, EBADF after close, a size kept past 20 short-lived objects, `fsync`,
 negative `ftruncate`, 1.05 unchanged). The trace build was run through the
 same test and its lines checked. Pi test `Shm` checks `fstat` (a regular
-file of 8192 bytes) and `fsync` with 1.07 and later.
+file of 8192 bytes) and `fsync` with 1.07 and later: both pass on RISC OS
+on Linux with ARMEABISupport 1.08 (5.0.3.7-rc2, ROL-Testbed, 2026-11-06);
+the trace build logged no failing FdOp call while Iris 1.039 ran.
+
+### J1. Mixed linking: a dynamically linked program with the static library (`sys/_syslib.s`, `signal/_signal.s`, `signal/post.c`, `sys/exec.c`, `incl-local/internal/unix.h`) - commit `5d3e3ac`
+
+**What it's for.** riscos-crossdev's "mixed" programs: UnixLib (and
+libstdc++/libgcc) linked into the program from the static libraries, the
+other libraries as shared objects loaded by SOManager. The program is
+linked dynamically (interpreter `ld-riscos/so/2`), so its start comes from
+the dynamic loader, which passes crt0 (unchanged) the start of free memory
+and the shared libraries' initialisation and finalisation functions.
+GCCSDK's shared (PIC) UnixLib used them; the static library didn't, so its
+heap overlaid the libraries' data, their constructors didn't run and SUL
+never deregistered the SOManager client. Prototyped by riscos-crossdev
+(`claude/crossdev-mixed-linking-prototype.md`; MixTest, 10 tests passed
+on RISC OS on Linux); reimplemented here.
+
+**How a dynamic link is recognised.** The linker defines `_DYNAMIC` only
+in a dynamically linked executable. The static library refers to it
+weakly (`.weak _DYNAMIC`; in C `__ul_dynamic()`, `internal/unix.h`, under
+a C alias because `<sys/elf.h>` declares `_DYNAMIC` with another type). In
+an ordinary static program it is 0 and every new path is skipped, so such
+programs behave exactly as before (crt0's values are register garbage
+there and are never read). The PIC library is unchanged.
+
+**What changes when `_DYNAMIC` is set (non-PIC library only).**
+- `__main`: `rwlomem` (and so `rwbreak` and `stack_limit`) is raised to
+  crt0's free-memory value; `CRT1_LIB_INIT` is called after `__unixinit`
+  and `CRT1_LIB_FINI` registered with `atexit`, as the PIC code does; the
+  SUL process status gets `IS_DYNAMIC`, so SUL deregisters the SOManager
+  client at exit (`module/sul.s` unchanged).
+- `__exit_with_error_num` and `execve` (child of no UnixLib parent) call
+  `SOM_DeregisterClient`, as in the PIC library.
+- `__h_cback`: the check that skips callbacks whose PC is above the
+  application limit is skipped, as in the PIC library (shared libraries'
+  code is in SOManager's area). Without this, signals and thread
+  switching would stall while the program runs library code.
+- `sigsetup`: a handler is accepted if `__valid_address` passes; the
+  program-code range check applies only to static programs.
+- The EABI backtrace names the library and offset (`SOM_Location`).
+- `__funcall` (PARANOID builds only) allows addresses above application
+  space.
+
+**Not here.** C++ exceptions thrown across the program/library boundary
+need a `__gnu_Unwind_Find_exidx` in the program that knows the libraries'
+exception tables. libgcc refers to it weakly, so a definition in
+`libunixlib.a` would never be linked; it stays with the link recipe
+(riscos-crossdev's `mixed_exidx.c`).
+
+**Verification.** Peer-reviewed (its finding, the `__h_cback` check, is
+fixed). Only `_syslib.o`, `_signal.o`, `post.o` and `exec.o` differ in
+code from 5.0.3.7-rc3. A static program's `_DYNAMIC` words are 0; a mixed
+test link (static `libunixlib.a`, a shared library) with the
+shared-capable toolchain resolves them, needs no `libunixlib.so`, and
+exports what the library uses. Emulator tests (fdop 84, swi 22, heap 42,
+itimer, ticker 211) and `make check` pass; the shared library still
+passes the ABI check.
+
+**Run on RISC OS (5.0.3.7-rc4, RISC OS on Linux, 2026-11-08 to 11-10).**
+riscos-crossdev's MixTest relinked with rc4: all 12 tests pass (static
+control; C library constructor, calls both ways, 16 MB heap beside the
+library's data, threads; C++ objects, `std::string`, exceptions both
+ways; a SIGALRM and a thread switch while the program runs library code)
+in the QEMU kit (5.31-18, NativeSupport 0.33, ARMEABISupport 1.05) and on
+the owner's machine (ARMEABISupport 1.08). Test 12 hangs with the
+prototype's library and passes with rc4 (the `__h_cback` change).
+riscos-gtk's Geany, mixed-linked against 26 shared libraries with
+riscos-crossdev 1.11-test2, runs ("it all works perfectly"). On native
+RISC OS 5, MixTest passes and riscos-gtk's mixed-linked L3afpad runs,
+both while Iris was running (the owner, 2026-11-10). Not exercised:
+Escape inside a library, the `SOM_Location` backtrace, the `exec` and
+start-up-error deregistration.
 
 ### R1. Inline SWI wrappers: every register and memory the SWI changes - commit `c98c781`
 
@@ -1910,6 +1985,22 @@ line. Cosmetic.)
 
 Peer review confirmed the test would fail on the code before K10, and on K10's first version. The library builds and `make check` passes. Not yet run on RISC OS.
 
+### K12. PThreadTicker 0.04: ROOL's error number (`module/pthticker.s`) - commits `18a518f`, `26f6d81`
+
+**Change.** ROOL reserved the module name `PThreadTicker` and allocated it
+the error block &823900-&8239FF (reply of 7 Nov 2026). The module's one
+error, "PThreadTicker is in use by UnixLib programs" (from finalisation
+while programs are attached), had number 0; from 0.04 it is &823900. The
+interface (version 2), the code and the workspace are unchanged, so every
+UnixLib that uses 0.03 uses 0.04. `RMEnsure PThreadTicker 0.01` stays the
+recommended load line. ReadMe and `docs/THREAD-TICKER.md` updated. (K11
+is not used: it was a withdrawn release's ID.)
+
+**Verification.** Peer-reviewed. `tests/emu/ticker_test.py` checks the
+error number (211 checks). `tools/make-release.sh` reads 0.04 from the
+help string. Not run on RISC OS separately (only the error number
+changed).
+
 ### O1. Threads and signals on RISC OS for Linux (`incl-local/internal/pvops.s` (new), `asm_dec.s`, `unix.h`, `common/global.c`, `pthread/_context.s`, `pthread/_yield.s`, `signal/_signal.s`, `sys/_getcpuarch.s`, `sys/_syslib.s`)
 
 **Problem.** Found and fixed by the ROL-Testbed project (2026-10-17),
@@ -2174,6 +2265,12 @@ Outside `libunixlib/`, the repository has its own build and test kit:
 ---
 
 ## 8. Still to be done
+
+**Run on RISC OS (5.0.3.7-rc2/rc4, RISC OS on Linux, 2026-11-06 to
+11-10):** `Shm` (Q1, Q2) passes with ARMEABISupport 1.08; MixTest (J1, 12
+tests) passes with 1.05 and 1.08; riscos-gtk's mixed-linked Geany runs.
+On native RISC OS 5 (2026-11-10), MixTest passes and the mixed-linked
+L3afpad runs, both while Iris was running. `Shm` not yet on native.
 
 **Run on RISC OS (5.0.3.6-rc1, native RISC OS 5.31, 2026-11-03):** `Sem`
 (P7) passes.

@@ -5,6 +5,13 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.7-web7 (unreleased, experimental, browser only)
+
+- **riscos-unixlib 5.0.3.7 merged** (from 5.0.3.7-rc2: rc3, rc4 and the
+  final release). That brings mixed linking (riscos-crossdev 1.11:
+  UnixLib linked into the program, its other libraries shared) and
+  PThreadTicker 0.04. The W changes are unchanged.
+
 ## 5.0.3.7-rc2-web6 (unreleased, experimental, browser only)
 
 - **W18: the main thread's VFP context is made active before the heap
@@ -256,6 +263,30 @@ there). The web browser needs these fixes (processor count, pthread_once,
 timed condition waits, semaphores, .fini_array), so they are tried here,
 linked statically into the browser only. Not yet run on RISC OS. Only the
 version strings and the documents differ from 5.0.3.4-rc1.
+## 5.0.3.7 (2026-11-10, tag v5.0.3.7)
+
+The same code as 5.0.3.7-rc4: 5.0.3.6 plus Q1, Q2, K12 and J1 (see the rc
+entries below). libtool `-version-info` 8:3:3; PThreadTicker 0.04. Tested
+on RISC OS on Linux: `Shm` passes with ARMEABISupport 1.08, and mixed
+linking passes riscos-crossdev's 12 MixTest checks with ARMEABISupport
+1.05 and 1.08; riscos-gtk's Geany runs mixed-linked against 26 shared
+libraries. On native RISC OS 5, MixTest passes and the mixed-linked
+L3afpad runs, both while Iris was running.
+
+## 5.0.3.7-rc4 (2026-11-08, pre-release, tag v5.0.3.7-rc4)
+
+5.0.3.7-rc3 plus J1. Not yet run on RISC OS. libtool `-version-info`
+8:3:3 (no new functions).
+
+- **Mixed linking (J1).** A program can now be linked dynamically, with its other libraries as shared objects loaded by SOManager, while UnixLib stays linked into it from `libunixlib.a` (riscos-crossdev's "mixed" programs). The library recognises such a program (the linker defines `_DYNAMIC`) and then starts its heap after the shared libraries' data, runs their constructors, and tells SOManager when the program ends. Signal handlers and thread switching also work while the program is in library code. Ordinary static programs behave exactly as before. From riscos-crossdev's prototype, which passed 10 tests on RISC OS on Linux.
+- **The shared library can be built, checked, installed and packaged** (build tooling only; the library is unchanged). With a GCCSDK toolchain that has shared library support: `make shared` builds `libunixlib.so.5` and checks that it exports everything GCCSDK's `libunixlib.so.5.0.0` does (same names, types and data sizes), `make install-shared` installs it so programs link dynamically against it, `make shared-tests` builds tests linked dynamically, and `make shared-release TAG=...` makes the `UnixLibShared` package for a release. See docs/MAINTAINING.md.
+
+## 5.0.3.7-rc3 (2026-11-08, pre-release, tag v5.0.3.7-rc3)
+
+5.0.3.7-rc2 plus K12. The library is the same as rc2; only the
+PThreadTicker module changes. libtool `-version-info` 8:3:3.
+
+- **PThreadTicker 0.04 (K12).** Its "in use" error now has its own number, &823900, from the error block ROOL allocated to PThreadTicker (it was 0). Nothing else changes; programs that use 0.03 use 0.04.
 
 ## 5.0.3.7-rc2 (2026-11-06, pre-release, tag v5.0.3.7-rc2)
 
