@@ -138,6 +138,54 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
   return __mmap_offset32 (addr, len, prot, flags, fd, (unsigned long) offset);
 }
 
+/* The names (W10) and mappings (W21) of shared memory fds: see
+   __unixlib_shm_name below.  */
+#define SHM_NAMES_MAX 256
+#define SHM_NAME_LEN 64
+static struct { int fd; int refs; char name[SHM_NAME_LEN];
+		void *addr; size_t len; int foreign; } shm_names[SHM_NAMES_MAX];
+
+/* 2026 (riscos-unixlib-web W21): shared memory mapped in more than one
+   task, with ARMEABISupport 1.07 and later (FdOp).
+
+   There, mmap of shared memory adds a reference to the open entry of the
+   fd it is given, but munmap takes one from the open entry that the block
+   was first mapped with (1.08: armeabi_mmap_internal stores that entry's
+   index in the block only when it makes the block; armeabi_munmap ->
+   opentable_unmap_shm drops the block's).  In one task with one fd these
+   are the same entry.  When a second task (or a second shm_open in the
+   same task) maps and unmaps the object, its own entry is never dropped
+   and the first mapper's is dropped twice: that entry is freed early,
+   its slot is used again, and a later close or munmap then takes a
+   reference from an unrelated object, whose memory and name go while it
+   is in use.  (The web browser's tasks pass shared memory all the time:
+   "No such file" for an object the sender had open, and aborts on
+   memory that had gone.)
+
+   So only the first mapper maps through ARMEABISupport.  Its dynamic
+   area, and so the mapping's address, is the same in every task.  A task
+   that is given the object (by name) is also told where it is mapped,
+   with __unixlib_shm_set_mapped_at; mmap of that fd then returns the
+   address without asking ARMEABISupport, keeping a duplicate of the fd
+   (one reference, on this task's own entry) until munmap closes it.  The
+   memory lasts until every such fd and the first mapper's have gone.
+   Pages the first mapper never touched aren't mapped in for anyone else
+   (ARMEABISupport maps a page in only for a task with a mapping of its
+   own), so it must touch them all before it passes the object on.  */
+#define SHM_FOREIGN_MAX 512
+static struct { void *addr; size_t len; int keep_fd; } shm_foreign[SHM_FOREIGN_MAX];
+
+static int
+shm_slot (int fd)
+{
+  for (int i = 0; i < SHM_NAMES_MAX; i++)
+    if (shm_names[i].name[0] && shm_names[i].fd == fd)
+      return i;
+  return -1;
+}
+
+extern void *__unixlib_shm_mapped_at (int fd, size_t *len, int *foreign);
+
 /* mmap, and mmap64 for offsets up to 4GB-1.  */
 void *
 __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
@@ -155,6 +203,43 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
 
   /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
      rather than changing all the user code calling us.  */
+
+  /* 2026 (W21): shared memory that another mapper has already mapped
+     (see shm_foreign): its address, and a reference of our own.  */
+  if (fd != -1 && BADF (fd) && !(flags & (MAP_ANON | MAP_FIXED)))
+    {
+      size_t at_len = 0;
+      int foreign = 0;
+      void *at = __unixlib_shm_mapped_at (fd, &at_len, &foreign);
+      if (at != NULL && foreign)
+	{
+	  if (offset != 0 || page_align (gbl, len) > page_align (gbl, at_len))
+	    return (void *) __set_errno (EINVAL);
+	  int keep_fd;
+	  _kernel_oserror *e = _swix (ARMEABISupport_FdOp, _INR(0,1) | _OUT(0),
+				      ARMEABISUPPORT_FDOP_DUP, fd, &keep_fd);
+	  if (e)
+	    return (void *) __set_errno (__errno_from_armeabisupport (e->errnum));
+	  __pthread_disable_ints ();
+	  int i;
+	  for (i = 0; i < SHM_FOREIGN_MAX && shm_foreign[i].addr != NULL; i++)
+	    ;
+	  if (i < SHM_FOREIGN_MAX)
+	    {
+	      shm_foreign[i].addr = at;
+	      shm_foreign[i].len = page_align (gbl, len);
+	      shm_foreign[i].keep_fd = keep_fd;
+	    }
+	  __pthread_enable_ints ();
+	  if (i == SHM_FOREIGN_MAX)
+	    {
+	      _swix (ARMEABISupport_FdOp, _INR(0,1),
+		     ARMEABISUPPORT_FDOP_CLOSE, keep_fd);
+	      return (void *) __set_errno (ENOMEM);
+	    }
+	  return at;
+	}
+    }
 
   void *result;
   _kernel_oserror *err;
@@ -189,7 +274,17 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
     {
       int type = __armeabi_fd_type (fd);
       if (type == ARMEABISUPPORT_FD_TYPE_SHM)
-	return result;
+	{
+	  /* W21: remembered, for a program to pass on with the object.  */
+	  int slot = shm_slot (fd);
+	  if (slot >= 0 && shm_names[slot].addr == NULL && offset == 0)
+	    {
+	      shm_names[slot].addr = result;
+	      shm_names[slot].len = mapped_size;
+	      shm_names[slot].foreign = 0;
+	    }
+	  return result;
+	}
       if (type != ARMEABISUPPORT_FD_TYPE_SHARED_FILE)
 	{
 	  munmap (result, mapped_size);
@@ -241,6 +336,27 @@ int
 munmap (void * addr, size_t len)
 {
   PTHREAD_UNSAFE
+
+  /* 2026 (W21): another mapper's shared memory: only our reference
+     goes (see shm_foreign).  */
+  {
+    int keep_fd = -1;
+    __pthread_disable_ints ();
+    for (int i = 0; i < SHM_FOREIGN_MAX; i++)
+      if (shm_foreign[i].addr == addr && addr != NULL)
+	{
+	  keep_fd = shm_foreign[i].keep_fd;
+	  shm_foreign[i].addr = NULL;
+	  break;
+	}
+    __pthread_enable_ints ();
+    if (keep_fd != -1)
+      {
+	_swix (ARMEABISupport_FdOp, _INR(0,1),
+	       ARMEABISUPPORT_FDOP_CLOSE, keep_fd);
+	return 0;
+      }
+  }
 
   _kernel_oserror *err;
   void *mmap_addr;
@@ -481,9 +597,7 @@ shm_size_get (int fd)
    the same object by name instead. The web browser's tasks pass shared
    memory that way (__unixlib_shm_name), and tell such fds from sockets
    and files with __unixlib_is_shm.  */
-#define SHM_NAMES_MAX 256
-#define SHM_NAME_LEN 64
-static struct { int fd; int refs; char name[SHM_NAME_LEN]; } shm_names[SHM_NAMES_MAX];
+/* (The table itself is above mmap, which uses it: W21.)  */
 
 /* ARMEABISupport 1.05 gives the same handle back for a dup: each such
    reference is counted, and the name goes with the last close.  */
@@ -508,6 +622,9 @@ shm_name_set (int fd, const char *name)
     {
       shm_names[free_slot].fd = fd;
       shm_names[free_slot].refs = 1;
+      shm_names[free_slot].addr = NULL;
+      shm_names[free_slot].len = 0;
+      shm_names[free_slot].foreign = 0;
       strcpy (shm_names[free_slot].name, name);
     }
   else
@@ -555,7 +672,50 @@ shm_name_copy (int from, int to)
   char copy[SHM_NAME_LEN];
   if (name)
     strcpy (copy, name);
+  int from_slot = shm_slot (from);
+  void *addr = from_slot < 0 ? NULL : shm_names[from_slot].addr;
+  size_t len = from_slot < 0 ? 0 : shm_names[from_slot].len;
+  int foreign = from_slot < 0 ? 0 : shm_names[from_slot].foreign;
   shm_name_set (to, name ? copy : NULL);
+  int to_slot = shm_slot (to);
+  if (to_slot >= 0)
+    {
+      shm_names[to_slot].addr = addr;
+      shm_names[to_slot].len = len;
+      shm_names[to_slot].foreign = foreign;
+    }
+}
+
+/* W21: where FD's shared memory is mapped, as far as this program knows
+   (its own mmap of FD, or what it was told), or NULL.  */
+void *
+__unixlib_shm_mapped_at (int fd, size_t *len, int *foreign)
+{
+  int slot = shm_slot (fd);
+  if (slot < 0 || shm_names[slot].addr == NULL)
+    return NULL;
+  if (len)
+    *len = shm_names[slot].len;
+  if (foreign)
+    *foreign = shm_names[slot].foreign;
+  return shm_names[slot].addr;
+}
+
+/* W21: FD's shared memory (opened by name here) is already mapped, by
+   the task that first mapped it, at ADDR for LEN bytes.  Nothing to do
+   with ARMEABISupport 1.05, which counts references by object.  */
+int
+__unixlib_shm_set_mapped_at (int fd, void *addr, size_t len)
+{
+  if (!__armeabi_have_fdop ())
+    return 0;
+  int slot = shm_slot (fd);
+  if (slot < 0 || addr == NULL || len == 0)
+    return __set_errno (EINVAL);
+  shm_names[slot].addr = addr;
+  shm_names[slot].len = len;
+  shm_names[slot].foreign = 1;
+  return 0;
 }
 
 int

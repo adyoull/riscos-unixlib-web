@@ -21,6 +21,34 @@ How to release: docs/MAINTAINING.md.
   gets its own context back in `_vfork.s` as before. Prompted by a data
   abort inside VFPSupport (offset &ED8) when running the web browser on a
   Pi 4 with native RISC OS 5.31; not yet confirmed to be this.
+- **W21: shared memory mapped in more than one task, with ARMEABISupport
+  1.07 and later** (`sys/mman-armeabi.c`; `__unixlib_shm_mapped_at`,
+  `__unixlib_shm_set_mapped_at` in `<unixlib/local.h>`).
+  - *The fault, read from ARMEABISupport 1.08's code:* mmap of shared
+    memory adds a reference to the open entry of the fd it is given;
+    munmap takes one from the open entry the block was first mapped with
+    (`armeabi_mmap_internal` stores that entry's index in the block only
+    when it makes it; `armeabi_munmap` → `opentable_unmap_shm` drops the
+    block's). A second task's map and unmap therefore leave its own entry
+    one too high and the first mapper's one too low. That entry is freed
+    early, its slot is reused, and a later close or munmap takes a
+    reference from an unrelated object, whose memory and name go while in
+    use. 1.05 counts by object and is right.
+  - *Seen as:* the web browser's "No such file" for shared memory its
+    sender still had open, names that had "gone", and its window
+    vanishing ("abort on data transfer" reading a shared bitmap).
+    Reproduced in ROL's QEMU kit with 1.08 in about 6 minutes on
+    bbc.co.uk; never with 1.05.
+  - *The fix:* only the first mapper maps through ARMEABISupport. A task
+    given the object by name is told where it is mapped
+    (`__unixlib_shm_set_mapped_at`: the dynamic area is at the same
+    address in every task); its mmap of that fd returns the address and
+    keeps a duplicate of the fd, on its own entry, until munmap closes
+    it. mmap remembers where it mapped each named object
+    (`__unixlib_shm_mapped_at`) for a program to pass on. The first
+    mapper must touch every page before passing the object on:
+    ARMEABISupport maps a page in only for a task with a mapping of its
+    own. Nothing changes with 1.05.
 - **W20: the signal handler stack is mapped at start-up, from user
   mode** (`unix/unix.c` `__unixinit`, every EABI program). It is one
   ARMEABISupport stack page, mapped in only when it is first touched. The

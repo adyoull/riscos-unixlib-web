@@ -180,6 +180,24 @@ extern int __unixlib_stack_commit (void);
 extern int __unixlib_is_shm (int __fd);
 extern const char *__unixlib_shm_name (int __fd);
 
+/* 2026 (riscos-unixlib-web W21): shared memory mapped in more than one
+   task.  With ARMEABISupport 1.07 and later only the first mapper may map
+   it through ARMEABISupport (its munmap takes the reference from the
+   first mapper's entry, whoever calls it: see sys/mman-armeabi.c).  The
+   mapping is at the same address in every task, so a task passing the
+   object on (by name) passes that address and length too, after touching
+   every page if it is the first mapper; the receiver tells UnixLib, and
+   its mmap of the fd (offset 0, up to that length) returns the address,
+   holding a reference of its own until munmap.
+
+   __unixlib_shm_mapped_at: where FD's object is mapped (by this program's
+   mmap of FD, or as it was told), its length, and whether it was told
+   (*FOREIGN: no need to touch the pages); NULL if not known.
+   __unixlib_shm_set_mapped_at: 0, or -1 (EINVAL: FD isn't named shared
+   memory).  Does nothing with ARMEABISupport 1.05.  */
+extern void *__unixlib_shm_mapped_at (int __fd, size_t *__len, int *__foreign);
+extern int __unixlib_shm_set_mapped_at (int __fd, void *__addr, size_t __len);
+
 extern int __unixlib_socket_release (int __fd);
 
 /* A new descriptor for socket handle SD (from __unixlib_socket_release in
