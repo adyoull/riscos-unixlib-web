@@ -10929,7 +10929,7 @@ index 9fe830b..b11c820 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19..359be8f 100644
+index 7f47f19..f7353f9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
@@ -10940,7 +10940,7 @@ index 7f47f19..359be8f 100644
  
  static struct proc ___u;
  struct proc *__u = &___u;	/* current process */
-@@ -168,12 +169,29 @@ __free_process (struct __sul_process *process)
+@@ -168,12 +169,51 @@ __free_process (struct __sul_process *process)
  
     No calls to 'brk', 'sbrk' or 'malloc' should occur before calling
     this function.  */
@@ -10965,12 +10965,34 @@ index 7f47f19..359be8f 100644
 +     then broken for later ARM code too (malloc's stack probe aborted).  */
 +  if (&__unixlib_commit_stacks && __unixlib_commit_stacks)
 +    __unixlib_stack_commit ();
++
++  /* 2026 (W20): map the signal handler stack now, from user mode, for
++     every program.  It is one ARMEABISupport stack page, mapped when
++     first touched.  The first to touch it was usually VFPSupport, in SVC
++     mode: the thread switcher (pthread/_context.s) makes a temporary VFP
++     context on this stack with VFPSupport_CreateContext.  An abort in SVC
++     mode on such a page isn't mapped in: on native RISC OS 5.31 it was
++     "Abort on data transfer" in VFPSupport, and on RISC OS on Linux
++     "undefined instruction" in ARMEABISupport's abort handler (its MSR
++     CPSR_c, at 1.05 + &3890, 1.08 + &357C).  */
++  {
++    int handle = 0, base = 0, top = 0;
++    void *sp = gbl->signalhandler_sp;
++    if (sp != NULL
++	&& !_swix (ARMEABISupport_StackOp, _INR (0, 1) | _OUT (1),
++		   ARMEABISUPPORT_STACKOP_GET_STACK, (char *) sp - 4, &handle)
++	&& handle != 0
++	&& !_swix (ARMEABISupport_StackOp, _INR (0, 1) | _OUTR (1, 2),
++		   ARMEABISUPPORT_STACKOP_GET_BOUNDS, handle, &base, &top)
++	&& base != 0 && top > base)
++      __unixlib_commit_range ((void *) base, (void *) top);
++  }
 +#endif
 +
  #ifdef DEBUG
    debug_printf ("-- __unixinit: new process\n");
  #endif
-@@ -355,18 +373,32 @@ _Exit (int status)
+@@ -355,18 +395,32 @@ _Exit (int status)
       delete tmpfile() temporary files.  */
    __stdioexit ();
  
@@ -11009,7 +11031,7 @@ index 7f47f19..359be8f 100644
  {
    struct ul_global *gbl = &__ul_global;
    struct __sul_process *sulproc = gbl->sulproc;
-@@ -386,6 +418,7 @@ _exit (int return_code)
+@@ -386,6 +440,7 @@ _exit (int return_code)
  
    /* De-register with DigitalRenderer in case of an exception */
    __dsp_exit();
@@ -11017,7 +11039,7 @@ index 7f47f19..359be8f 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +456,10 @@ _exit (int return_code)
+@@ -423,6 +478,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -11028,7 +11050,7 @@ index 7f47f19..359be8f 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -434,6 +471,8 @@ _exit (int return_code)
+@@ -434,6 +493,8 @@ _exit (int return_code)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
  
    __free_process (sulproc);
