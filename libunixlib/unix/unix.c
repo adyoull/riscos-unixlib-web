@@ -190,6 +190,28 @@ __unixinit (void)
      then broken for later ARM code too (malloc's stack probe aborted).  */
   if (&__unixlib_commit_stacks && __unixlib_commit_stacks)
     __unixlib_stack_commit ();
+
+  /* 2026 (W20): map the signal handler stack now, from user mode, for
+     every program.  It is one ARMEABISupport stack page, mapped when
+     first touched.  The first to touch it was usually VFPSupport, in SVC
+     mode: the thread switcher (pthread/_context.s) makes a temporary VFP
+     context on this stack with VFPSupport_CreateContext.  An abort in SVC
+     mode on such a page isn't mapped in: on native RISC OS 5.31 it was
+     "Abort on data transfer" in VFPSupport, and on RISC OS on Linux
+     "undefined instruction" in ARMEABISupport's abort handler (its MSR
+     CPSR_c, at 1.05 + &3890, 1.08 + &357C).  */
+  {
+    int handle = 0, base = 0, top = 0;
+    void *sp = gbl->signalhandler_sp;
+    if (sp != NULL
+	&& !_swix (ARMEABISupport_StackOp, _INR (0, 1) | _OUT (1),
+		   ARMEABISUPPORT_STACKOP_GET_STACK, (char *) sp - 4, &handle)
+	&& handle != 0
+	&& !_swix (ARMEABISupport_StackOp, _INR (0, 1) | _OUTR (1, 2),
+		   ARMEABISUPPORT_STACKOP_GET_BOUNDS, handle, &base, &top)
+	&& base != 0 && top > base)
+      __unixlib_commit_range ((void *) base, (void *) top);
+  }
 #endif
 
 #ifdef DEBUG

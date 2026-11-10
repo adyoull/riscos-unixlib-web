@@ -21,6 +21,16 @@ How to release: docs/MAINTAINING.md.
   gets its own context back in `_vfork.s` as before. Prompted by a data
   abort inside VFPSupport (offset &ED8) when running the web browser on a
   Pi 4 with native RISC OS 5.31; not yet confirmed to be this.
+- **W20: the signal handler stack is mapped at start-up, from user
+  mode** (`unix/unix.c` `__unixinit`, every EABI program). It is one
+  ARMEABISupport stack page, mapped in only when it is first touched. The
+  thread switcher (`pthread/_context.s`) makes a temporary VFP context on
+  it with VFPSupport_CreateContext, so the first touch was usually
+  VFPSupport's, in SVC mode, and that abort isn't mapped in. That was
+  "Abort on data transfer" in VFPSupport (offset &ED8) on native RISC OS
+  5.31 on a Pi 4. On RISC OS on Linux it was "undefined instruction" at
+  ARMEABISupport's abort handler's MSR CPSR_c (1.08 + &357C on a Pi 4,
+  1.05 + &3890 in QEMU), with an SVC-mode abort in the registers.
 - **W19: start-up checks the V flag after ARMEABISupport_StackOp**
   (`sys/_syslib.s`). It tested only for a zero stack address, so an error
   left the error block's address in `sp` (main stack) or as the signal
