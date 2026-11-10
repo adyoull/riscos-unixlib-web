@@ -131,7 +131,7 @@ sigsetup (struct unixlib_sigstate *ss, sighandler_t handler,
      can do is ask the OS to validate. In an ordinary static program, the
      handler must also reside within the address range of read only code
      of the application.  */
-  if ((!__ul_dynamic ()
+  if ((!__ul_dynamic () && !__ul_split ()
        && (handler_addr < mem->robase || handler_addr > mem->rwbase))
       || ! __valid_address ((void *) handler_addr,
 			    (void *) (handler_addr + 16 * 4)))

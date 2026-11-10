@@ -797,6 +797,11 @@ __h_cback:
 	TEQ	a2, #0
 	BNE	0f
 	LDR	a2, [a3, #MEM_APPSPACE_LIMIT]
+	@ 2026 (W22): nor when the program's own code is above the
+	@ application space (a split image: its code is in a dynamic area).
+	LDR	a3, [a3, #MEM_ROBASE]
+	CMP	a3, a2
+	BHI	0f
 	CMP	a1, a2
 	BHI	return_quickly
 0:

@@ -501,6 +501,15 @@ __exit_status (int return_code)
   debug_printf ("-- __exit(): Calling sul_exit with return code=%d\n", status);
 #endif
 
+  /* 2026 (riscos-unixlib-web W23): a split image (its code in a dynamic
+     area shared by the program's tasks, __ul_split) exits through its
+     loader, which has a routine in the slot at &8004 for it: the last
+     task to exit removes the code, so nothing of the program can run
+     after that. It is given sul_exit and its arguments, and calls it.  */
+  if (__ul_split ())
+    ((void (*) (pid_t, int, void *)) 0x8004) (sulproc->pid, status,
+					      (void *) sulproc->sul_exit);
+
   sulproc->sul_exit (sulproc->pid, status);
 }
 

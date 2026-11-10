@@ -345,13 +345,20 @@ extern char __ul_DYNAMIC[] __asm__ ("_DYNAMIC") __attribute__ ((weak));
 #  define __ul_dynamic() (__ul_DYNAMIC != 0)
 #endif
 
+/* 2026 (riscos-unixlib-web W22): is the program's code outside the
+   application space?  So it is in a "split image" (the web browser's
+   loader puts one copy of the code in a dynamic area for all its tasks,
+   and only the data in each slot): then, as in a dynamically linked
+   program, code addresses can't be checked against the slot.  */
+#define __ul_split() (__ul_memory.robase >= __ul_memory.appspace_himem)
+
 extern int __funcall_error (const char *, int, unsigned int);
 #if __UNIXLIB_PARANOID
 /* In the shared library, and in a dynamically linked program, function
    addresses can and will exist outside application space.  */
 #define __funcall(f, p) \
   ((((unsigned int)(f) >= __ul_memory.robase) && !((unsigned int)(f) & 3) \
-    && (__ul_dynamic () || (unsigned int)(f) < __ul_memory.appspace_himem) \
+    && (__ul_dynamic () || __ul_split () || (unsigned int)(f) < __ul_memory.appspace_himem) \
    ? 0 : __funcall_error(__FILE__, __LINE__, (unsigned int)(f))), (f)p)
 #else
 #define __funcall(f, p) ((f)p)

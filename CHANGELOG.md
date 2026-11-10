@@ -7,6 +7,18 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.7-web7 (unreleased, experimental, browser only)
 
+- **W22: program code may be above the application space**
+  (`__ul_split`, `incl-local/internal/unix.h`; `signal/post.c`,
+  `signal/_signal.s`). The web browser's "split image" has one copy of
+  its code in a dynamic area for all its tasks and only data in each
+  slot. A signal handler was refused as not being in the program
+  (`robase` to `rwbase`), and the thread ticker's callback returned at
+  once because the interrupted PC was above the slot: both now accept
+  it, as they do for a dynamically linked program.
+- **W23: a split image exits through its loader** (`unix/unix.c`
+  `__exit`): the routine at &8004 in the slot is given `sul_exit` and its
+  arguments. The last task to exit removes the code's area, so none of
+  the program can run after that.
 - **riscos-unixlib 5.0.3.7 merged** (from 5.0.3.7-rc2: rc3, rc4 and the
   final release). That brings mixed linking (riscos-crossdev 1.11:
   UnixLib linked into the program, its other libraries shared) and
