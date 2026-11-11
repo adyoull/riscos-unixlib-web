@@ -263,7 +263,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..0a88c618 100644
+index 53fe31ce..be41926c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -271,17 +271,17 @@ index 53fe31ce..0a88c618 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.8-web8, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.8-web9, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..7d0c4037 100644
+index 7775d561..8b475d6e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                            UnixLib 5.0.3.8-web8
++                            UnixLib 5.0.3.8-web9
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -1382,7 +1382,7 @@ index 9f578713..9f703aa5 100644
  extern unsigned int __get_cpu_arch (void);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61e..24718dfd 100644
+index eed3e61e..3153e35d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -102,6 +102,13 @@ struct __pthread_thread
@@ -1399,7 +1399,7 @@ index eed3e61e..24718dfd 100644
    __sigset_t blocked; /* Signal mask for this thread. */
    __sigset_t pending; /* Pending signals for this thread */
    pthread_cond_t sigwait_cond;
-@@ -180,8 +187,42 @@ struct __pthread_callevery_block
+@@ -180,8 +187,43 @@ struct __pthread_callevery_block
    volatile int pthread_callback_semaphore; /* Prevent a callback being set
      whilst servicing another callback.  */
    char filter_name[20];
@@ -1431,6 +1431,7 @@ index eed3e61e..24718dfd 100644
 +extern void __pthread_ticker_read_task (int *__handle, int *__version);
 +extern void __pthread_ticker_init (void);
 +extern void __pthread_ticker_recheck (void);
++extern void __pthread_prof_init (void);
 +extern void __pthread_ticker_fini (void);
 +extern int __pthread_ticker_owner (void);
 +extern void __pthread_ticker_write_stats (void);
@@ -1442,7 +1443,7 @@ index eed3e61e..24718dfd 100644
  extern pthread_t __pthread_thread_list; /* Linked list of all threads */
  
  /* Called once early in program initialisation */
-@@ -216,6 +257,11 @@ extern stack_t __pthread_new_stack (pthread_t node);
+@@ -216,6 +258,11 @@ extern stack_t __pthread_new_stack (pthread_t node);
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
  
@@ -3854,13 +3855,148 @@ index dc805261..957bc570 100644
  
    return pthread_mutex_lock (mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-index 43431904..41862d96 100644
+index 43431904..338dd9fe 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-@@ -89,6 +89,15 @@ __pthread_context_switch (void)
+@@ -3,6 +3,9 @@
+    Copyright (c) 2002-2010 UnixLib Developers.  */
+ 
+ #include <stdlib.h>
++#include <unistd.h>
++#include <string.h>
++#include <stdio.h>
+ #include <errno.h>
+ #include <time.h>
+ #include <pthread.h>
+@@ -74,6 +77,120 @@ __pthread_cleanup_idle (pthread_t node)
+ #endif
+ }
+ 
++/* 2026 (W27): a sampling profile, for finding where a program's time
++   goes on a real machine.  Off unless the system variable
++   UnixLib$Profile is set when the program starts; its value is the
++   start of a file name, and "<value><pid>" is written when the program
++   exits normally.
++
++   Each time the thread ticker's callback switches threads (every
++   centisecond or so that the program is running in user mode with more
++   than one thread), the interrupted thread's pc and lr are counted, with
++   the time since the last sample as the weight.  A callback waits for
++   the program to come back to user mode, so the whole of a long SWI (a
++   file, a name lookup, Wimp_Poll and every other task's turn) lands on
++   the one sample after it, whose pc is the return from that SWI.
++
++   The file: "ref <address of __pthread_context_switch>" (to place the
++   program: a split image's code is where its dynamic area is), the total,
++   then "pc lr centiseconds samples up1 up2 up3" lines in no order (up:
++   likely return addresses found on the stack, nearest first).  */
++void __pthread_context_switch (void);
++struct prof_entry { unsigned pc, lr, up[3], weight, count; };
++#define PROF_SIZE 16384			/* a power of two */
++static struct prof_entry *prof_table;
++static unsigned prof_last, prof_dropped, prof_total;
++static char prof_name[200];
++
++static void
++prof_write (void)
++{
++  struct prof_entry *t = prof_table;
++  if (t == NULL)
++    return;
++  prof_table = NULL;			/* no more samples */
++  FILE *f = fopen (prof_name, "w");
++  if (f == NULL)
++    return;
++  fprintf (f, "ref %08x\ntotal %u dropped %u\n",
++	   (unsigned) &__pthread_context_switch, prof_total, prof_dropped);
++  for (int i = 0; i < PROF_SIZE; i++)
++    if (t[i].count)
++      fprintf (f, "%08x %08x %u %u %08x %08x %08x\n", t[i].pc, t[i].lr,
++	       t[i].weight, t[i].count, t[i].up[0], t[i].up[1], t[i].up[2]);
++  fclose (f);
++}
++
++void
++__pthread_prof_init (void)
++{
++  const char *name = getenv ("UnixLib$Profile");
++  if (name == NULL || name[0] == '\0' || strlen (name) > sizeof (prof_name) - 16)
++    return;
++  struct prof_entry *t = calloc (PROF_SIZE, sizeof (struct prof_entry));
++  if (t == NULL)
++    return;
++  sprintf (prof_name, "%s%d", name, (int) getpid ());
++  _swix (OS_ReadMonotonicTime, _OUT(0), &prof_last);
++  prof_table = t;
++  atexit (prof_write);
++}
++
++static void
++prof_sample (const struct __pthread_saved_context *context)
++{
++  struct prof_entry *t = prof_table;
++  unsigned now, pc = (unsigned) context->r[15] & ~1u,
++	   lr = (unsigned) context->r[14] & ~1u;
++  if (_swix (OS_ReadMonotonicTime, _OUT(0), &now))
++    return;
++  unsigned weight = now - prof_last;
++  prof_last = now;
++  if (weight == 0)
++    weight = 1;
++  prof_total += weight;
++  /* Who called: the first three words on the thread's stack that could
++     be return addresses into the program (within 128 MB of this
++     function; lr is often not one, in a leaf or inside _swix).  Only to
++     the end of the stack pointer's page, which is certainly there.  */
++  unsigned up[3] = { 0, 0, 0 };
++  {
++    const unsigned *sp = (const unsigned *) ((unsigned) context->r[13] & ~3u);
++    const unsigned *end = (const unsigned *) (((unsigned) sp + 4096) & ~4095u);
++    unsigned here = (unsigned) &__pthread_context_switch;
++    int found = 0;
++    if (end - sp > 96)
++      end = sp + 96;
++    for (; sp < end && found < 3; sp++)
++      {
++	unsigned v = *sp & ~1u;
++	if (v - (here - 0x8000000u) < 0x10000000u && v != pc && v != lr
++	    && (found == 0 || v != up[found - 1]))
++	  up[found++] = v;
++      }
++  }
++  unsigned h = (pc * 2654435761u) ^ (lr * 40503u) ^ (up[0] * 2246822519u)
++	       ^ (up[1] * 3266489917u) ^ (up[2] * 668265263u);
++  for (int probe = 0; probe < 32; probe++)
++    {
++      struct prof_entry *e = &t[(h + probe) & (PROF_SIZE - 1)];
++      if (e->count == 0
++	  || (e->pc == pc && e->lr == lr && e->up[0] == up[0]
++	      && e->up[1] == up[1] && e->up[2] == up[2]))
++	{
++	  e->pc = pc;
++	  e->lr = lr;
++	  e->up[0] = up[0];
++	  e->up[1] = up[1];
++	  e->up[2] = up[2];
++	  e->weight += weight;
++	  e->count++;
++	  return;
++	}
++    }
++  prof_dropped += weight;
++}
++
+ /* Round robin scheduler.
+    Occurs under a callback from the call_every interrupt.  */
+ void
+@@ -89,6 +206,19 @@ __pthread_context_switch (void)
    __pthread_running_thread->thread_errno = errno;
  #endif
  
++  /* 2026 (W27): the profile, if one is being made.  */
++  if (prof_table != NULL && __pthread_running_thread->saved_context != NULL)
++    prof_sample (__pthread_running_thread->saved_context);
++
 +  /* 2026: every 64 switches (about 1.3 s), check that the Wimp filters
 +     are registered for the task we are now (pthread/ticker.c).  */
 +  {
@@ -3873,7 +4009,7 @@ index 43431904..41862d96 100644
    pthread_t next = __pthread_running_thread->next;
  
    /* Loop around the list looking for a thread that is running.  */
-@@ -130,6 +139,10 @@ __pthread_context_switch (void)
+@@ -130,6 +260,10 @@ __pthread_context_switch (void)
            next = __pthread_running_thread->next;
          }
  
@@ -3884,7 +4020,7 @@ index 43431904..41862d96 100644
        if (__pthread_running_thread->suspended)
  	continue;
  
-@@ -137,9 +150,13 @@ __pthread_context_switch (void)
+@@ -137,9 +271,13 @@ __pthread_context_switch (void)
          {
            /* Check that the condition variable wait has not timed out */
            iter = 0; /* Prevent deadlock error ocurring if we are waiting */
@@ -3900,7 +4036,7 @@ index 43431904..41862d96 100644
                __pthread_running_thread->state = STATE_RUNNING;
  
                /* Remove this thread from the list of threads waiting on the
-@@ -157,6 +174,9 @@ __pthread_context_switch (void)
+@@ -157,6 +295,9 @@ __pthread_context_switch (void)
                    if (thread->nextwait)
                      thread->nextwait = thread->nextwait->nextwait;
                  }
@@ -3910,7 +4046,7 @@ index 43431904..41862d96 100644
              }
          }
  #ifdef PTHREAD_DEBUG_CONTEXT
-@@ -165,7 +185,8 @@ __pthread_context_switch (void)
+@@ -165,7 +306,8 @@ __pthread_context_switch (void)
  #endif
  
      }
@@ -4168,7 +4304,7 @@ index 3c9205e7..57666d7a 100644
  
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 94574945..85623521 100644
+index 94574945..b97807f9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -13,9 +13,47 @@
@@ -4252,7 +4388,17 @@ index 94574945..85623521 100644
  /* Called once, at program initialisation.  */
  void
  __pthread_prog_init (void)
-@@ -61,6 +125,7 @@ __pthread_prog_init (void)
+@@ -52,6 +116,9 @@ __pthread_prog_init (void)
+   if (__pthread_running_thread == NULL)
+     __unixlib_fatal ("pthreads initialisation error: out of memory");
+ 
++  /* 2026 (W27): a profile, if UnixLib$Profile asks for one (context.c).  */
++  __pthread_prof_init ();
++
+   mainthread.saved_context =
+     malloc_unlocked (gbl->malloc_state,
+ 		     sizeof (struct __pthread_saved_context));
+@@ -61,6 +128,7 @@ __pthread_prog_init (void)
  #if !defined(__SOFTFP__) && defined(__VFP_FP__)
    /* Store the ID of the VFP context that was created earlier on */
    _swi(VFPSupport_ActiveContext, _OUT(0), &mainthread.saved_context->vfpcontext);
@@ -4260,7 +4406,7 @@ index 94574945..85623521 100644
    /* Set the bottom bit to flag that it wasn't malloc'd */
    mainthread.saved_context->vfpcontext |= 1;
  #endif
-@@ -68,8 +133,21 @@ __pthread_prog_init (void)
+@@ -68,8 +136,21 @@ __pthread_prog_init (void)
    mainthread.magic = PTHREAD_MAGIC;
    __get_main_stack (&mainthread);
  
@@ -4282,7 +4428,7 @@ index 94574945..85623521 100644
    __pthread_thread_list = __pthread_running_thread;
    gbl->pthread_num_running_threads = 1;
  }
-@@ -83,12 +161,30 @@ __pthread_prog_fini (void)
+@@ -83,12 +164,30 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  

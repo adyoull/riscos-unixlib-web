@@ -5,6 +5,20 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.8-web10 (unreleased, experimental, browser only)
+
+- **W28: lseek past the end of a file no longer extends it**
+  (`unix/dev.c`). RISC OS extends a file with zeros as soon as its
+  pointer is set past its extent (OS_Args 1); POSIX changes nothing until
+  something is written there. SQLite reads 16 bytes at offset 24 of a
+  database it has just made: on a FileCore disc that left 24 zero bytes
+  and "file is not a database" ever after (the browser's HSTS and cookie
+  stores on a Raspberry Pi). The position is now only remembered (by
+  RISC OS file handle) and given to the OS at the next write; a read
+  there gives end of file. RISC OS on Linux's IXFS didn't show the fault
+  (it doesn't extend), and its RAMFS aborts on the OS_Args call: both
+  reported to RISC OS on Linux. Tested: riscos-webkit's NetTest 2.
+
 ## 5.0.3.8-web9 (unreleased, experimental, browser only)
 
 - **W27: a sampling profile** (`pthread/context.c`, `UnixLib$Profile`):
