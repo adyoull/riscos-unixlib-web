@@ -34,6 +34,31 @@ __pthread_vfp_main_context (void)
 #endif
 }
 
+/* 2026 (W25): make the running thread's VFP context the active one
+   again.  For a program to call when it gets the processor back from
+   another task (Wimp_Poll, Wimp_StartTask returning).  UnixLib's contexts
+   are not application-space ones, so nothing switches them with the
+   task: the context left active is the last task's, or none at all when
+   that task has exited (sul_exit turns VFP off), and then the next VFP
+   instruction here is an undefined instruction.  A thread switch puts it
+   right, but only when one happens.  VFPSupport saves the context it
+   replaces, so nothing of the other task's is lost.  */
+void
+__pthread_vfp_reclaim (void)
+{
+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
+  pthread_t self = __pthread_running_thread;
+  if (self != NULL && self->saved_context != NULL)
+    {
+      int context = self->saved_context->vfpcontext & ~1;
+      if (context != 0)
+	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
+    }
+  else if (main_vfpcontext != 0)
+    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
+#endif
+}
+
 /* 2026: the RMA block's layout is also in incl-local/internal/asm_dec.s
    (PTHREAD_CALLEVERY_RMA_*); the ticker code copy must be where the
    assembler expects it.  */

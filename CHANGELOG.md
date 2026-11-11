@@ -19,6 +19,15 @@ How to release: docs/MAINTAINING.md.
   `__exit`): the routine at &8004 in the slot is given `sul_exit` and its
   arguments. The last task to exit removes the code's area, so none of
   the program can run after that.
+- **W25: `__pthread_vfp_reclaim`** (`pthread/pthinit.c`): makes the
+  running thread's VFP context active again, for a Wimp program to call
+  whenever Wimp_Poll or Wimp_StartTask returns. UnixLib's VFP contexts
+  aren't switched with the task, and `sul_exit` turns VFP off when any
+  UnixLib program exits; on native RISC OS the next VFP instruction in
+  another running program is then an undefined instruction ("Illegal
+  Instruction") unless a thread switch came first. Before that it runs
+  on the other task's registers. The web browser's main loop does
+  floating point straight after each Wimp poll.
 - **W24: shared memory's told address is checked**
   (`sys/mman-armeabi.c` `__unixlib_shm_set_mapped_at`): OS_Memory 24
   must say the whole range is readable, or the call fails with EFAULT

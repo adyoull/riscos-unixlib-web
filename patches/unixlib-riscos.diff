@@ -9049,7 +9049,7 @@ index cdee4d5..e3f89a9 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3e..43bd5ba 100644
+index 14d4f3e..98ad1fc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 @@ -5,28 +5,57 @@
@@ -9415,7 +9415,7 @@ index 14d4f3e..43bd5ba 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -349,6 +548,182 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,6 +548,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -9583,6 +9583,20 @@ index 14d4f3e..43bd5ba 100644
 +  int slot = shm_slot (fd);
 +  if (slot < 0 || addr == NULL || len == 0)
 +    return __set_errno (EINVAL);
++  /* 2026 (W24): only an address where there is memory now.  One that
++     isn't (the first mapper has gone, or never touched those pages)
++     would abort in ARMEABISupport's area for a task with no mapping
++     there, which 1.08's abort handler doesn't survive without Reporter
++     loaded; refused, mmap maps the object for this task itself.
++     OS_Memory 24 (RISC OS 5.21 on): bit 0, all readable in user mode.
++     Where the call isn't known the address is taken as before.  */
++  {
++    unsigned access;
++    if (!_swix (OS_Memory, _INR(0,2) | _OUT(1), 24, addr,
++		(char *) addr + len, &access)
++	&& !(access & 1))
++      return __set_errno (EFAULT);
++  }
 +  shm_names[slot].addr = addr;
 +  shm_names[slot].len = len;
 +  shm_names[slot].foreign = 1;
@@ -9598,7 +9612,7 @@ index 14d4f3e..43bd5ba 100644
  int shm_open(const char *name, int oflag, mode_t mode)
  {
    _kernel_oserror *err;
-@@ -359,7 +734,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
+@@ -359,7 +748,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
  						       mode,
  						       &fd);
  
@@ -9611,7 +9625,7 @@ index 14d4f3e..43bd5ba 100644
  }
  
  int shm_unlink(const char *name)
-@@ -403,6 +782,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +796,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -9621,7 +9635,7 @@ index 14d4f3e..43bd5ba 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +792,457 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +806,457 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }

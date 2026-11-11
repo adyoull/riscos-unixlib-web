@@ -372,6 +372,7 @@ extern void __dynamic_area_exit (void);
    goes: other threads' contexts are in the heap, the main thread's is on
    its stack.  */
 extern void __pthread_vfp_main_context (void);
+extern void __pthread_vfp_reclaim (void);
 
 extern void __munmap_all (void);	/* Deallocate all mappings.  */
 
