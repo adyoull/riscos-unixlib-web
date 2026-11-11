@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17..3feed11 100644
+index e887b17a..3feed11a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -863,6 +863,7 @@ sound_src =
@@ -11,7 +11,7 @@ index e887b17..3feed11 100644
  endif
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/__stat.c b/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
-index d7a6a30..da15f81 100644
+index d7a6a308..da15f81a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
 @@ -91,6 +91,7 @@ __stat (unsigned objtype, unsigned loadaddr, unsigned execaddr,
@@ -23,7 +23,7 @@ index d7a6a30..da15f81 100644
  	mode |= S_IFCHR;
  	break;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
-index e45417e..86e7c5a 100644
+index e45417ee..86e7c5ad 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 @@ -38,8 +38,9 @@ __BEGIN_DECLS
@@ -51,7 +51,7 @@ index e45417e..86e7c5a 100644
  extern void *__customopen (struct __unixlib_fd *__fd, const char *file, int __mode);
  extern int __customclose (struct __unixlib_fd *__fd);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db..a529ff2 100644
+index de312db6..a529ff23 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -78,6 +78,11 @@ const struct dev __dev[NDEV] = {
@@ -77,7 +77,7 @@ index de312db..a529ff2 100644
  /*   {"pipe", DEV_PIPE}, does open on /dev/pipe make sense ?  */
  /*   {"socket", DEV_SOCKET}, does open on /dev/socket make sense ?  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19..ef2abb8 100644
+index 7f47f19a..ef2abb82 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
@@ -97,7 +97,7 @@ index 7f47f19..ef2abb8 100644
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
-index 606421f..952ec65 100644
+index 606421fd..952ec65c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/vscript
 +++ b/gcc4/recipe/files/gcc/libunixlib/vscript
 @@ -16,6 +16,7 @@ VERSION {
@@ -109,7 +109,7 @@ index 606421f..952ec65 100644
       __dynamic_area_refcount;
       __env_read;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h b/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
-index 00d5939..df9d870 100644
+index 00d59398..df9d8706 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
 @@ -67,6 +67,12 @@ DRender_LoadModule(const char * path);
@@ -162,7 +162,7 @@ index 00d5939..df9d870 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c b/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
-index 8a2eb72..aad4ccc 100644
+index 8a2eb725..aad4cccb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
 @@ -16,6 +16,10 @@
@@ -1211,7 +1211,7 @@ index 8a2eb72..aad4ccc 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/midi.c b/gcc4/recipe/files/gcc/libunixlib/sound/midi.c
 new file mode 100644
-index 0000000..914af70
+index 00000000..914af702
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/midi.c
 @@ -0,0 +1,255 @@

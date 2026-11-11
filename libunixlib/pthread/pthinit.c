@@ -34,30 +34,6 @@ __pthread_vfp_main_context (void)
 #endif
 }
 
-/* 2026 (W25): make the running thread's VFP context the active one
-   now, not lazily.  For a Thumb program to call when Wimp_Poll or
-   Wimp_StartTask returns, before any floating point.  The Wimp gives a
-   task its context back lazily (VFPSupport_ChangeContext with the lazy
-   flag), so the first VFP instruction afterwards traps into VFPSupport's
-   lazy handler, which restarts it at lr - 4: right for ARM code, two
-   bytes early for Thumb (lr is the instruction + 2).  This is ARM code,
-   and after it nothing is pending.  */
-void
-__pthread_vfp_reclaim (void)
-{
-#if !defined(__SOFTFP__) && defined(__VFP_FP__)
-  pthread_t self = __pthread_running_thread;
-  if (self != NULL && self->saved_context != NULL)
-    {
-      int context = self->saved_context->vfpcontext & ~1;
-      if (context != 0)
-	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
-    }
-  else if (main_vfpcontext != 0)
-    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
-#endif
-}
-
 /* 2026: the RMA block's layout is also in incl-local/internal/asm_dec.s
    (PTHREAD_CALLEVERY_RMA_*); the ticker code copy must be where the
    assembler expects it.  */
@@ -96,6 +72,32 @@ __get_main_stack (struct __pthread_thread *thread)
 
   _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_BOUNDS, thread->stack, &stack_base);
   _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2), ARMEABISUPPORT_STACKOP_GET_SIZE, thread->stack, &thread->stack_size, &guard_size);
+#endif
+}
+
+/* 2026: make the running thread's VFP context active now (not lazily).
+   For a program to call straight after Wimp_Poll, Wimp_PollIdle or
+   Wimp_StartTask returns, before any floating point, if that code may be
+   Thumb code.  The Wimp gives a task its context back when it resumes
+   it, lazily: the first VFP instruction traps to VFPSupport, which makes
+   the context active and restarts the instruction at lr - 4.  That is
+   right for ARM code, but for Thumb code lr is the instruction + 2, so it
+   restarts 2 bytes early: the halfword before is executed again (on a
+   Pi 4 with RISC OS 5.31, Pi test VFPPoll's Thumb build repeated a store,
+   and the Web Browser's Strada stopped with Illegal Instruction).  This
+   function is ARM code, so activating the context here is safe.  It
+   costs one SWI; with no threads started it uses the main context.  */
+void
+__pthread_vfp_reclaim (void)
+{
+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
+  pthread_t self = __pthread_running_thread;
+  if (self != NULL && self->saved_context != NULL)
+    {
+      int context = self->saved_context->vfpcontext & ~1;
+      if (context != 0)
+	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
+    }
 #endif
 }
 

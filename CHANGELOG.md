@@ -5,8 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## 5.0.3.7-web7 (unreleased, experimental, browser only)
+## 5.0.3.8-web8 (unreleased, experimental, browser only)
 
+- **riscos-unixlib 5.0.3.8 merged.** Its `__pthread_vfp_reclaim` (Z1)
+  and its mmap that fills a mapping while writable and then sets the
+  protection with MAP at the mapping's address (Q3) replace this fork's
+  W25 and W26, which were the first versions of the same two fixes
+  (found with the web browser on a Pi 4, 11 Nov 2026). W26 had used
+  MMapOp PROTECT, which ARMEABISupport 1.08 doesn't record.
 - **W22: program code may be above the application space**
   (`__ul_split`, `incl-local/internal/unix.h`; `signal/post.c`,
   `signal/_signal.s`). The web browser's "split image" has one copy of
@@ -19,26 +25,6 @@ How to release: docs/MAINTAINING.md.
   `__exit`): the routine at &8004 in the slot is given `sul_exit` and its
   arguments. The last task to exit removes the code's area, so none of
   the program can run after that.
-- **W26: `mmap` of anonymous memory without PROT_WRITE**
-  (`sys/mman-armeabi.c`): the mapping is made readable and writable,
-  zeroed, and then given the protection asked for
-  (ARMEABISupport_MMapOp PROTECT). UnixLib zeroes anonymous memory with
-  `memset` whatever the protection; on native RISC OS with ARMEABISupport
-  1.08 that aborted for PROT_NONE ("abort on data transfer" in `memset`
-  from `mmap`, the address exactly at the end of the mapping before).
-  JavaScriptCore's JIT makes such mappings as it starts, so the web
-  browser's web task stopped at once with the JIT on. RISC OS on Linux
-  didn't fault.
-- **W25: `__pthread_vfp_reclaim`** (`pthread/pthinit.c`): makes the
-  running thread's VFP context active at once, for a Thumb program to
-  call whenever Wimp_Poll or Wimp_StartTask returns. The Wimp restores a
-  task's context lazily; VFPSupport's lazy handler then restarts the
-  first VFP instruction at `lr - 4`, which is two bytes early for a Thumb
-  instruction. The web browser (Thumb-2) stopped with "Illegal
-  Instruction" at an address in the middle of the instruction before its
-  first floating point after a poll. (First written up as "nothing
-  switches the contexts": wrong, the Wimp does; riscos-unixlib's reply of
-  11 Nov 2026 has it right.)
 - **W24: shared memory's told address is checked**
   (`sys/mman-armeabi.c` `__unixlib_shm_set_mapped_at`): OS_Memory 24
   must say the whole range is readable, or the call fails with EFAULT
@@ -304,6 +290,24 @@ there). The web browser needs these fixes (processor count, pthread_once,
 timed condition waits, semaphores, .fini_array), so they are tried here,
 linked statically into the browser only. Not yet run on RISC OS. Only the
 version strings and the documents differ from 5.0.3.4-rc1.
+
+## 5.0.3.8 (2026-11-11, tag v5.0.3.8)
+
+5.0.3.8-rc1 plus Q3. libtool `-version-info` 9:0:4. Tested on a Pi 4
+(native RISC OS 5.31): VFPPollTR and VFPPollTRThr (Thumb code calling
+`__pthread_vfp_reclaim` after every Wimp_Poll and Wimp_StartTask) pass,
+with their own VFP context every time and no repeated instruction; `Shm`
+passes in full, including Q3's mappings.
+
+- **mmap with PROT_NONE or PROT_READ no longer aborts on hardware (Q3).** With ARMEABISupport 1.08 on a real machine, UnixLib's zeroing of a `PROT_NONE` anonymous mapping aborted (the Web Browser's JavaScript JIT guard pages), and reading a file into a `PROT_READ` mapping would too. UnixLib now fills such mappings while they are writable and then gives them the protection asked for, recorded so that a read-only mapping is never written back. `mprotect` of a bad address now returns -1 with errno EINVAL. Pi test `Shm` checks both kinds of mapping.
+
+## 5.0.3.8-rc1 (2026-11-11, pre-release, tag v5.0.3.8-rc1)
+
+5.0.3.7 plus Z1. Not yet run on RISC OS. libtool `-version-info` 9:0:4
+(one new function).
+
+- **Floating point after Wimp_Poll in Thumb programs (Z1).** On native RISC OS, the Wimp hands a task its VFP context back lazily, and VFPSupport then restarts the first VFP instruction 2 bytes early if it is Thumb code (a VFPSupport bug). Pi test VFPPoll showed it: ARM builds always found their own context; the Thumb build re-executed the instruction before its first VFP instruction after almost every poll. The Web Browser's Strada (Thumb-2) stopped with "Illegal Instruction" there. New function `__pthread_vfp_reclaim()` (`<unixlib/local.h>`): a Thumb program calls it straight after Wimp_Poll, Wimp_PollIdle or Wimp_StartTask returns, and the context is active before any floating point. ARM programs don't need it. New Pi tests VFPPoll (and Thumb, threaded, and reclaim variants).
+
 ## 5.0.3.7 (2026-11-10, tag v5.0.3.7)
 
 The same code as 5.0.3.7-rc4: 5.0.3.6 plus Q1, Q2, K12 and J1 (see the rc
