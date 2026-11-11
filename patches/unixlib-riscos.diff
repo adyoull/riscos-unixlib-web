@@ -1273,7 +1273,7 @@ index 0000000..4363ea2
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f57871..2bfc3da 100644
+index 9f57871..9f703aa 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1302,7 +1302,7 @@ index 9f57871..2bfc3da 100644
  };
  
  extern struct ul_memory __ul_memory;
-@@ -318,26 +330,42 @@ extern struct ul_global __ul_global;
+@@ -318,26 +330,49 @@ extern struct ul_global __ul_global;
     up-to-date.  */
  extern int __get_taskhandle (void);
  
@@ -1321,6 +1321,13 @@ index 9f57871..2bfc3da 100644
 +#  define __ul_dynamic() (__ul_DYNAMIC != 0)
 +#endif
 +
++/* 2026 (riscos-unixlib-web W22): is the program's code outside the
++   application space?  So it is in a "split image" (the web browser's
++   loader puts one copy of the code in a dynamic area for all its tasks,
++   and only the data in each slot): then, as in a dynamically linked
++   program, code addresses can't be checked against the slot.  */
++#define __ul_split() (__ul_memory.robase >= __ul_memory.appspace_himem)
++
  extern int __funcall_error (const char *, int, unsigned int);
  #if __UNIXLIB_PARANOID
 -#ifdef PIC
@@ -1330,7 +1337,7 @@ index 9f57871..2bfc3da 100644
 +   addresses can and will exist outside application space.  */
  #define __funcall(f, p) \
    ((((unsigned int)(f) >= __ul_memory.robase) && !((unsigned int)(f) & 3) \
-+    && (__ul_dynamic () || (unsigned int)(f) < __ul_memory.appspace_himem) \
++    && (__ul_dynamic () || __ul_split () || (unsigned int)(f) < __ul_memory.appspace_himem) \
     ? 0 : __funcall_error(__FILE__, __LINE__, (unsigned int)(f))), (f)p)
  #else
 -#define __funcall(f, p) \
@@ -1353,7 +1360,7 @@ index 9f57871..2bfc3da 100644
  extern void __munmap_all (void);	/* Deallocate all mappings.  */
  
  /* Stop the interval timers.  */
-@@ -427,8 +455,19 @@ extern void __unixinit (void);
+@@ -427,8 +462,19 @@ extern void __unixinit (void);
  extern void __free_process (struct __sul_process *process)
  	__nonnull ((1));
  
@@ -5466,7 +5473,7 @@ index 0000000..09a1e5a
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
-index 2109ed1..b2739cc 100644
+index 2109ed1..8b1a48e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 @@ -13,6 +13,78 @@
@@ -5693,7 +5700,7 @@ index 2109ed1..b2739cc 100644
  	DECLARE_FUNCTION __h_sigsys
  
  @-----------------------------------------------------------------------
-@@ -692,9 +789,18 @@ __h_cback:
+@@ -692,9 +789,23 @@ __h_cback:
  
  	@ When using shared libraries, the PC can be higher than the
  	@ application limit.
@@ -5708,6 +5715,11 @@ index 2109ed1..b2739cc 100644
 +	TEQ	a2, #0
 +	BNE	0f
 +	LDR	a2, [a3, #MEM_APPSPACE_LIMIT]
++	@ 2026 (W22): nor when the program's own code is above the
++	@ application space (a split image: its code is in a dynamic area).
++	LDR	a3, [a3, #MEM_ROBASE]
++	CMP	a3, a2
++	BHI	0f
 +	CMP	a1, a2
 +	BHI	return_quickly
 +0:
@@ -5715,7 +5727,7 @@ index 2109ed1..b2739cc 100644
  
  	LDR	a1, [ip, #PTHREAD_CALLEVERY_CALLBACK_FLAG]
  	TST	a1, #3			@ Check escape and internet flags
-@@ -708,6 +814,11 @@ __h_cback:
+@@ -708,6 +819,11 @@ __h_cback:
  	B	__h_cback_common
  
  return_quickly:
@@ -5727,7 +5739,7 @@ index 2109ed1..b2739cc 100644
  	MOV	lr, ip
  	LDR	a1, [lr, #16*4]
  	MSR	SPSR_cxsf, a1
-@@ -715,10 +826,21 @@ return_quickly:
+@@ -715,10 +831,21 @@ return_quickly:
  	MOV	a1, a1
  	LDR	lr, [lr, #15*4]
  	MOVS	pc, lr
@@ -5749,7 +5761,7 @@ index 2109ed1..b2739cc 100644
  
  	@ This is the common entry point for many of the RISC OS exception
  	@ handlers.  On entry, assume that all registers are corrupted.
-@@ -735,7 +857,8 @@ __h_cback_common:
+@@ -735,7 +862,8 @@ __h_cback_common:
  	BL	__setup_signalhandler_stack
  
  	@ Back to USR mode now we have a stack, but with IRQs disabled.
@@ -5759,7 +5771,7 @@ index 2109ed1..b2739cc 100644
  
  	@ The USR mode registers r0-r15 and CPSR are extracted from the
  	@ callback register block while IRQs are disabled. The registers
-@@ -807,11 +930,22 @@ __h_cback_common:
+@@ -807,11 +935,22 @@ __h_cback_common:
  				@ another callback
  	MOV	lr, a1
  	LDR	a1, [lr], #4	@ Get user PSR
@@ -5782,7 +5794,7 @@ index 2109ed1..b2739cc 100644
  	DECLARE_FUNCTION __h_cback
  
  
-@@ -840,6 +974,9 @@ __setup_signalhandler_stack:
+@@ -840,6 +979,9 @@ __setup_signalhandler_stack:
  	MOVNE	pc, lr
  
  	ADD	a1, a3, #GBL_SIGNALHANDLER_SP
@@ -5792,7 +5804,7 @@ index 2109ed1..b2739cc 100644
  	TEQ	pc, pc
  	MOVNE	a2, pc
  	MRSEQ	a2, CPSR
-@@ -848,6 +985,34 @@ __setup_signalhandler_stack:
+@@ -848,6 +990,34 @@ __setup_signalhandler_stack:
  	LDMIANE	a1, {sp}^	@ Not USR mode, set USR sp
  	LDREQ	sp, [a1, #0]	@ USR mode
  	MOV	pc, lr
@@ -5827,7 +5839,7 @@ index 2109ed1..b2739cc 100644
  .L11:
  	WORD	__ul_global
  	DECLARE_FUNCTION __setup_signalhandler_stack
-@@ -908,8 +1073,7 @@ __h_sigalrm:
+@@ -908,8 +1078,7 @@ __h_sigalrm:
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
  	@ Calculate delay in csecs between successive calls
@@ -5837,7 +5849,7 @@ index 2109ed1..b2739cc 100644
  	ADD	a1, a1, #1
  	@ Function to call
  	ADR	a2, __h_sigalrm_init
-@@ -977,8 +1141,7 @@ __h_sigvtalrm:
+@@ -977,8 +1146,7 @@ __h_sigvtalrm:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -5847,7 +5859,7 @@ index 2109ed1..b2739cc 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigvtalrm_init
  	MOV	a3, ip
-@@ -1045,8 +1208,7 @@ __h_sigprof:
+@@ -1045,8 +1213,7 @@ __h_sigprof:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -5858,7 +5870,7 @@ index 2109ed1..b2739cc 100644
  	ADR	a2, __h_sigprof_init
  	MOV	a3, ip
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/post.c b/gcc4/recipe/files/gcc/libunixlib/signal/post.c
-index cb0fc62..ad299fe 100644
+index cb0fc62..cefa02d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/post.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/post.c
 @@ -35,6 +35,7 @@ typedef enum abort_error
@@ -5902,7 +5914,7 @@ index cb0fc62..ad299fe 100644
 +     can do is ask the OS to validate. In an ordinary static program, the
 +     handler must also reside within the address range of read only code
 +     of the application.  */
-+  if ((!__ul_dynamic ()
++  if ((!__ul_dynamic () && !__ul_split ()
 +       && (handler_addr < mem->robase || handler_addr > mem->rwbase))
        || ! __valid_address ((void *) handler_addr,
  			    (void *) (handler_addr + 16 * 4)))
@@ -11365,7 +11377,7 @@ index 9fe830b..b11c820 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19..8784887 100644
+index 7f47f19..836e8c7 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
@@ -11493,6 +11505,22 @@ index 7f47f19..8784887 100644
 +  __pthread_vfp_main_context ();
    __dynamic_area_exit ();
    __env_riscos ();
+ 
+@@ -441,6 +501,15 @@ _exit (int return_code)
+   debug_printf ("-- __exit(): Calling sul_exit with return code=%d\n", status);
+ #endif
+ 
++  /* 2026 (riscos-unixlib-web W23): a split image (its code in a dynamic
++     area shared by the program's tasks, __ul_split) exits through its
++     loader, which has a routine in the slot at &8004 for it: the last
++     task to exit removes the code, so nothing of the program can run
++     after that. It is given sul_exit and its arguments, and calls it.  */
++  if (__ul_split ())
++    ((void (*) (pid_t, int, void *)) 0x8004) (sulproc->pid, status,
++					      (void *) sulproc->sul_exit);
++
+   sulproc->sul_exit (sulproc->pid, status);
+ }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
 index 606421f..248b392 100644

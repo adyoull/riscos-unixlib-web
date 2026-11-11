@@ -712,6 +712,20 @@ __unixlib_shm_set_mapped_at (int fd, void *addr, size_t len)
   int slot = shm_slot (fd);
   if (slot < 0 || addr == NULL || len == 0)
     return __set_errno (EINVAL);
+  /* 2026 (W24): only an address where there is memory now.  One that
+     isn't (the first mapper has gone, or never touched those pages)
+     would abort in ARMEABISupport's area for a task with no mapping
+     there, which 1.08's abort handler doesn't survive without Reporter
+     loaded; refused, mmap maps the object for this task itself.
+     OS_Memory 24 (RISC OS 5.21 on): bit 0, all readable in user mode.
+     Where the call isn't known the address is taken as before.  */
+  {
+    unsigned access;
+    if (!_swix (OS_Memory, _INR(0,2) | _OUT(1), 24, addr,
+		(char *) addr + len, &access)
+	&& !(access & 1))
+      return __set_errno (EFAULT);
+  }
   shm_names[slot].addr = addr;
   shm_names[slot].len = len;
   shm_names[slot].foreign = 1;

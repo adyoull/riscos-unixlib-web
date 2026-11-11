@@ -19,6 +19,15 @@ How to release: docs/MAINTAINING.md.
   `__exit`): the routine at &8004 in the slot is given `sul_exit` and its
   arguments. The last task to exit removes the code's area, so none of
   the program can run after that.
+- **W24: shared memory's told address is checked**
+  (`sys/mman-armeabi.c` `__unixlib_shm_set_mapped_at`): OS_Memory 24
+  must say the whole range is readable, or the call fails with EFAULT
+  and `mmap` maps the object for this task itself. An address with no
+  memory behind it aborted inside ARMEABISupport's area in a task with
+  no mapping there; 1.08's abort handler then calls Reporter, and without
+  Reporter loaded runs into its message text ("Illegal Instruction") and
+  leaves the handler marked busy, so every program's page faults are
+  refused until the machine restarts.
 - **riscos-unixlib 5.0.3.7 merged** (from 5.0.3.7-rc2: rc3, rc4 and the
   final release). That brings mixed linking (riscos-crossdev 1.11:
   UnixLib linked into the program, its other libraries shared) and
