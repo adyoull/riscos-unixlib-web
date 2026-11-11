@@ -35,14 +35,13 @@ __pthread_vfp_main_context (void)
 }
 
 /* 2026 (W25): make the running thread's VFP context the active one
-   again.  For a program to call when it gets the processor back from
-   another task (Wimp_Poll, Wimp_StartTask returning).  UnixLib's contexts
-   are not application-space ones, so nothing switches them with the
-   task: the context left active is the last task's, or none at all when
-   that task has exited (sul_exit turns VFP off), and then the next VFP
-   instruction here is an undefined instruction.  A thread switch puts it
-   right, but only when one happens.  VFPSupport saves the context it
-   replaces, so nothing of the other task's is lost.  */
+   now, not lazily.  For a Thumb program to call when Wimp_Poll or
+   Wimp_StartTask returns, before any floating point.  The Wimp gives a
+   task its context back lazily (VFPSupport_ChangeContext with the lazy
+   flag), so the first VFP instruction afterwards traps into VFPSupport's
+   lazy handler, which restarts it at lr - 4: right for ARM code, two
+   bytes early for Thumb (lr is the instruction + 2).  This is ARM code,
+   and after it nothing is pending.  */
 void
 __pthread_vfp_reclaim (void)
 {

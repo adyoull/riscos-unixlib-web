@@ -1273,7 +1273,7 @@ index 0000000..4363ea2
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f57871..9f703aa 100644
+index 9f57871..4d2296d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1302,7 +1302,7 @@ index 9f57871..9f703aa 100644
  };
  
  extern struct ul_memory __ul_memory;
-@@ -318,26 +330,49 @@ extern struct ul_global __ul_global;
+@@ -318,26 +330,50 @@ extern struct ul_global __ul_global;
     up-to-date.  */
  extern int __get_taskhandle (void);
  
@@ -1356,11 +1356,12 @@ index 9f57871..9f703aa 100644
 +   goes: other threads' contexts are in the heap, the main thread's is on
 +   its stack.  */
 +extern void __pthread_vfp_main_context (void);
++extern void __pthread_vfp_reclaim (void);
 +
  extern void __munmap_all (void);	/* Deallocate all mappings.  */
  
  /* Stop the interval timers.  */
-@@ -427,8 +462,19 @@ extern void __unixinit (void);
+@@ -427,8 +463,19 @@ extern void __unixinit (void);
  extern void __free_process (struct __sul_process *process)
  	__nonnull ((1));
  
@@ -4154,10 +4155,10 @@ index 3c9205e..57666d7 100644
  
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 9457494..b72c19a 100644
+index 9457494..8eef69e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-@@ -13,9 +13,47 @@
+@@ -13,9 +13,72 @@
  #include <internal/unix.h>
  
  static struct __pthread_thread mainthread;
@@ -4178,6 +4179,31 @@ index 9457494..b72c19a 100644
 +{
 +#if !defined(__SOFTFP__) && defined(__VFP_FP__)
 +  if (main_vfpcontext != 0)
++    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
++#endif
++}
++
++/* 2026 (W25): make the running thread's VFP context the active one
++   again.  For a program to call when it gets the processor back from
++   another task (Wimp_Poll, Wimp_StartTask returning).  UnixLib's contexts
++   are not application-space ones, so nothing switches them with the
++   task: the context left active is the last task's, or none at all when
++   that task has exited (sul_exit turns VFP off), and then the next VFP
++   instruction here is an undefined instruction.  A thread switch puts it
++   right, but only when one happens.  VFPSupport saves the context it
++   replaces, so nothing of the other task's is lost.  */
++void
++__pthread_vfp_reclaim (void)
++{
++#if !defined(__SOFTFP__) && defined(__VFP_FP__)
++  pthread_t self = __pthread_running_thread;
++  if (self != NULL && self->saved_context != NULL)
++    {
++      int context = self->saved_context->vfpcontext & ~1;
++      if (context != 0)
++	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
++    }
++  else if (main_vfpcontext != 0)
 +    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
 +#endif
 +}
@@ -4205,7 +4231,7 @@ index 9457494..b72c19a 100644
  static void
  __get_main_stack (struct __pthread_thread *thread)
  {
-@@ -61,6 +99,7 @@ __pthread_prog_init (void)
+@@ -61,6 +124,7 @@ __pthread_prog_init (void)
  #if !defined(__SOFTFP__) && defined(__VFP_FP__)
    /* Store the ID of the VFP context that was created earlier on */
    _swi(VFPSupport_ActiveContext, _OUT(0), &mainthread.saved_context->vfpcontext);
@@ -4213,7 +4239,7 @@ index 9457494..b72c19a 100644
    /* Set the bottom bit to flag that it wasn't malloc'd */
    mainthread.saved_context->vfpcontext |= 1;
  #endif
-@@ -68,8 +107,21 @@ __pthread_prog_init (void)
+@@ -68,8 +132,21 @@ __pthread_prog_init (void)
    mainthread.magic = PTHREAD_MAGIC;
    __get_main_stack (&mainthread);
  
@@ -4235,7 +4261,7 @@ index 9457494..b72c19a 100644
    __pthread_thread_list = __pthread_running_thread;
    gbl->pthread_num_running_threads = 1;
  }
-@@ -83,12 +135,30 @@ __pthread_prog_fini (void)
+@@ -83,12 +160,30 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  

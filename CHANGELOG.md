@@ -20,14 +20,15 @@ How to release: docs/MAINTAINING.md.
   arguments. The last task to exit removes the code's area, so none of
   the program can run after that.
 - **W25: `__pthread_vfp_reclaim`** (`pthread/pthinit.c`): makes the
-  running thread's VFP context active again, for a Wimp program to call
-  whenever Wimp_Poll or Wimp_StartTask returns. UnixLib's VFP contexts
-  aren't switched with the task, and `sul_exit` turns VFP off when any
-  UnixLib program exits; on native RISC OS the next VFP instruction in
-  another running program is then an undefined instruction ("Illegal
-  Instruction") unless a thread switch came first. Before that it runs
-  on the other task's registers. The web browser's main loop does
-  floating point straight after each Wimp poll.
+  running thread's VFP context active at once, for a Thumb program to
+  call whenever Wimp_Poll or Wimp_StartTask returns. The Wimp restores a
+  task's context lazily; VFPSupport's lazy handler then restarts the
+  first VFP instruction at `lr - 4`, which is two bytes early for a Thumb
+  instruction. The web browser (Thumb-2) stopped with "Illegal
+  Instruction" at an address in the middle of the instruction before its
+  first floating point after a poll. (First written up as "nothing
+  switches the contexts": wrong, the Wimp does; riscos-unixlib's reply of
+  11 Nov 2026 has it right.)
 - **W24: shared memory's told address is checked**
   (`sys/mman-armeabi.c` `__unixlib_shm_set_mapped_at`): OS_Memory 24
   must say the whole range is readable, or the call fails with EFAULT
