@@ -10775,7 +10775,7 @@ index b08fb6d7..8b8c45b6 100644
  		    : "r14", "cc", "memory");
    *termp = term;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..19068275 100644
+index de312db6..af39b71e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -78,6 +78,11 @@ const struct dev __dev[NDEV] = {
@@ -10800,7 +10800,85 @@ index de312db6..19068275 100644
    {"custom", DEV_CUSTOM},
  /*   {"pipe", DEV_PIPE}, does open on /dev/pipe make sense ?  */
  /*   {"socket", DEV_SOCKET}, does open on /dev/socket make sense ?  */
-@@ -390,6 +398,43 @@ __fsclose (struct __unixlib_fd *file_desc)
+@@ -151,6 +159,69 @@ __getdevtype (const char *filename, int ro_control)
+   return DEV_RISCOS;
+ }
+ 
++/* 2026 (W28): a file position past the end of the file.
++
++   POSIX: lseek past the end changes nothing in the file; a read there
++   gives end of file, a write there fills the gap with zeros.  RISC OS:
++   setting the pointer past the extent (OS_Args 1) extends the file with
++   zeros at once (PRM: "If the pointer is set outside the current extent,
++   more space is then allocated (and filled with zeros)").  SQLite reads
++   16 bytes at offset 24 of a database it has just made, to see whether
++   it is empty; on RISC OS that left a file of 24 zero bytes, "file is not
++   a database" from then on.
++
++   So a position past the extent is only remembered here, by RISC OS file
++   handle (1-255; fds made by dup share the handle and so the position),
++   and given to the OS when something is written.  A program started by
++   exec doesn't inherit one.  */
++static unsigned char fs_pending_set[256];
++static __off_t fs_pending[256];
++
++static inline int
++fs_is_pending (int handle)
++{
++  return (unsigned) handle < 256 && fs_pending_set[handle];
++}
++
++static inline void
++fs_no_pending (int handle)
++{
++  if ((unsigned) handle < 256)
++    fs_pending_set[handle] = 0;
++}
++
++/* Move to POS: at once if it is inside the file.  */
++static const _kernel_oserror *
++fs_set_position (int handle, __off_t pos)
++{
++  __off_t extent;
++  const _kernel_oserror *err;
++
++  if ((unsigned) handle < 256
++      && SWI_OS_Args_GetExtent (handle, &extent) == NULL
++      && (unsigned long) pos > (unsigned long) extent)
++    {
++      fs_pending[handle] = pos;
++      fs_pending_set[handle] = 1;
++      return NULL;
++    }
++  err = SWI_OS_Args_SetFilePtr (handle, pos);
++  if (!err)
++    fs_no_pending (handle);
++  return err;
++}
++
++static const _kernel_oserror *
++fs_get_position (int handle, __off_t *pos)
++{
++  if (fs_is_pending (handle))
++    {
++      *pos = fs_pending[handle];
++      return NULL;
++    }
++  return SWI_OS_Args_GetFilePtr (handle, pos);
++}
++
+ void *
+ __fsopen (struct __unixlib_fd *file_desc, const char *ux_filename, int mode)
+ {
+@@ -377,6 +448,7 @@ __fsclose (struct __unixlib_fd *file_desc)
+ 		buffer ? buffer : "<NULL>");
+ #endif
+ 
++  fs_no_pending (fhandle);	/* W28: the handle's number will be used again */
+   /* Close file.  */
+   err = SWI_OS_Find_Close (fhandle);
+   if (!err && buffer)
+@@ -390,6 +462,43 @@ __fsclose (struct __unixlib_fd *file_desc)
    return (!err) ? 0 : __ul_seterr (err, EOPSYS);
  }
  
@@ -10844,7 +10922,7 @@ index de312db6..19068275 100644
  int
  __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
  {
-@@ -414,6 +459,10 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
+@@ -414,6 +523,22 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
      {
        const _kernel_oserror *err;
        unsigned not_read;
@@ -10852,10 +10930,67 @@ index de312db6..19068275 100644
 +      if (nbyte > 0)
 +	touch_stack_pages (data, nbyte);
 +#endif
++      if (fs_is_pending ((int) file_desc->devicehandle->handle))
++	{
++	  /* Past the end, unless the file has grown since (W28).  */
++	  int h = (int) file_desc->devicehandle->handle;
++	  __off_t extent;
++	  if (SWI_OS_Args_GetExtent (h, &extent) != NULL
++	      || (unsigned long) fs_pending[h] >= (unsigned long) extent)
++	    return 0;
++	  if ((err = SWI_OS_Args_SetFilePtr (h, fs_pending[h])) != NULL)
++	    return __ul_seterr (err, EOPSYS);
++	  fs_no_pending (h);
++	}
        if ((err = SWI_OS_GBPB_ReadBytes ((int) file_desc->devicehandle->handle,
  					data, nbyte, &not_read)) != NULL)
  	return __ul_seterr (err, EOPSYS);
-@@ -475,6 +524,44 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -431,6 +556,14 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+ #endif
+   const _kernel_oserror *err;
+   unsigned not_written;
++  if (fs_is_pending ((int) file_desc->devicehandle->handle) && nbyte > 0)
++    {
++      /* Now the gap is made, of zeros (W28).  */
++      int h = (int) file_desc->devicehandle->handle;
++      if ((err = SWI_OS_Args_SetFilePtr (h, fs_pending[h])) != NULL)
++	return __ul_seterr (err, EOPSYS);
++      fs_no_pending (h);
++    }
+   if ((err = SWI_OS_GBPB_WriteBytes ((int) file_desc->devicehandle->handle,
+ 				     data, nbyte, &not_written)) != NULL)
+     return __ul_seterr (err, EOPSYS);
+@@ -447,17 +580,17 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+   const _kernel_oserror *err;
+   int handle = (int) file_desc->devicehandle->handle;
+   if (whence == SEEK_SET)
+-    err = SWI_OS_Args_SetFilePtr (handle, lpos);
++    err = fs_set_position (handle, lpos);
+   else if (whence == SEEK_CUR)
+     {
+       __off_t fileptr;
+-      err = SWI_OS_Args_GetFilePtr (handle, &fileptr);
++      err = fs_get_position (handle, &fileptr);
+       if (!err)
+ 	{
+ 	  __off_t old_lpos = lpos;
+ 	  lpos += fileptr;
+ 	  if (old_lpos)
+-	    err = SWI_OS_Args_SetFilePtr (handle, lpos);
++	    err = fs_set_position (handle, lpos);
+ 	}
+     }
+   else if (whence == SEEK_END)
+@@ -466,7 +599,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+       if ((err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL)
+ 	{
+ 	  lpos += extent;
+-	  err = SWI_OS_Args_SetFilePtr (handle, lpos);
++	  err = fs_set_position (handle, lpos);
+ 	}
+     }
+   else
+@@ -475,6 +608,44 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
    return !err ? lpos : __ul_seterr (err, EOPSYS);
  }
  
@@ -10874,7 +11009,7 @@ index de312db6..19068275 100644
 +  __off_t base32 = 0;
 +
 +  if (whence == SEEK_CUR)
-+    err = SWI_OS_Args_GetFilePtr (handle, &base32);
++    err = fs_get_position (handle, &base32);
 +  else if (whence == SEEK_END)
 +    err = SWI_OS_Args_GetExtent (handle, &base32);
 +  else if (whence != SEEK_SET)
@@ -10890,7 +11025,7 @@ index de312db6..19068275 100644
 +
 +  if (whence != SEEK_CUR || lpos != 0)
 +    {
-+      err = SWI_OS_Args_SetFilePtr (handle, (__off_t) (unsigned long) pos);
++      err = fs_set_position (handle, (__off_t) (unsigned long) pos);
 +      if (err)
 +	return __ul_seterr (err, EOPSYS);
 +    }

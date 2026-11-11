@@ -5,19 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## 5.0.3.8-web10 (unreleased, experimental, browser only)
+## 5.0.3.9-web10 (unreleased, experimental, browser only)
 
-- **W28: lseek past the end of a file no longer extends it**
-  (`unix/dev.c`). RISC OS extends a file with zeros as soon as its
-  pointer is set past its extent (OS_Args 1); POSIX changes nothing until
-  something is written there. SQLite reads 16 bytes at offset 24 of a
-  database it has just made: on a FileCore disc that left 24 zero bytes
-  and "file is not a database" ever after (the browser's HSTS and cookie
-  stores on a Raspberry Pi). The position is now only remembered (by
-  RISC OS file handle) and given to the OS at the next write; a read
-  there gives end of file. RISC OS on Linux's IXFS didn't show the fault
-  (it doesn't extend), and its RAMFS aborts on the OS_Args call: both
-  reported to RISC OS on Linux. Tested: riscos-webkit's NetTest 2.
+- **riscos-unixlib 5.0.3.9 merged.** Its M2 (lseek past the end of a
+  file only remembers the position; a read there gives end of file, a
+  write fills the gap) replaces this fork's W28, the first version of
+  the same fix, found with the web browser's SQLite stores on a Pi 4
+  (11 Nov 2026: a new database was left as 24 zero bytes, "file is not a
+  database"). M2 also keeps the position if the pointer can't be set,
+  hands positions to the OS before exec, and covers read-only files.
 
 ## 5.0.3.8-web9 (unreleased, experimental, browser only)
 
@@ -312,6 +308,17 @@ there). The web browser needs these fixes (processor count, pthread_once,
 timed condition waits, semaphores, .fini_array), so they are tried here,
 linked statically into the browser only. Not yet run on RISC OS. Only the
 version strings and the documents differ from 5.0.3.4-rc1.
+## 5.0.3.9 (2026-11-11, tag v5.0.3.9)
+
+The same code as 5.0.3.9-rc1: 5.0.3.8 plus M2. libtool `-version-info`
+9:1:4. Tested on the owner's Pi (native RISC OS): Pi test `LSeek` passes,
+every check ok.
+
+## 5.0.3.9-rc1 (2026-11-11, pre-release, tag v5.0.3.9-rc1)
+
+5.0.3.8 plus M2. Not yet run on RISC OS. libtool `-version-info` 9:1:4.
+
+- **lseek past the end of a file no longer extends it (M2).** On RISC OS, setting a file pointer past the end extends the file with zeros at once; POSIX lseek doesn't change the file. SQLite reads at offset 24 of a new database, so the Web Browser's databases became 24 zero bytes and "not a database". The position is now remembered: a read there gives end of file, and a write fills the gap, as in POSIX. New Pi test `LSeek`.
 
 ## 5.0.3.8 (2026-11-11, tag v5.0.3.8)
 

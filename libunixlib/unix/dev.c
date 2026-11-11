@@ -159,67 +159,115 @@ __getdevtype (const char *filename, int ro_control)
   return DEV_RISCOS;
 }
 
-/* 2026 (W28): a file position past the end of the file.
+/* 2026: a file position past the end of the file.
 
-   POSIX: lseek past the end changes nothing in the file; a read there
-   gives end of file, a write there fills the gap with zeros.  RISC OS:
-   setting the pointer past the extent (OS_Args 1) extends the file with
-   zeros at once (PRM: "If the pointer is set outside the current extent,
-   more space is then allocated (and filled with zeros)").  SQLite reads
-   16 bytes at offset 24 of a database it has just made, to see whether
-   it is empty; on RISC OS that left a file of 24 zero bytes, "file is not
-   a database" from then on.
+   On RISC OS, setting a file pointer past the extent (OS_Args 1) extends
+   the file at once, filling the gap with zeros.  POSIX lseek doesn't
+   change the file: a read there gives end of file, and only a write
+   fills the gap.  SQLite, for one, reads 16 bytes at offset 24 of a new
+   database to see whether it is empty; the file became 24 zero bytes and
+   was "not a database" ever after (Web Browser, Pi 4, RISC OS 5.31, SDFS).
 
-   So a position past the extent is only remembered here, by RISC OS file
-   handle (1-255; fds made by dup share the handle and so the position),
-   and given to the OS when something is written.  A program started by
-   exec doesn't inherit one.  */
-static unsigned char fs_pending_set[256];
-static __off_t fs_pending[256];
+   So a position past the extent is only remembered, by RISC OS file
+   handle (fds made by dup share the handle, and so the position, as in
+   POSIX): reads return end of file while it is still past the extent, a
+   write sets the pointer first (the OS makes the gap of zeros, as a POSIX
+   write would), lseek SEEK_CUR counts from it, and a position inside the
+   file, or a close or a new open of the handle, forgets it.  Kept here
+   rather than in the handle structure, whose size SharedUnixLibrary
+   fixes.  Before exec, remembered positions are set as file pointers
+   (__fs_past_end_flush), as before 2026, so a child sees them.  0 means
+   none; otherwise the position + 1.  */
+static unsigned long long fs_past_end[256];
 
-static inline int
-fs_is_pending (int handle)
-{
-  return (unsigned) handle < 256 && fs_pending_set[handle];
-}
-
-static inline void
-fs_no_pending (int handle)
+static __inline__ void
+fs_past_end_clear (int handle)
 {
   if ((unsigned) handle < 256)
-    fs_pending_set[handle] = 0;
+    fs_past_end[handle] = 0;
 }
 
-/* Move to POS: at once if it is inside the file.  */
-static const _kernel_oserror *
-fs_set_position (int handle, __off_t pos)
+/* A handle that didn't come through __fsopen: no remembered position.  */
+void
+__fs_past_end_forget (int handle)
 {
-  __off_t extent;
-  const _kernel_oserror *err;
+  fs_past_end_clear (handle);
+}
 
-  if ((unsigned) handle < 256
-      && SWI_OS_Args_GetExtent (handle, &extent) == NULL
-      && (unsigned long) pos > (unsigned long) extent)
+/* Before exec: set every remembered position as the file pointer (which
+   extends the file, as before 2026) and forget it.  */
+void
+__fs_past_end_flush (void)
+{
+  for (int h = 0; h < 256; h++)
+    if (fs_past_end[h] != 0)
+      {
+	(void) SWI_OS_Args_SetFilePtr (h, (__off_t) (fs_past_end[h] - 1));
+	fs_past_end[h] = 0;
+      }
+}
+
+/* Set the file pointer to POS, or only remember POS if it is past the
+   extent.  A negative 32-bit position (NEG) goes to the OS as before.  */
+static const _kernel_oserror *
+fs_set_ptr_ (int handle, unsigned long pos, int neg)
+{
+  const _kernel_oserror *err;
+  __off_t extent;
+  if (!neg && (unsigned) handle < 256
+      && (err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL
+      && pos > (unsigned long) extent)
     {
-      fs_pending[handle] = pos;
-      fs_pending_set[handle] = 1;
+      fs_past_end[handle] = (unsigned long long) pos + 1;
       return NULL;
     }
-  err = SWI_OS_Args_SetFilePtr (handle, pos);
-  if (!err)
-    fs_no_pending (handle);
+  /* A failed SWI leaves the position as it was (POSIX).  */
+  if ((err = SWI_OS_Args_SetFilePtr (handle, (__off_t) pos)) == NULL)
+    fs_past_end_clear (handle);
+  return err;
+}
+#define fs_set_ptr(h, pos) fs_set_ptr_ (h, pos, 0)
+#define fs_set_ptr32(h, lpos) \
+  fs_set_ptr_ (h, (unsigned long) (lpos), (lpos) < 0)
+
+/* The current position: a remembered one, or the file pointer.  */
+static const _kernel_oserror *
+fs_get_ptr (int handle, unsigned long *pos)
+{
+  if ((unsigned) handle < 256 && fs_past_end[handle] != 0)
+    {
+      *pos = (unsigned long) (fs_past_end[handle] - 1);
+      return NULL;
+    }
+  __off_t ptr;
+  const _kernel_oserror *err = SWI_OS_Args_GetFilePtr (handle, &ptr);
+  *pos = (unsigned long) ptr;
   return err;
 }
 
-static const _kernel_oserror *
-fs_get_position (int handle, __off_t *pos)
+/* Before a read or write: a remembered position.  For a read, 1 if it is
+   still at or past the extent (end of file); otherwise (the file has
+   grown, or for a write) the pointer is set to it and it is forgotten.  */
+static int
+fs_past_end_settle (int handle, int reading, const _kernel_oserror **err)
 {
-  if (fs_is_pending (handle))
+  *err = NULL;
+  if ((unsigned) handle >= 256 || fs_past_end[handle] == 0)
+    return 0;
+  unsigned long pos = (unsigned long) (fs_past_end[handle] - 1);
+  if (reading)
     {
-      *pos = fs_pending[handle];
-      return NULL;
+      __off_t extent;
+      if ((*err = SWI_OS_Args_GetExtent (handle, &extent)) != NULL)
+	return 0;
+      if (pos >= (unsigned long) extent)
+	return 1;
     }
-  return SWI_OS_Args_GetFilePtr (handle, pos);
+  /* Forgotten only once the pointer is set: after an error (a full disc,
+     say), the position is still the remembered one.  */
+  if ((*err = SWI_OS_Args_SetFilePtr (handle, (__off_t) pos)) == NULL)
+    fs_past_end[handle] = 0;
+  return 0;
 }
 
 void *
@@ -410,12 +458,18 @@ __fsopen (struct __unixlib_fd *file_desc, const char *ux_filename, int mode)
       return (void *) __set_errno (EAGAIN);
     }
 
+  fs_past_end_clear (fd);
   return (void *) fd;
 }
 
 int
 __fsclose (struct __unixlib_fd *file_desc)
 {
+  /* The last fd on the handle: forget a remembered position (even for
+     a handle we don't close, which is used without one afterwards).  */
+  if (!(file_desc->dflag & FILE_ISDIR))
+    fs_past_end_clear ((int) file_desc->devicehandle->handle);
+
   /* If we got the RISC OS file handle from OS, we don't close it.  */
   if (file_desc->dflag & FILE_HANDLE_FROM_OS)
     return 0;
@@ -448,7 +502,6 @@ __fsclose (struct __unixlib_fd *file_desc)
 		buffer ? buffer : "<NULL>");
 #endif
 
-  fs_no_pending (fhandle);	/* W28: the handle's number will be used again */
   /* Close file.  */
   err = SWI_OS_Find_Close (fhandle);
   if (!err && buffer)
@@ -523,22 +576,14 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
     {
       const _kernel_oserror *err;
       unsigned not_read;
+      if (fs_past_end_settle ((int) file_desc->devicehandle->handle, 1, &err))
+	return 0;		/* past the end: end of file */
+      if (err)
+	return __ul_seterr (err, EOPSYS);
 #ifdef __ARM_EABI__
       if (nbyte > 0)
 	touch_stack_pages (data, nbyte);
 #endif
-      if (fs_is_pending ((int) file_desc->devicehandle->handle))
-	{
-	  /* Past the end, unless the file has grown since (W28).  */
-	  int h = (int) file_desc->devicehandle->handle;
-	  __off_t extent;
-	  if (SWI_OS_Args_GetExtent (h, &extent) != NULL
-	      || (unsigned long) fs_pending[h] >= (unsigned long) extent)
-	    return 0;
-	  if ((err = SWI_OS_Args_SetFilePtr (h, fs_pending[h])) != NULL)
-	    return __ul_seterr (err, EOPSYS);
-	  fs_no_pending (h);
-	}
       if ((err = SWI_OS_GBPB_ReadBytes ((int) file_desc->devicehandle->handle,
 					data, nbyte, &not_read)) != NULL)
 	return __ul_seterr (err, EOPSYS);
@@ -556,14 +601,10 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
 #endif
   const _kernel_oserror *err;
   unsigned not_written;
-  if (fs_is_pending ((int) file_desc->devicehandle->handle) && nbyte > 0)
-    {
-      /* Now the gap is made, of zeros (W28).  */
-      int h = (int) file_desc->devicehandle->handle;
-      if ((err = SWI_OS_Args_SetFilePtr (h, fs_pending[h])) != NULL)
-	return __ul_seterr (err, EOPSYS);
-      fs_no_pending (h);
-    }
+  /* A remembered position past the end: the gap is made now.  */
+  (void) fs_past_end_settle ((int) file_desc->devicehandle->handle, 0, &err);
+  if (err)
+    return __ul_seterr (err, EOPSYS);
   if ((err = SWI_OS_GBPB_WriteBytes ((int) file_desc->devicehandle->handle,
 				     data, nbyte, &not_written)) != NULL)
     return __ul_seterr (err, EOPSYS);
@@ -579,18 +620,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
 
   const _kernel_oserror *err;
   int handle = (int) file_desc->devicehandle->handle;
+  /* 2026: positions past the extent are only remembered (fs_set_ptr).  */
   if (whence == SEEK_SET)
-    err = fs_set_position (handle, lpos);
+    err = fs_set_ptr32 (handle, lpos);
   else if (whence == SEEK_CUR)
     {
-      __off_t fileptr;
-      err = fs_get_position (handle, &fileptr);
+      unsigned long fileptr;
+      err = fs_get_ptr (handle, &fileptr);
       if (!err)
 	{
 	  __off_t old_lpos = lpos;
-	  lpos += fileptr;
+	  lpos += (__off_t) fileptr;
 	  if (old_lpos)
-	    err = fs_set_position (handle, lpos);
+	    err = fs_set_ptr32 (handle, lpos);
 	}
     }
   else if (whence == SEEK_END)
@@ -599,7 +641,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
       if ((err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL)
 	{
 	  lpos += extent;
-	  err = fs_set_position (handle, lpos);
+	  err = fs_set_ptr32 (handle, lpos);
 	}
     }
   else
@@ -623,7 +665,11 @@ __fslseek64 (struct __unixlib_fd *file_desc, __off64_t lpos, int whence)
   __off_t base32 = 0;
 
   if (whence == SEEK_CUR)
-    err = fs_get_position (handle, &base32);
+    {
+      unsigned long cur;
+      err = fs_get_ptr (handle, &cur);
+      base32 = (__off_t) cur;
+    }
   else if (whence == SEEK_END)
     err = SWI_OS_Args_GetExtent (handle, &base32);
   else if (whence != SEEK_SET)
@@ -639,7 +685,7 @@ __fslseek64 (struct __unixlib_fd *file_desc, __off64_t lpos, int whence)
 
   if (whence != SEEK_CUR || lpos != 0)
     {
-      err = fs_set_position (handle, (__off_t) (unsigned long) pos);
+      err = fs_set_ptr (handle, (unsigned long) pos);
       if (err)
 	return __ul_seterr (err, EOPSYS);
     }
