@@ -5,8 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## 5.0.3.8-web8 (unreleased, experimental, browser only)
+## 5.0.3.8-web9 (unreleased, experimental, browser only)
 
+- **W27: a sampling profile** (`pthread/context.c`, `UnixLib$Profile`):
+  when that variable is set as a program starts, each thread switch by
+  the ticker counts the interrupted pc and lr, weighted by the time
+  since the last sample, and "<value><pid>" is written at exit. For
+  finding where the web browser's tasks spend their time on a real
+  machine (a long SWI shows as one heavy sample at its return address).
+  Costs one OS_ReadMonotonicTime a switch when on, a pointer test when
+  off.
 - **riscos-unixlib 5.0.3.8 merged.** Its `__pthread_vfp_reclaim` (Z1)
   and its mmap that fills a mapping while writable and then sets the
   protection with MAP at the mapping's address (Q3) replace this fork's

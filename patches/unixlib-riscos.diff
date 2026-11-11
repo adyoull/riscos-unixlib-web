@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..a3cdedac 100644
+index e887b17a..8638626a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -622,6 +622,7 @@ netlib_src = \
@@ -113,7 +113,7 @@ index e887b17a..a3cdedac 100644
 +unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 +$(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 +
-+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 8:3:3 -Wl,--version-script -Wl,$(top_srcdir)/vscript
++libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 9:0:4 -Wl,--version-script -Wl,$(top_srcdir)/vscript
  
  libm_la_SOURCES = libm-support/libm.c
  
@@ -263,7 +263,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..a44a07c4 100644
+index 53fe31ce..0a88c618 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -271,17 +271,17 @@ index 53fe31ce..a44a07c4 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.7-rc2-web5, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.8-web8, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..9facecf0 100644
+index 7775d561..7d0c4037 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                               UnixLib 5.0.3.7-rc2-web5
++                            UnixLib 5.0.3.8-web8
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -1273,7 +1273,7 @@ index 00000000..4363ea24
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f578713..4d2296d6 100644
+index 9f578713..9f703aa5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1302,7 +1302,7 @@ index 9f578713..4d2296d6 100644
  };
  
  extern struct ul_memory __ul_memory;
-@@ -318,26 +330,50 @@ extern struct ul_global __ul_global;
+@@ -318,26 +330,49 @@ extern struct ul_global __ul_global;
     up-to-date.  */
  extern int __get_taskhandle (void);
  
@@ -1356,12 +1356,11 @@ index 9f578713..4d2296d6 100644
 +   goes: other threads' contexts are in the heap, the main thread's is on
 +   its stack.  */
 +extern void __pthread_vfp_main_context (void);
-+extern void __pthread_vfp_reclaim (void);
 +
  extern void __munmap_all (void);	/* Deallocate all mappings.  */
  
  /* Stop the interval timers.  */
-@@ -427,8 +463,19 @@ extern void __unixinit (void);
+@@ -427,8 +462,19 @@ extern void __unixinit (void);
  extern void __free_process (struct __sul_process *process)
  	__nonnull ((1));
  
@@ -2231,10 +2230,24 @@ index b53e525b..a2d5c1db 100644
  #endif
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h b/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h
-index 221a53c5..c390f10e 100644
+index 221a53c5..09193192 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h
-@@ -153,6 +153,57 @@ extern unsigned int __cpucap_have_rex (void);
+@@ -139,6 +139,13 @@ extern const _kernel_oserror *__unixlib_write_coredump (const char *__dir);
+    signal name will be outputed as well.  */
+ extern void __write_backtrace (int __signo);
+ 
++/* 2026: make the running thread's VFP context active now, not lazily.
++   Call it straight after Wimp_Poll, Wimp_PollIdle or Wimp_StartTask
++   returns, before any floating point, in a program built as Thumb code:
++   VFPSupport restarts a Thumb instruction 2 bytes early after a lazy
++   context switch.  Not needed for ARM code; harmless anywhere.  */
++extern void __pthread_vfp_reclaim (void);
++
+ /* Return the RISC OS socket number given a socket handle returned by
+    socket.  Is -1 when socket handle is not valid.  */
+ extern int __get_ro_socket (int __sockfd);
+@@ -153,6 +160,57 @@ extern unsigned int __cpucap_have_rex (void);
     and double words are available, otherwise 0.  */
  extern unsigned int __cpucap_have_rexbhd (void);
  
@@ -4155,10 +4168,10 @@ index 3c9205e7..57666d7a 100644
  
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 94574945..e864423a 100644
+index 94574945..85623521 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-@@ -13,9 +13,71 @@
+@@ -13,9 +13,47 @@
  #include <internal/unix.h>
  
  static struct __pthread_thread mainthread;
@@ -4179,30 +4192,6 @@ index 94574945..e864423a 100644
 +{
 +#if !defined(__SOFTFP__) && defined(__VFP_FP__)
 +  if (main_vfpcontext != 0)
-+    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
-+#endif
-+}
-+
-+/* 2026 (W25): make the running thread's VFP context the active one
-+   now, not lazily.  For a Thumb program to call when Wimp_Poll or
-+   Wimp_StartTask returns, before any floating point.  The Wimp gives a
-+   task its context back lazily (VFPSupport_ChangeContext with the lazy
-+   flag), so the first VFP instruction afterwards traps into VFPSupport's
-+   lazy handler, which restarts it at lr - 4: right for ARM code, two
-+   bytes early for Thumb (lr is the instruction + 2).  This is ARM code,
-+   and after it nothing is pending.  */
-+void
-+__pthread_vfp_reclaim (void)
-+{
-+#if !defined(__SOFTFP__) && defined(__VFP_FP__)
-+  pthread_t self = __pthread_running_thread;
-+  if (self != NULL && self->saved_context != NULL)
-+    {
-+      int context = self->saved_context->vfpcontext & ~1;
-+      if (context != 0)
-+	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
-+    }
-+  else if (main_vfpcontext != 0)
 +    _swix (VFPSupport_ChangeContext, _INR (0, 1), main_vfpcontext, 0);
 +#endif
 +}
@@ -4230,7 +4219,40 @@ index 94574945..e864423a 100644
  static void
  __get_main_stack (struct __pthread_thread *thread)
  {
-@@ -61,6 +123,7 @@ __pthread_prog_init (void)
+@@ -37,6 +75,32 @@ __get_main_stack (struct __pthread_thread *thread)
+ #endif
+ }
+ 
++/* 2026: make the running thread's VFP context active now (not lazily).
++   For a program to call straight after Wimp_Poll, Wimp_PollIdle or
++   Wimp_StartTask returns, before any floating point, if that code may be
++   Thumb code.  The Wimp gives a task its context back when it resumes
++   it, lazily: the first VFP instruction traps to VFPSupport, which makes
++   the context active and restarts the instruction at lr - 4.  That is
++   right for ARM code, but for Thumb code lr is the instruction + 2, so it
++   restarts 2 bytes early: the halfword before is executed again (on a
++   Pi 4 with RISC OS 5.31, Pi test VFPPoll's Thumb build repeated a store,
++   and the Web Browser's Strada stopped with Illegal Instruction).  This
++   function is ARM code, so activating the context here is safe.  It
++   costs one SWI; with no threads started it uses the main context.  */
++void
++__pthread_vfp_reclaim (void)
++{
++#if !defined(__SOFTFP__) && defined(__VFP_FP__)
++  pthread_t self = __pthread_running_thread;
++  if (self != NULL && self->saved_context != NULL)
++    {
++      int context = self->saved_context->vfpcontext & ~1;
++      if (context != 0)
++	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
++    }
++#endif
++}
++
+ /* Called once, at program initialisation.  */
+ void
+ __pthread_prog_init (void)
+@@ -61,6 +125,7 @@ __pthread_prog_init (void)
  #if !defined(__SOFTFP__) && defined(__VFP_FP__)
    /* Store the ID of the VFP context that was created earlier on */
    _swi(VFPSupport_ActiveContext, _OUT(0), &mainthread.saved_context->vfpcontext);
@@ -4238,7 +4260,7 @@ index 94574945..e864423a 100644
    /* Set the bottom bit to flag that it wasn't malloc'd */
    mainthread.saved_context->vfpcontext |= 1;
  #endif
-@@ -68,8 +131,21 @@ __pthread_prog_init (void)
+@@ -68,8 +133,21 @@ __pthread_prog_init (void)
    mainthread.magic = PTHREAD_MAGIC;
    __get_main_stack (&mainthread);
  
@@ -4260,7 +4282,7 @@ index 94574945..e864423a 100644
    __pthread_thread_list = __pthread_running_thread;
    gbl->pthread_num_running_threads = 1;
  }
-@@ -83,12 +159,30 @@ __pthread_prog_fini (void)
+@@ -83,12 +161,30 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  
@@ -9074,7 +9096,7 @@ index cdee4d5a..e3f89a9a 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..b8786225 100644
+index 14d4f3ee..f83171db 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 @@ -5,28 +5,57 @@
@@ -9135,7 +9157,7 @@ index 14d4f3ee..b8786225 100644
  static char coredump_dir[256];
  
  void
-@@ -100,6 +129,67 @@ __munmap_all (void)
+@@ -100,6 +129,83 @@ __munmap_all (void)
     deallocates any previous mapping for the affected region.  */
  void *
  mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
@@ -9196,6 +9218,22 @@ index 14d4f3ee..b8786225 100644
 +
 +extern void *__unixlib_shm_mapped_at (int fd, size_t *len, int *foreign);
 +
++/* 2026: give a mapping that was made writable to be filled the
++   protection asked for.  Through MAP with the mapping's own address, not
++   PROTECT: ARMEABISupport records the new protection only then (for a
++   whole block), and munmap, msync and mremap act on the recorded one (a
++   read-only file mapping would otherwise be written back).  If
++   ARMEABISupport refuses, the mapping is left more accessible than
++   asked, which programs don't depend on.  */
++static void *
++mmap_set_prot (void *result, size_t size, int prot, int fill_prot)
++{
++  if (fill_prot != prot)
++    (void) _swix (ARMEABISupport_MMapOp, _INR(0,6),
++		  ARMEABISUPPORT_MMAPOP_MAP, result, size, prot, 0, -1, 0);
++  return result;
++}
++
 +/* mmap, and mmap64 for offsets up to 4GB-1.  */
 +void *
 +__mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
@@ -9203,7 +9241,7 @@ index 14d4f3ee..b8786225 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -114,34 +204,117 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -114,34 +220,117 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
       rather than changing all the user code calling us.  */
  
@@ -9244,15 +9282,18 @@ index 14d4f3ee..b8786225 100644
 +	}
 +    }
 +
-+  /* 2026 (W26): anonymous memory is zeroed below, by writing to it, so
-+     it is mapped writable for that and given the protection asked for
-+     afterwards.  With ARMEABISupport 1.08 on native RISC OS a mapping
-+     without PROT_WRITE (PROT_NONE: memory reserved, guard pages) really
-+     can't be written, and the memset aborted: JavaScriptCore's JIT maps
-+     its guard pages that way as a program starts.  */
-+  int map_prot = prot;
-+  if ((flags & MAP_ANON) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
-+    map_prot = prot | PROT_READ | PROT_WRITE;
++  /* 2026: UnixLib writes into an anonymous mapping (zeros) and into a
++     mapping of a file it reads in itself, so those are mapped readable
++     and writable first and given the protection asked for afterwards.
++     With ARMEABISupport 1.08 on hardware a page mapped without
++     PROT_WRITE can't be written from USR mode: JavaScriptCore's
++     PROT_NONE guard pages aborted in the memset (Web Browser, Pi 4,
++     native RISC OS 5.31).  */
++  int fill = (flags & MAP_ANON) != 0;
++  if (!fill && fd != -1)
++    fill = !BADF (fd)
++	   || __armeabi_fd_type (fd) == ARMEABISUPPORT_FD_TYPE_SHARED_FILE;
++  int fill_prot = fill ? (prot | PROT_READ | PROT_WRITE) : prot;
 +
    void *result;
    _kernel_oserror *err;
@@ -9260,7 +9301,7 @@ index 14d4f3ee..b8786225 100644
  							 addr,
  							 len,
 -							 prot,
-+							 map_prot,
++							 fill_prot,
  							 flags,
  							 fd,
  							 offset,
@@ -9275,18 +9316,16 @@ index 14d4f3ee..b8786225 100644
  
    if (flags & MAP_ANON)
 -    memset (result, 0, mapped_size);
+-
+-  if (fd == -1 || IS_SHM_FD(fd))
 +    {
 +      memset (result, 0, mapped_size);
-+      if (map_prot != prot)
-+	_swix (ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-+	       result, mapped_size, prot);
++      /* 2026: an anonymous mapping takes no data from fd (it used to read
++	 from it if fd was one of UnixLib's, and fail for other values with
++	 ARMEABISupport 1.08).  */
++      return mmap_set_prot (result, mapped_size, prot, fill_prot);
 +    }
- 
--  if (fd == -1 || IS_SHM_FD(fd))
-+  /* 2026: an anonymous mapping takes no data from fd (it used to read
-+     from it if fd was one of UnixLib's, and fail for other values with
-+     ARMEABISupport 1.08).  */
-+  if (fd == -1 || (flags & MAP_ANON))
++  if (fd == -1)
      return result;
  
 +  /* 2026: an fd that isn't UnixLib's.  Shared memory is mapped by
@@ -9327,16 +9366,19 @@ index 14d4f3ee..b8786225 100644
  
    while (count < mapped_size)
      {
-@@ -151,7 +324,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +339,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+       if (size < 0)
  	{
  	  int save_errno = errno;
++	  /* Not written back by munmap unless PROT_WRITE was asked for.  */
++	  mmap_set_prot (result, mapped_size, prot, fill_prot);
  	  munmap (result, mapped_size);
 -	  lseek (fd, oldpos, SEEK_SET);
 +	  lseek64 (fd, oldpos, SEEK_SET);
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +332,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +350,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -9345,7 +9387,16 @@ index 14d4f3ee..b8786225 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -179,6 +352,27 @@ munmap (void * addr, size_t len)
+@@ -169,7 +360,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+   if (mapped_size - len > 0)
+     memset (result + len, 0, mapped_size - len);
+ 
+-  return result;
++  return mmap_set_prot (result, mapped_size, prot, fill_prot);
+ }
+ 
+ /* Deallocate any mapping for the region starting at ADDR and extending LEN
+@@ -179,6 +370,27 @@ munmap (void * addr, size_t len)
  {
    PTHREAD_UNSAFE
  
@@ -9373,7 +9424,7 @@ index 14d4f3ee..b8786225 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,18 +394,20 @@ munmap (void * addr, size_t len)
+@@ -200,18 +412,20 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -9399,7 +9450,18 @@ index 14d4f3ee..b8786225 100644
  	}
      }
  
-@@ -250,7 +446,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -232,8 +446,9 @@ mprotect (void * addr __attribute__ ((__unused__)),
+ {
+   struct ul_global *gbl = &__ul_global;
+ 
++  /* 2026: -1 and errno, as POSIX says (it returned EINVAL itself).  */
+   if (!addr || (size_t)addr & (gbl->pagesize - 1))
+-    return EINVAL;
++    return __set_errno (EINVAL);
+ 
+   _kernel_oserror *err;
+   err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
+@@ -250,7 +465,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -9408,7 +9470,7 @@ index 14d4f3ee..b8786225 100644
  {
    const struct ul_global *gbl = &__ul_global;
  
-@@ -262,6 +458,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -262,6 +477,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    off_t offset;
    int prot, flags, fd;
  
@@ -9416,7 +9478,7 @@ index 14d4f3ee..b8786225 100644
    if ((size_t)addr & (gbl->pagesize - 1))
      return __set_errno (EINVAL);
  
-@@ -282,9 +479,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -282,9 +498,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -9427,7 +9489,7 @@ index 14d4f3ee..b8786225 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,10 +489,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,10 +508,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -9460,7 +9522,7 @@ index 14d4f3ee..b8786225 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -349,6 +563,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,6 +582,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -9657,7 +9719,7 @@ index 14d4f3ee..b8786225 100644
  int shm_open(const char *name, int oflag, mode_t mode)
  {
    _kernel_oserror *err;
-@@ -359,7 +763,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
+@@ -359,7 +782,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
  						       mode,
  						       &fd);
  
@@ -9670,7 +9732,7 @@ index 14d4f3ee..b8786225 100644
  }
  
  int shm_unlink(const char *name)
-@@ -403,6 +811,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +830,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -9680,7 +9742,7 @@ index 14d4f3ee..b8786225 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +821,457 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +840,457 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }

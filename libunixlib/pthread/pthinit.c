@@ -116,6 +116,9 @@ __pthread_prog_init (void)
   if (__pthread_running_thread == NULL)
     __unixlib_fatal ("pthreads initialisation error: out of memory");
 
+  /* 2026 (W27): a profile, if UnixLib$Profile asks for one (context.c).  */
+  __pthread_prof_init ();
+
   mainthread.saved_context =
     malloc_unlocked (gbl->malloc_state,
 		     sizeof (struct __pthread_saved_context));
