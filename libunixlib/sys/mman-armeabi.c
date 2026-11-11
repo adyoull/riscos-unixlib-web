@@ -241,12 +241,22 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
 	}
     }
 
+  /* 2026 (W26): anonymous memory is zeroed below, by writing to it, so
+     it is mapped writable for that and given the protection asked for
+     afterwards.  With ARMEABISupport 1.08 on native RISC OS a mapping
+     without PROT_WRITE (PROT_NONE: memory reserved, guard pages) really
+     can't be written, and the memset aborted: JavaScriptCore's JIT maps
+     its guard pages that way as a program starts.  */
+  int map_prot = prot;
+  if ((flags & MAP_ANON) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+    map_prot = prot | PROT_READ | PROT_WRITE;
+
   void *result;
   _kernel_oserror *err;
   err = _swix (ARMEABISupport_MMapOp, _INR(0,6)|_OUT(0), ARMEABISUPPORT_MMAPOP_MAP,
 							 addr,
 							 len,
-							 prot,
+							 map_prot,
 							 flags,
 							 fd,
 							 offset,
@@ -259,7 +269,12 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
   size_t mapped_size = page_align (gbl, len);
 
   if (flags & MAP_ANON)
-    memset (result, 0, mapped_size);
+    {
+      memset (result, 0, mapped_size);
+      if (map_prot != prot)
+	_swix (ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
+	       result, mapped_size, prot);
+    }
 
   /* 2026: an anonymous mapping takes no data from fd (it used to read
      from it if fd was one of UnixLib's, and fail for other values with

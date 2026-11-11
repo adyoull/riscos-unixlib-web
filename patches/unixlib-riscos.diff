@@ -4155,10 +4155,10 @@ index 3c9205e..57666d7 100644
  
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 9457494..8eef69e 100644
+index 9457494..e864423 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-@@ -13,9 +13,72 @@
+@@ -13,9 +13,71 @@
  #include <internal/unix.h>
  
  static struct __pthread_thread mainthread;
@@ -4184,14 +4184,13 @@ index 9457494..8eef69e 100644
 +}
 +
 +/* 2026 (W25): make the running thread's VFP context the active one
-+   again.  For a program to call when it gets the processor back from
-+   another task (Wimp_Poll, Wimp_StartTask returning).  UnixLib's contexts
-+   are not application-space ones, so nothing switches them with the
-+   task: the context left active is the last task's, or none at all when
-+   that task has exited (sul_exit turns VFP off), and then the next VFP
-+   instruction here is an undefined instruction.  A thread switch puts it
-+   right, but only when one happens.  VFPSupport saves the context it
-+   replaces, so nothing of the other task's is lost.  */
++   now, not lazily.  For a Thumb program to call when Wimp_Poll or
++   Wimp_StartTask returns, before any floating point.  The Wimp gives a
++   task its context back lazily (VFPSupport_ChangeContext with the lazy
++   flag), so the first VFP instruction afterwards traps into VFPSupport's
++   lazy handler, which restarts it at lr - 4: right for ARM code, two
++   bytes early for Thumb (lr is the instruction + 2).  This is ARM code,
++   and after it nothing is pending.  */
 +void
 +__pthread_vfp_reclaim (void)
 +{
@@ -4231,7 +4230,7 @@ index 9457494..8eef69e 100644
  static void
  __get_main_stack (struct __pthread_thread *thread)
  {
-@@ -61,6 +124,7 @@ __pthread_prog_init (void)
+@@ -61,6 +123,7 @@ __pthread_prog_init (void)
  #if !defined(__SOFTFP__) && defined(__VFP_FP__)
    /* Store the ID of the VFP context that was created earlier on */
    _swi(VFPSupport_ActiveContext, _OUT(0), &mainthread.saved_context->vfpcontext);
@@ -4239,7 +4238,7 @@ index 9457494..8eef69e 100644
    /* Set the bottom bit to flag that it wasn't malloc'd */
    mainthread.saved_context->vfpcontext |= 1;
  #endif
-@@ -68,8 +132,21 @@ __pthread_prog_init (void)
+@@ -68,8 +131,21 @@ __pthread_prog_init (void)
    mainthread.magic = PTHREAD_MAGIC;
    __get_main_stack (&mainthread);
  
@@ -4261,7 +4260,7 @@ index 9457494..8eef69e 100644
    __pthread_thread_list = __pthread_running_thread;
    gbl->pthread_num_running_threads = 1;
  }
-@@ -83,12 +160,30 @@ __pthread_prog_fini (void)
+@@ -83,12 +159,30 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  

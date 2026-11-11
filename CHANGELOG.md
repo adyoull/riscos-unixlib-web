@@ -19,6 +19,16 @@ How to release: docs/MAINTAINING.md.
   `__exit`): the routine at &8004 in the slot is given `sul_exit` and its
   arguments. The last task to exit removes the code's area, so none of
   the program can run after that.
+- **W26: `mmap` of anonymous memory without PROT_WRITE**
+  (`sys/mman-armeabi.c`): the mapping is made readable and writable,
+  zeroed, and then given the protection asked for
+  (ARMEABISupport_MMapOp PROTECT). UnixLib zeroes anonymous memory with
+  `memset` whatever the protection; on native RISC OS with ARMEABISupport
+  1.08 that aborted for PROT_NONE ("abort on data transfer" in `memset`
+  from `mmap`, the address exactly at the end of the mapping before).
+  JavaScriptCore's JIT makes such mappings as it starts, so the web
+  browser's web task stopped at once with the JIT on. RISC OS on Linux
+  didn't fault.
 - **W25: `__pthread_vfp_reclaim`** (`pthread/pthinit.c`): makes the
   running thread's VFP context active at once, for a Thumb program to
   call whenever Wimp_Poll or Wimp_StartTask returns. The Wimp restores a
