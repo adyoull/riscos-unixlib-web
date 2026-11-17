@@ -234,6 +234,11 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
   if (flags & MAP_ANON)
     {
       void *own = __pmp_mmap (addr, len, prot, flags);
+      /* W30: when the own area is full (thread stacks are in it too),
+	 a mapping that may go anywhere is ARMEABISupport's, as before
+	 W29, rather than failing.  */
+      if (own == (void *) -1 && errno == ENOMEM && !(flags & MAP_FIXED))
+	own = (void *) -2;
       if (own != (void *) -2)
 	return own;
     }

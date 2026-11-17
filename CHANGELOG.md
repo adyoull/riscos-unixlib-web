@@ -20,7 +20,9 @@ How to release: docs/MAINTAINING.md.
   the stack-page touch before a device write): every user goes through
   `__unixlib_stack_*`, which pass an ARMEABISupport handle on to
   ARMEABISupport. A stack is ARMEABISupport's as before when the own area
-  can't be used (`*Set UnixLib$MMap armeabi`, area or table full). The
+  can't be used (`*Set UnixLib$MMap armeabi`, area or table full). Since stacks
+  share the area, an anonymous mapping that may go anywhere now goes to
+  ARMEABISupport when the area is full, instead of failing with ENOMEM. The
   main thread's stack and the signal handler stack are made in
   `sys/_syslib.s` before any C runs and stay ARMEABISupport's. Test
   `tests/riscos/stacktest.c` (`stacktest`, `stacktest overflow`): passes
