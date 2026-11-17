@@ -38,14 +38,12 @@ static size_t fork_stack_size;
 static int
 fork_save_stack (void *sp)
 {
-  int handle;
+  void *handle;
   unsigned int base, top;
 
   fork_stack_copy = NULL;
-  if (_swix (ARMEABISupport_StackOp, _INR(0,1) | _OUT(1),
-	     2 /* get stack */, sp, &handle)
-      || _swix (ARMEABISupport_StackOp, _INR(0,1) | _OUTR(1,2),
-		3 /* get bounds */, handle, &base, &top)
+  if ((handle = __unixlib_stack_find (sp)) == NULL
+      || __unixlib_stack_bounds (handle, &base, &top)
       || (unsigned int) sp < base || (unsigned int) sp > top)
     return 0;			/* not an ARMEABISupport stack: nothing to do */
   fork_stack_size = top - (unsigned int) sp;

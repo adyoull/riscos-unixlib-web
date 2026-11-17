@@ -82,7 +82,7 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
         __free_stack_chain (thread->stack);
 #else
       if (thread->stack != 0)
-	_swix(ARMEABISupport_StackOp, _INR(0,1), ARMEABISUPPORT_STACKOP_FREE, thread->stack);
+	__unixlib_stack_free (thread->stack);
 #endif
 
       if (thread->saved_context != NULL)
@@ -117,10 +117,11 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
   thread->saved_context->r[13] = (int)((char *)thread->stack
 				       + thread->stack_size);
 #else
-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(2),
-				ARMEABISUPPORT_STACKOP_GET_BOUNDS,
-				thread->stack,
-				&thread->saved_context->r[13]);
+  {
+    unsigned base, top;
+    __unixlib_stack_bounds (thread->stack, &base, &top);
+    thread->saved_context->r[13] = (int) top;
+  }
 #endif
 
   /* Set the frame pointer to zero.  During stack backtraces, a frame

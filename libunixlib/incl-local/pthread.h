@@ -263,6 +263,18 @@ extern void __pthread_context_switch (void);
    the hold is nested and it mustn't yield (pthread/heldwait.c).  */
 extern int __pthread_held_wait (int __cancel);
 
+/* 2026 (riscos-unixlib-web W30): thread stacks, in UnixLib's own area
+   when it can be used, else ARMEABISupport's (pthread/ownstack.c).
+   Every function takes either kind of handle.  */
+extern void *__unixlib_stack_alloc (size_t __size, const char *__name);
+extern void __unixlib_stack_free (void *__handle);
+extern int __unixlib_stack_is_own (const void *__handle);
+extern int __unixlib_stack_bounds (const void *__handle, unsigned *__base,
+				   unsigned *__top);
+extern int __unixlib_stack_size (const void *__handle, size_t *__size,
+				 size_t *__guard);
+extern void *__unixlib_stack_find (const void *__addr);
+
 /* Assembly functions */
 
 /* Prevent the callevery interrupt from initialising a context switch.  */

@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <swis.h>
+#include <pthread.h>
 #include <unistd.h>
 
 #include <unixlib/local.h>
@@ -536,11 +537,11 @@ touch_stack_pages (const void *data, size_t nbyte)
 
   if (nbyte == 0)
     return;
-  if (_swix (ARMEABISupport_StackOp, _INR(0,1)|_OUT(1),
-	     ARMEABISUPPORT_STACKOP_GET_STACK, lo, &stack) != NULL
-      || stack == 0
-      || _swix (ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2),
-		ARMEABISUPPORT_STACKOP_GET_BOUNDS, stack, &base, &top) != NULL)
+  void *handle = __unixlib_stack_find (lo);
+  (void) stack;
+  /* W30: an own stack is mapped already.  */
+  if (handle == NULL || __unixlib_stack_is_own (handle)
+      || __unixlib_stack_bounds (handle, &base, &top))
     return;
   if (lo < (const char *) base)
     lo = (const char *) base;

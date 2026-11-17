@@ -68,10 +68,13 @@ __get_main_stack (struct __pthread_thread *thread)
   unsigned stack_base;
   unsigned guard_size;
 
-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_STACK, fp, &thread->stack);
+  unsigned stack_top;
+  size_t guard;
 
-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_BOUNDS, thread->stack, &stack_base);
-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2), ARMEABISUPPORT_STACKOP_GET_SIZE, thread->stack, &thread->stack_size, &guard_size);
+  thread->stack = __unixlib_stack_find (fp);
+  __unixlib_stack_bounds (thread->stack, &stack_base, &stack_top);
+  __unixlib_stack_size (thread->stack, &thread->stack_size, &guard);
+  (void) stack; (void) guard_size;
 #endif
 }
 

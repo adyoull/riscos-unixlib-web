@@ -670,6 +670,7 @@ pthread_src = \
 	pthread/mutex.c \
 	pthread/mutexattr.c \
 	pthread/newnode.c \
+	pthread/ownstack.c \
 	pthread/np.c \
 	pthread/once.c \
 	pthread/pthinit.c \

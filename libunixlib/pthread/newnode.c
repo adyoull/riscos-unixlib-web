@@ -148,24 +148,26 @@ __pthread_new_stack (pthread_t thread)
     }
 
   sprintf(stack_name + strlen (stack_name), ":pthr:%X", thread);
-  err = _swix(ARMEABISupport_StackOp, _INR(0,3)|_OUTR(0,1),
-				      ARMEABISUPPORT_STACKOP_ALLOC,
-				      thread->stack_size >> 12, /* Convert to pages (assume 0x1000 bytes to a page)  */
-				      1,			/* 1 guard page */
-				      stack_name,
-				      &stack, &stack_base);
-  if (err)
+  /* 2026 (riscos-unixlib-web W30): in UnixLib's own area if it can be,
+     with a guard page below (pthread/ownstack.c).  */
+  (void) err;
+  stack = __unixlib_stack_alloc (thread->stack_size, stack_name);
+  if (stack == NULL)
     {
 #ifdef DEBUG_PTHREAD
-      debug_printf ("-- __pthread_new_stack: Unable to allocate thread stack: %s\n", err->errmess);
+      debug_printf ("-- __pthread_new_stack: Unable to allocate thread stack\n");
 #endif
       return NULL;
     }
-  /* 2026 (riscos-unixlib-web W1): map the whole stack now if asked.  */
-  if (&__unixlib_commit_stacks && __unixlib_commit_stacks)
-    __unixlib_commit_range ((void *) stack_base,
-			    (char *) stack_base
-			    + (thread->stack_size & ~(size_t) 0xFFF));
+  /* 2026 (riscos-unixlib-web W1): map the whole stack now if asked (an
+     own stack is mapped already).  */
+  if (&__unixlib_commit_stacks && __unixlib_commit_stacks
+      && !__unixlib_stack_is_own (stack))
+    {
+      unsigned top;
+      if (__unixlib_stack_bounds (stack, &stack_base, &top) == 0)
+	__unixlib_commit_range ((void *) stack_base, (void *) top);
+    }
 #endif
   return stack;
 }

@@ -44,15 +44,13 @@ pthread_getattr_np(pthread_t thread,
   if (!thread->stack)
     return ESRCH;
 
-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1),
-				ARMEABISUPPORT_STACKOP_GET_BOUNDS,
-				thread->stack,
-				&attr->stackaddr);
-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2),
-				ARMEABISUPPORT_STACKOP_GET_SIZE,
-				thread->stack,
-				&attr->stacksize,
-				&attr->guardsize);
+  {
+    unsigned base, top;
+    if (__unixlib_stack_bounds (thread->stack, &base, &top))
+      return ESRCH;
+    attr->stackaddr = (void *) base;
+    __unixlib_stack_size (thread->stack, &attr->stacksize, &attr->guardsize);
+  }
 #endif
 
   return 0;

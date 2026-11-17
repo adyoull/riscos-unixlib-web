@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <swis.h>
+#include <pthread.h>
 #include <unixlib/local.h>
 
 #include <internal/swiparams.h>
@@ -40,14 +41,16 @@ int
 __unixlib_stack_commit (void)
 {
 #ifdef __ARM_EABI__
-  int here, handle = 0, base = 0, top = 0;
+  int here;
+  unsigned base = 0, top = 0;
+  void *handle = __unixlib_stack_find (&here);
 
-  if (_swix (ARMEABISupport_StackOp, _INR(0,1) | _OUT(1),
-	     ARMEABISUPPORT_STACKOP_GET_STACK, &here, &handle)
-      || handle == 0)
+  if (handle == NULL)
     return -1;
-  if (_swix (ARMEABISupport_StackOp, _INR(0,1) | _OUTR(1,2),
-	     ARMEABISUPPORT_STACKOP_GET_BOUNDS, handle, &base, &top)
+  /* W30: an own stack is mapped already.  */
+  if (__unixlib_stack_is_own (handle))
+    return 0;
+  if (__unixlib_stack_bounds (handle, &base, &top)
       || base == 0 || top <= base)
     return -1;
   /* Everything below the current frame; the pages above it are in use

@@ -60,7 +60,7 @@ __pthread_cleanup_idle (pthread_t node)
 #if __UNIXLIB_CHUNKED_STACK
       __free_stack_chain (node->stack);
 #else
-      _swix(ARMEABISupport_StackOp, _INR(0,1), ARMEABISUPPORT_STACKOP_FREE, node->stack);
+      __unixlib_stack_free (node->stack);
 #endif
       node->stack = NULL;
     }

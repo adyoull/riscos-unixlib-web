@@ -26,7 +26,8 @@
    they are unmapped.
 
    Not here (still ARMEABISupport's): file mappings, MAP_SHARED (shared
-   memory between tasks), thread stacks.
+   memory between tasks).  Thread stacks are here too (W30,
+   pthread/ownstack.c), except the main and signal handler stacks.
 
    *Set UnixLib$MMap armeabi before a program starts gives the old way, to
    compare.  A program may set its area's largest size with

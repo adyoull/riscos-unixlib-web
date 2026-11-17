@@ -7,6 +7,27 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.9-web11 (unreleased, experimental, browser only)
 
+- **W30: thread stacks in the program's own area** (`pthread/ownstack.c`).
+  A new thread's stack is a mapping in W29's area: all its pages claimed
+  when the thread is made (none faults in on first touch), not
+  executable, with a guard page below that has no memory behind it, so
+  running off the end stops the program at once instead of writing over
+  whatever lies below. The context switcher frees a finished thread's
+  stack only by marking it (it runs from an interrupt's callback, maybe
+  inside a SWI); the pages are unmapped when the next stack is made, in
+  user mode. The stacks are listed so the stack holding an address can
+  still be found (`pthread_getattr_np`, vfork, `__unixlib_stack_commit`,
+  the stack-page touch before a device write): every user goes through
+  `__unixlib_stack_*`, which pass an ARMEABISupport handle on to
+  ARMEABISupport. A stack is ARMEABISupport's as before when the own area
+  can't be used (`*Set UnixLib$MMap armeabi`, area or table full). The
+  main thread's stack and the signal handler stack are made in
+  `sys/_syslib.s` before any C runs and stay ARMEABISupport's. Test
+  `tests/riscos/stacktest.c` (`stacktest`, `stacktest overflow`): passes
+  in the QEMU RISC OS on Linux kit (stack in "stacktest mmap", 4 KB
+  guard, 300 threads made and joined in the same space, 20 at once, the
+  main stack still found), and the overflow stops at the guard page with
+  "abort on data transfer".
 - **W29: anonymous memory in the program's own area** (`sys/mman-pmp.c`,
   hooks in `sys/mman-armeabi.c`). `mmap (MAP_ANON)` without `MAP_SHARED`,
   and `munmap`, `mprotect`, `madvise`, `msync`, `mremap` on such
@@ -20,8 +41,8 @@ How to release: docs/MAINTAINING.md.
   restores it with its contents (RISC OS on Linux has no "no user
   access" privilege); a never-committed page has no memory behind it.
   Read-only takes the closest privilege that can't be written.
-  MADV_DONTNEED keeps the pages. File mappings, MAP_SHARED and stacks
-  stay with ARMEABISupport. `*Set UnixLib$MMap armeabi` for the old way.
+  MADV_DONTNEED keeps the pages. File mappings and MAP_SHARED
+  stay with ARMEABISupport (stacks: W30). `*Set UnixLib$MMap armeabi` for the old way.
   Why: every web browser run left ARMEABISupport `mmap#0` areas behind
   (8 on the owner's Pi after four runs, one still holding 21 MB), and its
   abort handler has been behind several native faults.
