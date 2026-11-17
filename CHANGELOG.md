@@ -5,6 +5,31 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.9-web11 (unreleased, experimental, browser only)
+
+- **W29: anonymous memory in the program's own area** (`sys/mman-pmp.c`,
+  hooks in `sys/mman-armeabi.c`). `mmap (MAP_ANON)` without `MAP_SHARED`,
+  and `munmap`, `mprotect`, `madvise`, `msync`, `mremap` on such
+  mappings, use a Physical Memory Pool dynamic area the program owns
+  ("<heap name> mmap", else "UnixLib mmap"; 96 MB of address space,
+  `int __unixlib_mmap_area_mb` to change), removed at exit (from
+  `__munmap_all`). Pages are claimed and mapped when mapped (no abort
+  handler maps them in), zeroed, then given their access with
+  OS_DynamicArea 22 and an access privilege from OS_Memory 18. PROT_NONE
+  maps a page out but keeps it, so any access faults and mprotect back
+  restores it with its contents (RISC OS on Linux has no "no user
+  access" privilege); a never-committed page has no memory behind it.
+  Read-only takes the closest privilege that can't be written.
+  MADV_DONTNEED keeps the pages. File mappings, MAP_SHARED and stacks
+  stay with ARMEABISupport. `*Set UnixLib$MMap armeabi` for the old way.
+  Why: every web browser run left ARMEABISupport `mmap#0` areas behind
+  (8 on the owner's Pi after four runs, one still holding 21 MB), and its
+  abort handler has been behind several native faults.
+  Test `tests/riscos/pmptest.c` (`pmptest`, `pmptest aps`, `pmptest
+  fault`): on the owner's Pi 4 under RISC OS on Linux 5.31-30 all checks
+  pass, two runs leave no area behind, and a write to a PROT_NONE page
+  aborts ("abort on data transfer", the page's address in the dump).
+
 ## 5.0.3.9-web10 (unreleased, experimental, browser only)
 
 - **riscos-unixlib 5.0.3.9 merged.** Its M2 (lseek past the end of a

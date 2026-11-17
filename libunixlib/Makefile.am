@@ -1074,7 +1074,8 @@ sys_src = \
 	sys/_vfork.s
 if ARM_EABI
 sys_src += \
-	sys/mman-armeabi.c
+	sys/mman-armeabi.c \
+	sys/mman-pmp.c
 else
 sys_src += \
 	sys/mman.c

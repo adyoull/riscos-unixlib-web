@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..8638626a 100644
+index e887b17a..d08c6e78 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -622,6 +622,7 @@ netlib_src = \
@@ -70,7 +70,14 @@ index e887b17a..8638626a 100644
  	stdlib/mkstemp.c \
  	stdlib/mrand48.c \
  	stdlib/msort.c \
-@@ -1070,6 +1079,8 @@ else
+@@ -1065,11 +1074,14 @@ sys_src = \
+ 	sys/_vfork.s
+ if ARM_EABI
+ sys_src += \
+-	sys/mman-armeabi.c
++	sys/mman-armeabi.c \
++	sys/mman-pmp.c
+ else
  sys_src += \
  	sys/mman.c
  endif
@@ -79,7 +86,7 @@ index e887b17a..8638626a 100644
  endif
  sys_src += \
  	sys/errlist.c
-@@ -1220,6 +1231,7 @@ unix_src = \
+@@ -1220,6 +1232,7 @@ unix_src = \
  	unix/ul_select.c \
  	unix/ul_setenv.c \
  	unix/stat.c \
@@ -87,7 +94,7 @@ index e887b17a..8638626a 100644
  	unix/statfs.c \
  	unix/sync.c \
  	unix/sysconf.c \
-@@ -1469,6 +1481,7 @@ nobase_noinst_HEADERS = \
+@@ -1469,6 +1482,7 @@ nobase_noinst_HEADERS = \
  	incl-local/internal/sigstate.h \
  	incl-local/internal/swiparams.h \
  	incl-local/internal/symlinks.h \
@@ -95,7 +102,7 @@ index e887b17a..8638626a 100644
  	incl-local/internal/tty.h \
  	incl-local/internal/unix.h \
  	incl-local/locale.h \
-@@ -1499,7 +1512,20 @@ libunixlib_la_SOURCES = $(assert_src) $(common_src) $(crypt_src) $(ctype_src) \
+@@ -1499,7 +1513,20 @@ libunixlib_la_SOURCES = $(assert_src) $(common_src) $(crypt_src) $(ctype_src) \
  	$(stdio_src) $(stdlib_src) $(string_src) $(sys_src) \
  	$(termios_src) $(time_src) $(unistd_src) $(unix_src) $(wchar_src)
  
@@ -113,11 +120,11 @@ index e887b17a..8638626a 100644
 +unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 +$(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 +
-+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 9:0:4 -Wl,--version-script -Wl,$(top_srcdir)/vscript
++libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 9:1:4 -Wl,--version-script -Wl,$(top_srcdir)/vscript
  
  libm_la_SOURCES = libm-support/libm.c
  
-@@ -1553,7 +1579,7 @@ gcrt0.o: crt/gcrt0.s
+@@ -1553,7 +1580,7 @@ gcrt0.o: crt/gcrt0.s
  # SUL module ----------------
  
  # Build the SharedUnixLibrary module
@@ -126,7 +133,7 @@ index e887b17a..8638626a 100644
  
  sul.o: module/sul.s
  	$(CCASCOMPILE) -o sul.o -c `test -f 'module/sul.s' || echo '$(srcdir)/'`module/sul.s
-@@ -1564,6 +1590,14 @@ sul.o: module/sul.s
+@@ -1564,6 +1591,14 @@ sul.o: module/sul.s
  sul$(EXEEXT): sul.o
  	$(STRIP) -O binary -o sul$(EXEEXT) sul.o
  
@@ -263,7 +270,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..be41926c 100644
+index 53fe31ce..f873ff3a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -271,17 +278,17 @@ index 53fe31ce..be41926c 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.8-web9, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.9-web11, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..8b475d6e 100644
+index 7775d561..54923a19 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                            UnixLib 5.0.3.8-web9
++                           UnixLib 5.0.3.9-web11
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -503,7 +510,7 @@ index 7f01c57f..e03ed770 100644
  
  	.text
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
-index e45417ee..fd02f5ca 100644
+index e45417ee..8374c9f8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 @@ -38,8 +38,9 @@ __BEGIN_DECLS
@@ -517,7 +524,7 @@ index e45417ee..fd02f5ca 100644
  
  /* Call a device function, ensuring we don't refer to an invalid device */
  #define dev_funcall(type, func, args) __funcall ((*(__dev[(type) < NDEV ? (type) : DEV_NULL].func)), args)
-@@ -74,6 +75,9 @@ extern int __fsclose (struct __unixlib_fd *__fd);
+@@ -74,9 +75,15 @@ extern int __fsclose (struct __unixlib_fd *__fd);
  extern int __fsread (struct __unixlib_fd *__fd, void *__data, int __nbyte);
  extern int __fswrite (struct __unixlib_fd *__fd, const void *__data, int __nbyte);
  extern __off_t __fslseek (struct __unixlib_fd *__fd, __off_t __lpos, int __whence);
@@ -527,7 +534,13 @@ index e45417ee..fd02f5ca 100644
  extern int __fsstat (const char *__filename, struct stat *__buf);
  extern int __fsfstat (int __fd, struct stat *__buf);
  extern int __fslstat (const char *__filename, struct stat *__buf);
-@@ -126,6 +130,12 @@ extern int __dspwrite (struct __unixlib_fd *__fd, const void *__data, int __nbyt
++/* 2026: positions past the end of a file (unix/dev.c).  */
++extern void __fs_past_end_forget (int __handle);
++extern void __fs_past_end_flush (void);
+ 
+ /* /dev/tty, /dev/console, /dev/rs423, /dev/ttyS0 support */
+ extern void *__ttyopen (struct __unixlib_fd *__fd, const char *file, int __mode);
+@@ -126,6 +133,12 @@ extern int __dspwrite (struct __unixlib_fd *__fd, const void *__data, int __nbyt
  extern __off_t __dsplseek (struct __unixlib_fd *__fd, __off_t __lpos, int __whence);
  extern int __dspioctl (struct __unixlib_fd *__fd, unsigned long __request, void *__arg);
  
@@ -9188,7 +9201,7 @@ index bce2b558..081d3a4d 100644
        return (void *) oldbrk;
      }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
-index cdee4d5a..e3f89a9a 100644
+index cdee4d5a..f0d1cdbf 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 @@ -10,6 +10,7 @@
@@ -9199,7 +9212,18 @@ index cdee4d5a..e3f89a9a 100644
  #include <sys/param.h>
  #include <swis.h>
  #include <sys/wait.h>
-@@ -411,6 +412,11 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -364,6 +365,10 @@ execve (const char *execname, char *const argv[], char *const envp[])
+       envlen = 0;
+     }
+ 
++  /* 2026: a child (UnixLib or not) shares the RISC OS file handles, so
++     positions past the end of a file are set as file pointers now.  */
++  __fs_past_end_flush ();
++
+   /* Setup RISC OS redirection.  This will only be used by non-UL child
+      processes.  */
+   if (sulproc->ppid != 1)
+@@ -411,6 +416,11 @@ execve (const char *execname, char *const argv[], char *const envp[])
        __pthread_stop_ticker ();
        gbl->pthread_system_running = 0;
      }
@@ -9211,7 +9235,7 @@ index cdee4d5a..e3f89a9a 100644
  
  #if __UNIXLIB_FEATURE_ITIMERS
    /* Stop any interval timers that might be running.  Technically
-@@ -449,6 +455,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -449,6 +459,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
    __stackalloc_trim ();
  #endif
  
@@ -9221,7 +9245,7 @@ index cdee4d5a..e3f89a9a 100644
    /* If the DAs are being used, then delete the dynamic area. */
    __dynamic_area_exit ();
  
-@@ -466,8 +475,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -466,8 +479,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
    /* Record the fact that the new process was the result of exec().  */
    sulproc->status.execed = 1;
  
@@ -9233,7 +9257,7 @@ index cdee4d5a..e3f89a9a 100644
      {
        /* Tell the Shared Object Manager that the current client has exited.
  	 We can still access global variables afterwards, because the PIC
-@@ -477,7 +487,6 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -477,7 +491,6 @@ execve (const char *execname, char *const argv[], char *const envp[])
  
        (void) __os_swi (SOM_DeregisterClient, regs);
      }
@@ -9242,10 +9266,10 @@ index cdee4d5a..e3f89a9a 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..f83171db 100644
+index 14d4f3ee..4f83fe7f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-@@ -5,28 +5,57 @@
+@@ -5,30 +5,70 @@
  /* sys/mman.c: Written by Peter Burwood, 1 November 1996, June 1997  */
  /* sys/mman-armeabi.c: Adapted from the above by Lee Noar, March 2021  */
  
@@ -9302,8 +9326,32 @@ index 14d4f3ee..f83171db 100644
 +
  static char coredump_dir[256];
  
++/* 2026 (W29): anonymous private mappings are UnixLib's own (mman-pmp.c);
++   each returns "not ours" for anything else.  */
++extern void *__pmp_mmap (void *addr, size_t len, int prot, int flags);
++extern int __pmp_munmap (void *addr, size_t len, int *result);
++extern int __pmp_mprotect (void *addr, size_t len, int prot, int *result);
++extern int __pmp_madvise (void *addr, size_t len, int advice, int *result);
++extern int __pmp_msync (void *addr, size_t len, int *result);
++extern int __pmp_mremap (void *addr, size_t old_len, size_t new_len,
++			 int may_move, void **result);
++extern void __pmp_mmap_exit (void);
++
  void
-@@ -100,6 +129,83 @@ __munmap_all (void)
+ __init_coredump (const char *dir)
+ {
+@@ -87,7 +127,9 @@ __unixlib_write_coredump (const char *dir)
+ void
+ __munmap_all (void)
+ {
+-  /* NOOP. This is handled by ARMEABISupport.  */
++  /* ARMEABISupport's mappings are handled by ARMEABISupport; UnixLib's
++     own area (W29) goes here.  */
++  __pmp_mmap_exit ();
+ }
+ 
+ /* Map addresses starting near ADDR and extending for LEN bytes.  from
+@@ -100,6 +142,83 @@ __munmap_all (void)
     deallocates any previous mapping for the affected region.  */
  void *
  mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
@@ -9387,7 +9435,18 @@ index 14d4f3ee..f83171db 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -114,34 +220,117 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -111,37 +230,128 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+   if (flags & MAP_COPY)
+     return (void *) __set_errno (ENOSYS);
+ 
++  /* 2026 (W29): anonymous private memory from UnixLib's own area.  */
++  if (flags & MAP_ANON)
++    {
++      void *own = __pmp_mmap (addr, len, prot, flags);
++      if (own != (void *) -2)
++	return own;
++    }
++
    /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
       rather than changing all the user code calling us.  */
  
@@ -9512,7 +9571,7 @@ index 14d4f3ee..f83171db 100644
  
    while (count < mapped_size)
      {
-@@ -150,8 +339,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +360,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
        if (size < 0)
  	{
  	  int save_errno = errno;
@@ -9524,7 +9583,7 @@ index 14d4f3ee..f83171db 100644
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +350,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +371,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -9533,7 +9592,7 @@ index 14d4f3ee..f83171db 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,7 +360,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,7 +381,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -9542,10 +9601,16 @@ index 14d4f3ee..f83171db 100644
  }
  
  /* Deallocate any mapping for the region starting at ADDR and extending LEN
-@@ -179,6 +370,27 @@ munmap (void * addr, size_t len)
+@@ -179,6 +391,33 @@ munmap (void * addr, size_t len)
  {
    PTHREAD_UNSAFE
  
++  {
++    int own;
++    if (__pmp_munmap (addr, len, &own))
++      return own;
++  }
++
 +  /* 2026 (W21): another mapper's shared memory: only our reference
 +     goes (see shm_foreign).  */
 +  {
@@ -9570,7 +9635,7 @@ index 14d4f3ee..f83171db 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,18 +412,20 @@ munmap (void * addr, size_t len)
+@@ -200,18 +439,20 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -9596,7 +9661,7 @@ index 14d4f3ee..f83171db 100644
  	}
      }
  
-@@ -232,8 +446,9 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -232,8 +473,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -9604,10 +9669,16 @@ index 14d4f3ee..f83171db 100644
    if (!addr || (size_t)addr & (gbl->pagesize - 1))
 -    return EINVAL;
 +    return __set_errno (EINVAL);
++
++  {
++    int own;
++    if (__pmp_mprotect (addr, len, prot, &own))
++      return own;
++  }
  
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-@@ -250,7 +465,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -250,7 +498,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -9616,7 +9687,7 @@ index 14d4f3ee..f83171db 100644
  {
    const struct ul_global *gbl = &__ul_global;
  
-@@ -262,6 +477,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -262,9 +510,16 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    off_t offset;
    int prot, flags, fd;
  
@@ -9624,7 +9695,16 @@ index 14d4f3ee..f83171db 100644
    if ((size_t)addr & (gbl->pagesize - 1))
      return __set_errno (EINVAL);
  
-@@ -282,9 +498,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
++  {
++    int own;
++    if (__pmp_msync (addr, len, &own))
++      return own;
++  }
++
+   err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUTR(0,5),
+ 				     ARMEABISUPPORT_MMAPOP_GET_INFO,
+ 				     addr,
+@@ -282,9 +537,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -9635,7 +9715,7 @@ index 14d4f3ee..f83171db 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,10 +508,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,10 +547,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -9668,7 +9748,33 @@ index 14d4f3ee..f83171db 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -349,6 +582,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -312,6 +584,12 @@ madvise (void * addr, size_t len, int advice)
+   if ((size_t)addr & (gbl->pagesize - 1))
+     return __set_errno (EINVAL);
+ 
++  {
++    int own;
++    if (__pmp_madvise (addr, len, advice, &own))
++      return own;
++  }
++
+   int fd;
+   _kernel_oserror *err;
+   err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
+@@ -337,6 +615,12 @@ madvise (void * addr, size_t len, int advice)
+ void *
+ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+ {
++  {
++    void *own;
++    if (__pmp_mremap (addr, old_len, new_len, may_move, &own))
++      return own;
++  }
++
+   _kernel_oserror *err;
+   void *result;
+   err = _swix(ARMEABISupport_MMapOp, _INR(0,4)|_OUT(0), ARMEABISUPPORT_MMAPOP_MREMAP,
+@@ -349,6 +633,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -9865,7 +9971,7 @@ index 14d4f3ee..f83171db 100644
  int shm_open(const char *name, int oflag, mode_t mode)
  {
    _kernel_oserror *err;
-@@ -359,7 +782,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
+@@ -359,7 +833,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
  						       mode,
  						       &fd);
  
@@ -9878,7 +9984,7 @@ index 14d4f3ee..f83171db 100644
  }
  
  int shm_unlink(const char *name)
-@@ -403,6 +830,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +881,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -9888,7 +9994,7 @@ index 14d4f3ee..f83171db 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +840,457 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +891,457 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }
@@ -10346,6 +10452,630 @@ index 14d4f3ee..f83171db 100644
 +	     &fd);
 +  return err ? fd_error (err) : fd;
 +}
+diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
+new file mode 100644
+index 00000000..bd7c359c
+--- /dev/null
++++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
+@@ -0,0 +1,618 @@
++/* Anonymous memory mappings in UnixLib's own dynamic area (W29).
++   Copyright (c) 2026 UnixLib Developers.
++
++   riscos-unixlib-web only.  mmap (MAP_ANON, without MAP_SHARED), with
++   munmap, mprotect, madvise, msync and mremap on such mappings, are
++   served from a Physical Memory Pool dynamic area that this program owns,
++   instead of ARMEABISupport's mmap areas:
++
++   - the area belongs to this program alone and is removed when it exits
++     (ARMEABISupport left an empty "mmap#0" area behind after every run);
++   - pages are claimed when mapped and given their access at once, so no
++     abort handler maps pages in on first touch;
++   - protection is real: each page's access privilege is set with
++     OS_DynamicArea 22.  PROT_NONE doesn't depend on there being an
++     access privilege with no user access (RISC OS on Linux has none):
++     the page is mapped out but stays claimed, so any access faults and
++     mprotect back maps the same page, contents and all, in again.  A
++     page never committed has no memory behind it.  Read-only takes the
++     closest privilege that can't be written (it may be executable).
++
++   The PRM's rules (OS_DynamicArea 0, 21, 22, 23, 24; OS_Memory 18) are
++   followed: the area is a PMP (flag bit 20; "requires specific pages",
++   bit 8; not sparse); logical page N always holds PMP page N, so the
++   pool's maximum physical size only grows as far as the highest page
++   used; pages are claimed with "kernel picks" (-2) and released after
++   they are unmapped.
++
++   Not here (still ARMEABISupport's): file mappings, MAP_SHARED (shared
++   memory between tasks), thread stacks.
++
++   *Set UnixLib$MMap armeabi before a program starts gives the old way, to
++   compare.  A program may set its area's largest size with
++   `int __unixlib_mmap_area_mb = <megabytes>;' (default 96).  */
++
++#include <errno.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <swis.h>
++
++#include <internal/os.h>
++#include <internal/unix.h>
++#include <internal/local.h>
++#include <pthread.h>
++
++#ifndef OS_DynamicArea
++#define OS_DynamicArea 0x66
++#endif
++#ifndef OS_Memory
++#define OS_Memory 0x68
++#endif
++#ifndef OS_Module
++#define OS_Module 0x1E
++#endif
++#ifndef OS_SynchroniseCodeAreas
++#define OS_SynchroniseCodeAreas 0x6E
++#endif
++
++extern int __unixlib_mmap_area_mb __attribute__ ((weak));
++extern const char *const __dynamic_da_name __attribute__ ((weak));
++
++#define PAGE 4096u
++#define BATCH 64		/* page list entries per SWI */
++
++/* What each logical page of the area is.  */
++enum
++{
++  PG_FREE = 0,			/* not part of any mapping */
++  PG_RESERVED = 1,		/* part of a mapping, no page behind it */
++  PG_MAPPED = 2,		/* part of a mapping, page mapped */
++  PG_HIDDEN = 3			/* PROT_NONE: page kept (contents too), not
++				   mapped in, so any access faults */
++};
++
++static int pmp_state;		/* 0 not tried, 1 in use, -1 not available */
++static int pmp_area = -1;
++static char *pmp_base;
++static unsigned pmp_pages;	/* logical size in pages */
++static unsigned pmp_phys_max;	/* the pool's maximum physical size */
++static unsigned char *pmp_kind;	/* per page: PG_* */
++static unsigned char *pmp_prot;	/* per page: the PROT_* given */
++static unsigned *pmp_handler;	/* the area's handler, in the RMA */
++static int pmp_ap[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
++static char pmp_name[32];
++
++/* The access privilege for PROT_* bits (OS_Memory 18).  Privileged
++   modes get the same access as user mode, so a SWI given a buffer in a
++   mapping can use it as the program can, and no further.  */
++static int
++pmp_access (int prot)
++{
++  prot &= PROT_READ | PROT_WRITE | PROT_EXEC;
++  if (pmp_ap[prot] >= 0)
++    return pmp_ap[prot];
++  unsigned want = 0;
++  if (prot & PROT_EXEC)
++    want |= 1 | 8;
++  if (prot & PROT_WRITE)
++    want |= 2 | 16;
++  if (prot & PROT_READ)
++    want |= 4 | 32;
++  /* Writable or executable implies readable on ARM.  */
++  if (want & (3 | 24))
++    want |= 4 | 32;
++  int ap;
++  /* Exactly that; else nothing that may be written that shouldn't be
++     (other extra access allowed); else the user's access as asked.  */
++  unsigned nowrite = (prot & PROT_WRITE) ? 0 : (2 | 16);
++  if (_swix (OS_Memory, _INR (0, 2) | _OUT (0), 18, want, 0x3F, &ap)
++      && _swix (OS_Memory, _INR (0, 2) | _OUT (0), 18, want, want | nowrite, &ap)
++      && _swix (OS_Memory, _INR (0, 2) | _OUT (0), 18, want & 7, want & 7, &ap))
++    return -1;
++  pmp_ap[prot] = ap;
++  return ap;
++}
++
++/* The area's handler.  A PMP needs one (PRM, OS_DynamicArea 0); nothing
++   asks it to grow or shrink, but if anything does it refuses shrinking
++   (PreShrink and TestShrink: nothing may go) and allows the rest.  In
++   the RMA, as the kernel may call it while another task is paged in.  */
++static const unsigned pmp_handler_code[] = {
++  0xE3500002,			/* CMP   r0, #2      PreShrink */
++  0x03A02000,			/* MOVEQ r2, #0      nothing may go */
++  0xE3500004,			/* CMP   r0, #4      TestShrink */
++  0x03A03000,			/* MOVEQ r3, #0 */
++  0xE1500000,			/* CMP   r0, r0      V clear */
++  0xE1A0F00E			/* MOV   pc, lr */
++};
++
++static int
++pmp_open (void)
++{
++  if (pmp_state)
++    return pmp_state > 0;
++  pmp_state = -1;
++
++  const char *how = getenv ("UnixLib$MMap");
++  if (how && !strcmp (how, "armeabi"))
++    return 0;
++
++  unsigned mb = (&__unixlib_mmap_area_mb && __unixlib_mmap_area_mb > 0)
++		? (unsigned) __unixlib_mmap_area_mb : 96;
++  if (mb > 1024)
++    mb = 1024;
++  unsigned pages = mb * (1024 * 1024 / PAGE);
++
++  /* Bookkeeping: two bytes a page, from the heap.  */
++  unsigned char *kind = calloc (pages, 2);
++  if (!kind)
++    return 0;
++
++  void *code;
++  if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6,
++	     sizeof (pmp_handler_code), &code))
++    {
++      free (kind);
++      return 0;
++    }
++  memcpy (code, pmp_handler_code, sizeof (pmp_handler_code));
++  _swix (OS_SynchroniseCodeAreas, _INR (0, 2), 1, code,
++	 (char *) code + sizeof (pmp_handler_code) - 4);
++
++  if (&__dynamic_da_name && __dynamic_da_name)
++    {
++      strncpy (pmp_name, __dynamic_da_name, 24);
++      pmp_name[24] = '\0';
++      char *heap = strstr (pmp_name, " Heap");
++      if (heap)
++	*heap = '\0';
++      strcat (pmp_name, " mmap");
++    }
++  else
++    strcpy (pmp_name, "UnixLib mmap");
++
++  /* Flags: bit 7 (not draggable), bit 8 (requires specific pages), bit
++     20 (physical memory pool).  The area's own access bits (0-3) don't
++     matter for a PMP: each page has its own.  */
++  int area;
++  void *base;
++  int max;
++  unsigned phys = 256;
++  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
++	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
++	     code, 0, pmp_name, phys, &area, &base, &max))
++    {
++      _swix (OS_Module, _INR (0, 2), 7, 0, code);
++      free (kind);
++      return 0;
++    }
++  if (!base || (unsigned) max < PAGE)
++    {
++      _swix (OS_DynamicArea, _INR (0, 1), 1, area);
++      _swix (OS_Module, _INR (0, 2), 7, 0, code);
++      free (kind);
++      return 0;
++    }
++
++  pmp_area = area;
++  pmp_base = base;
++  pmp_pages = (unsigned) max / PAGE;
++  if (pmp_pages > pages)
++    pmp_pages = pages;
++  pmp_phys_max = phys;
++  pmp_kind = kind;
++  pmp_prot = kind + pages;
++  pmp_handler = code;
++  pmp_state = 1;
++  return 1;
++}
++
++/* Is [ADDR, ADDR+LEN) in the area?  */
++static int
++pmp_holds (const void *addr, size_t len)
++{
++  if (pmp_state <= 0)
++    return 0;
++  const char *a = addr;
++  return a >= pmp_base && a < pmp_base + (size_t) pmp_pages * PAGE
++	 && len <= (size_t) (pmp_base + (size_t) pmp_pages * PAGE - a);
++}
++
++int
++__pmp_mmap_holds (const void *addr, size_t len)
++{
++  return pmp_holds (addr, len);
++}
++
++/* Let page indices up to TOP (exclusive) be used.  */
++static int
++pmp_grow_phys (unsigned top)
++{
++  if (top <= pmp_phys_max)
++    return 1;
++  unsigned want = ((top + 255) & ~255u) - pmp_phys_max;
++  unsigned got = 0;
++  _swix (OS_DynamicArea, _INR (0, 2) | _OUT (2), 23, pmp_area, want, &got);
++  pmp_phys_max += got;
++  return top <= pmp_phys_max;
++}
++
++/* Run a page list through OS_DynamicArea REASON (21 or 22).  */
++/* The last error from the OS here, for tests and diagnostics.  */
++char __pmp_mmap_error[96];
++
++static int
++pmp_list (int reason, unsigned (*list)[3], unsigned n)
++{
++  int *at = (int *) list;
++  int left = n;
++  while (left > 0)
++    {
++      _kernel_oserror *e = _swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3),
++				  reason, pmp_area, at, left, &at, &left);
++      if (e)
++	{
++	  snprintf (__pmp_mmap_error, sizeof (__pmp_mmap_error),
++		    "OS_DynamicArea %d, page %d flags &%X: %s", reason, at[0],
++		    at[2], e->errmess);
++	  return 0;
++	}
++      if (left && at == (int *) list)
++	return 0;
++    }
++  return 1;
++}
++
++/* Give pages FIRST..FIRST+N-1 memory, mapped with PROT, zeroed.  Pages
++   already mapped keep their contents and take PROT.  */
++static int
++pmp_commit (unsigned first, unsigned n, int prot)
++{
++  if (!pmp_grow_phys (first + n))
++    return 0;
++  int ap_fill = pmp_access (prot | PROT_READ | PROT_WRITE);
++  int ap = pmp_access (prot);
++  if (ap_fill < 0 || ap < 0)
++    {
++      snprintf (__pmp_mmap_error, sizeof (__pmp_mmap_error),
++		"no access privilege for prot %d", ap < 0 ? prot : prot | 3);
++      return 0;
++    }
++
++  unsigned list[BATCH][3];
++  unsigned i = 0;
++  while (i < n)
++    {
++      /* A run of pages with nothing behind them: claim, map, zero.  */
++      unsigned run = 0;
++      while (i + run < n && run < BATCH
++	     && (pmp_kind[first + i + run] == PG_RESERVED
++		 || pmp_kind[first + i + run] == PG_FREE))
++	run++;
++      if (run)
++	{
++	  for (unsigned k = 0; k < run; k++)
++	    {
++	      list[k][0] = first + i + k;
++	      list[k][1] = (unsigned) -2;
++	      list[k][2] = 0;
++	    }
++	  if (!pmp_list (21, list, run))
++	    return 0;
++	  for (unsigned k = 0; k < run; k++)
++	    {
++	      list[k][0] = first + i + k;
++	      list[k][1] = first + i + k;
++	      list[k][2] = ap_fill;
++	    }
++	  if (!pmp_list (22, list, run))
++	    return 0;
++	  memset (pmp_base + (size_t) (first + i) * PAGE, 0, run * PAGE);
++	  if (ap != ap_fill)
++	    {
++	      for (unsigned k = 0; k < run; k++)
++		list[k][2] = ap;
++	      if (!pmp_list (22, list, run))
++		return 0;
++	    }
++	  for (unsigned k = 0; k < run; k++)
++	    {
++	      pmp_kind[first + i + k] = PG_MAPPED;
++	      pmp_prot[first + i + k] = prot;
++	    }
++	  i += run;
++	  continue;
++	}
++      /* A run of pages with memory (mapped, or hidden by PROT_NONE): mapped
++	 in with the new access, contents kept.  */
++      while (i + run < n && run < BATCH
++	     && (pmp_kind[first + i + run] == PG_MAPPED
++		 || pmp_kind[first + i + run] == PG_HIDDEN))
++	run++;
++      for (unsigned k = 0; k < run; k++)
++	{
++	  list[k][0] = first + i + k;
++	  list[k][1] = first + i + k;
++	  list[k][2] = ap;
++	  pmp_prot[first + i + k] = prot;
++	  pmp_kind[first + i + k] = PG_MAPPED;
++	}
++      if (!pmp_list (22, list, run))
++	return 0;
++      i += run;
++    }
++  return 1;
++}
++
++/* Take the memory from pages FIRST..FIRST+N-1; they become KIND
++   (PG_RESERVED or PG_FREE).  */
++static void
++pmp_release (unsigned first, unsigned n, int kind)
++{
++  unsigned unmap[BATCH][3], give[BATCH][3];
++  unsigned i = 0;
++  while (i < n)
++    {
++      unsigned nu = 0, ng = 0;
++      while (i < n && ng < BATCH)
++	{
++	  int was = pmp_kind[first + i];
++	  if (was == PG_MAPPED)
++	    {
++	      unmap[nu][0] = first + i;
++	      unmap[nu][1] = (unsigned) -1;
++	      unmap[nu][2] = 0;
++	      nu++;
++	    }
++	  if (was == PG_MAPPED || was == PG_HIDDEN)
++	    {
++	      give[ng][0] = first + i;
++	      give[ng][1] = (unsigned) -1;
++	      give[ng][2] = 0;
++	      ng++;
++	    }
++	  pmp_kind[first + i] = kind;
++	  pmp_prot[first + i] = PROT_NONE;
++	  i++;
++	}
++      /* Unmap (22, page -1), then give the pages back (21, page -1).  */
++      if (nu)
++	pmp_list (22, unmap, nu);
++      if (ng)
++	pmp_list (21, give, ng);
++    }
++}
++
++/* A free run of N pages, or -1.  */
++static int
++pmp_find (unsigned n)
++{
++  unsigned run = 0;
++  for (unsigned p = 0; p < pmp_pages; p++)
++    {
++      run = pmp_kind[p] == PG_FREE ? run + 1 : 0;
++      if (run == n)
++	return (int) (p + 1 - n);
++    }
++  return -1;
++}
++
++/* mmap for an anonymous private mapping, or (void *) -2 if it isn't
++   ours to do (UnixLib then uses ARMEABISupport as before).  */
++void *
++__pmp_mmap (void *addr, size_t len, int prot, int flags)
++{
++  if (!(flags & MAP_ANON) || (flags & MAP_SHARED) || !len)
++    return (void *) -2;
++  if ((flags & MAP_FIXED) && !pmp_holds (addr, len))
++    return (void *) -2;
++  if (!(flags & MAP_FIXED) && !pmp_open ())
++    return (void *) -2;
++
++  unsigned n = (len + PAGE - 1) / PAGE;
++  void *result = (void *) -1;
++  __pthread_disable_ints ();
++  int first;
++  if (flags & MAP_FIXED)
++    {
++      if ((size_t) addr & (PAGE - 1))
++	{
++	  __pthread_enable_ints ();
++	  return (void *) __set_errno (EINVAL);
++	}
++      first = ((char *) addr - pmp_base) / PAGE;
++      /* A new mapping replaces what was there: old contents go.  */
++      pmp_release (first, n, PG_RESERVED);
++    }
++  else
++    first = pmp_find (n);
++  if (first >= 0)
++    {
++      for (unsigned k = 0; k < n; k++)
++	if (pmp_kind[first + k] == PG_FREE)
++	  pmp_kind[first + k] = PG_RESERVED;
++      /* PROT_NONE: address space only, no memory behind it.  */
++      if (prot == PROT_NONE || pmp_commit (first, n, prot))
++	result = pmp_base + (size_t) first * PAGE;
++      else
++	{
++	  pmp_release (first, n, PG_FREE);
++	  errno = ENOMEM;
++	}
++    }
++  else
++    errno = ENOMEM;
++  __pthread_enable_ints ();
++  return result;
++}
++
++/* munmap, mprotect, madvise, msync, mremap on our mappings: 1 if handled
++   (*RESULT set), 0 if not ours.  */
++int
++__pmp_munmap (void *addr, size_t len, int *result)
++{
++  if (!pmp_holds (addr, len))
++    return 0;
++  if ((size_t) addr & (PAGE - 1))
++    {
++      *result = __set_errno (EINVAL);
++      return 1;
++    }
++  unsigned first = ((char *) addr - pmp_base) / PAGE;
++  __pthread_disable_ints ();
++  pmp_release (first, (len + PAGE - 1) / PAGE, PG_FREE);
++  __pthread_enable_ints ();
++  *result = 0;
++  return 1;
++}
++
++int
++__pmp_mprotect (void *addr, size_t len, int prot, int *result)
++{
++  if (!pmp_holds (addr, len))
++    return 0;
++  unsigned first = ((char *) addr - pmp_base) / PAGE;
++  unsigned n = (len + PAGE - 1) / PAGE;
++  __pthread_disable_ints ();
++  for (unsigned k = 0; k < n; k++)
++    if (pmp_kind[first + k] == PG_FREE)
++      {
++	__pthread_enable_ints ();
++	*result = __set_errno (ENOMEM);
++	return 1;
++      }
++  /* A page with nothing behind it gets memory (zeroed) when it is made
++     accessible; one made PROT_NONE keeps its page and its contents.  */
++  int ok = 1;
++  if (prot == PROT_NONE)
++    {
++      /* Mapped out, page kept (see the top of this file).  */
++      unsigned list[BATCH][3];
++      unsigned run = 0;
++      for (unsigned k = 0; k < n && ok; k++)
++	{
++	  if (pmp_kind[first + k] != PG_MAPPED)
++	    continue;
++	  list[run][0] = first + k;
++	  list[run][1] = (unsigned) -1;
++	  list[run][2] = 0;
++	  pmp_prot[first + k] = PROT_NONE;
++	  pmp_kind[first + k] = PG_HIDDEN;
++	  if (++run == BATCH)
++	    {
++	      ok = pmp_list (22, list, run);
++	      run = 0;
++	    }
++	}
++      if (ok && run)
++	ok = pmp_list (22, list, run);
++    }
++  else
++    ok = pmp_commit (first, n, prot);
++  __pthread_enable_ints ();
++  *result = ok ? 0 : __set_errno (ENOMEM);
++  return 1;
++}
++
++int
++__pmp_madvise (void *addr, size_t len, int advice, int *result)
++{
++  if (!pmp_holds (addr, len))
++    return 0;
++  /* MADV_DONTNEED and the like: the pages are kept (and so are their
++     contents).  Linux would hand back zeroed pages on the next touch,
++     which needs pages mapped in on demand; nothing in the programs this
++     library is for depends on the zeros.  */
++  (void) advice;
++  *result = 0;
++  return 1;
++}
++
++int
++__pmp_msync (void *addr, size_t len, int *result)
++{
++  if (!pmp_holds (addr, len))
++    return 0;
++  *result = 0;			/* nothing to write back */
++  return 1;
++}
++
++int
++__pmp_mremap (void *addr, size_t old_len, size_t new_len, int may_move,
++	      void **result)
++{
++  if (!pmp_holds (addr, old_len))
++    return 0;
++  if ((size_t) addr & (PAGE - 1) || !new_len)
++    {
++      *result = (void *) __set_errno (EINVAL);
++      return 1;
++    }
++  unsigned first = ((char *) addr - pmp_base) / PAGE;
++  unsigned old_n = (old_len + PAGE - 1) / PAGE;
++  unsigned new_n = (new_len + PAGE - 1) / PAGE;
++  int prot = pmp_prot[first];
++  __pthread_disable_ints ();
++  if (new_n <= old_n)
++    {
++      pmp_release (first + new_n, old_n - new_n, PG_FREE);
++      *result = addr;
++      __pthread_enable_ints ();
++      return 1;
++    }
++  /* Grow in place if the pages after it are free.  */
++  unsigned k = old_n;
++  while (k < new_n && first + k < pmp_pages && pmp_kind[first + k] == PG_FREE)
++    k++;
++  if (k == new_n)
++    {
++      for (k = old_n; k < new_n; k++)
++	pmp_kind[first + k] = PG_RESERVED;
++      if (prot == PROT_NONE || pmp_commit (first + old_n, new_n - old_n, prot))
++	*result = addr;
++      else
++	{
++	  pmp_release (first + old_n, new_n - old_n, PG_FREE);
++	  *result = (void *) __set_errno (ENOMEM);
++	}
++      __pthread_enable_ints ();
++      return 1;
++    }
++  __pthread_enable_ints ();
++  if (!may_move)
++    {
++      *result = (void *) __set_errno (ENOMEM);
++      return 1;
++    }
++  void *moved = __pmp_mmap (NULL, new_len, prot | PROT_READ | PROT_WRITE,
++			    MAP_ANON | MAP_PRIVATE);
++  if (moved == (void *) -1 || moved == (void *) -2)
++    {
++      *result = (void *) __set_errno (ENOMEM);
++      return 1;
++    }
++  memcpy (moved, addr, old_n * PAGE);
++  int dummy;
++  if (!(prot & PROT_WRITE))
++    __pmp_mprotect (moved, new_len, prot, &dummy);
++  __pmp_munmap (addr, old_len, &dummy);
++  *result = moved;
++  return 1;
++}
++
++/* At exit (from __munmap_all): the area and its handler go.  */
++void
++__pmp_mmap_exit (void)
++{
++  if (pmp_state <= 0)
++    return;
++  pmp_state = -1;
++  /* Removing a PMP releases its pages (OS_DynamicArea 1).  */
++  _swix (OS_DynamicArea, _INR (0, 1), 1, pmp_area);
++  pmp_area = -1;
++  if (pmp_handler)
++    _swix (OS_Module, _INR (0, 2), 7, 0, pmp_handler);
++  pmp_handler = NULL;
++}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mmap64.c b/gcc4/recipe/files/gcc/libunixlib/sys/mmap64.c
 new file mode 100644
 index 00000000..c1d8f1f3
@@ -10418,7 +11148,7 @@ index 26b930c4..febe5dfa 100644
       limit, then we can satisfy the request easily.  */
    if (mem->appspace_himem + incr <= mem->appspace_limit)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c b/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
-index 4290c5f0..91b74790 100644
+index 4290c5f0..e2342ecc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
 @@ -12,6 +12,7 @@
@@ -10618,6 +11348,14 @@ index 4290c5f0..91b74790 100644
        /* Reset the DDEUtils' Prefix variable to the value before the fork,
           in case the child has changed it. */
        if (dde_prefix)
+@@ -145,6 +296,7 @@ __fork_post (pid_t pid, int isfork)
+ 		  /* FIXME: is getfd (1)->devicehandle valid ? I.e. no need for
+ 		     BADF (1) test ? */
+ 		  getfd (1)->devicehandle->handle = (void *) prev_fh_out;
++		  __fs_past_end_forget (prev_fh_out);
+ 		  __off_t extent;
+ 		  if (SWI_OS_Args_GetExtent (prev_fh_out, &extent) == NULL)
+ 		    (void) SWI_OS_Args_SetFilePtr (prev_fh_out, extent);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c b/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
 index 9b84e273..bcb94e66 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
@@ -10775,7 +11513,7 @@ index b08fb6d7..8b8c45b6 100644
  		    : "r14", "cc", "memory");
    *termp = term;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..af39b71e 100644
+index de312db6..18ed819f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -78,6 +78,11 @@ const struct dev __dev[NDEV] = {
@@ -10800,85 +11538,144 @@ index de312db6..af39b71e 100644
    {"custom", DEV_CUSTOM},
  /*   {"pipe", DEV_PIPE}, does open on /dev/pipe make sense ?  */
  /*   {"socket", DEV_SOCKET}, does open on /dev/socket make sense ?  */
-@@ -151,6 +159,69 @@ __getdevtype (const char *filename, int ro_control)
+@@ -151,6 +159,117 @@ __getdevtype (const char *filename, int ro_control)
    return DEV_RISCOS;
  }
  
-+/* 2026 (W28): a file position past the end of the file.
++/* 2026: a file position past the end of the file.
 +
-+   POSIX: lseek past the end changes nothing in the file; a read there
-+   gives end of file, a write there fills the gap with zeros.  RISC OS:
-+   setting the pointer past the extent (OS_Args 1) extends the file with
-+   zeros at once (PRM: "If the pointer is set outside the current extent,
-+   more space is then allocated (and filled with zeros)").  SQLite reads
-+   16 bytes at offset 24 of a database it has just made, to see whether
-+   it is empty; on RISC OS that left a file of 24 zero bytes, "file is not
-+   a database" from then on.
++   On RISC OS, setting a file pointer past the extent (OS_Args 1) extends
++   the file at once, filling the gap with zeros.  POSIX lseek doesn't
++   change the file: a read there gives end of file, and only a write
++   fills the gap.  SQLite, for one, reads 16 bytes at offset 24 of a new
++   database to see whether it is empty; the file became 24 zero bytes and
++   was "not a database" ever after (Web Browser, Pi 4, RISC OS 5.31, SDFS).
 +
-+   So a position past the extent is only remembered here, by RISC OS file
-+   handle (1-255; fds made by dup share the handle and so the position),
-+   and given to the OS when something is written.  A program started by
-+   exec doesn't inherit one.  */
-+static unsigned char fs_pending_set[256];
-+static __off_t fs_pending[256];
++   So a position past the extent is only remembered, by RISC OS file
++   handle (fds made by dup share the handle, and so the position, as in
++   POSIX): reads return end of file while it is still past the extent, a
++   write sets the pointer first (the OS makes the gap of zeros, as a POSIX
++   write would), lseek SEEK_CUR counts from it, and a position inside the
++   file, or a close or a new open of the handle, forgets it.  Kept here
++   rather than in the handle structure, whose size SharedUnixLibrary
++   fixes.  Before exec, remembered positions are set as file pointers
++   (__fs_past_end_flush), as before 2026, so a child sees them.  0 means
++   none; otherwise the position + 1.  */
++static unsigned long long fs_past_end[256];
 +
-+static inline int
-+fs_is_pending (int handle)
-+{
-+  return (unsigned) handle < 256 && fs_pending_set[handle];
-+}
-+
-+static inline void
-+fs_no_pending (int handle)
++static __inline__ void
++fs_past_end_clear (int handle)
 +{
 +  if ((unsigned) handle < 256)
-+    fs_pending_set[handle] = 0;
++    fs_past_end[handle] = 0;
 +}
 +
-+/* Move to POS: at once if it is inside the file.  */
-+static const _kernel_oserror *
-+fs_set_position (int handle, __off_t pos)
++/* A handle that didn't come through __fsopen: no remembered position.  */
++void
++__fs_past_end_forget (int handle)
 +{
-+  __off_t extent;
-+  const _kernel_oserror *err;
++  fs_past_end_clear (handle);
++}
 +
-+  if ((unsigned) handle < 256
-+      && SWI_OS_Args_GetExtent (handle, &extent) == NULL
-+      && (unsigned long) pos > (unsigned long) extent)
++/* Before exec: set every remembered position as the file pointer (which
++   extends the file, as before 2026) and forget it.  */
++void
++__fs_past_end_flush (void)
++{
++  for (int h = 0; h < 256; h++)
++    if (fs_past_end[h] != 0)
++      {
++	(void) SWI_OS_Args_SetFilePtr (h, (__off_t) (fs_past_end[h] - 1));
++	fs_past_end[h] = 0;
++      }
++}
++
++/* Set the file pointer to POS, or only remember POS if it is past the
++   extent.  A negative 32-bit position (NEG) goes to the OS as before.  */
++static const _kernel_oserror *
++fs_set_ptr_ (int handle, unsigned long pos, int neg)
++{
++  const _kernel_oserror *err;
++  __off_t extent;
++  if (!neg && (unsigned) handle < 256
++      && (err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL
++      && pos > (unsigned long) extent)
 +    {
-+      fs_pending[handle] = pos;
-+      fs_pending_set[handle] = 1;
++      fs_past_end[handle] = (unsigned long long) pos + 1;
 +      return NULL;
 +    }
-+  err = SWI_OS_Args_SetFilePtr (handle, pos);
-+  if (!err)
-+    fs_no_pending (handle);
++  /* A failed SWI leaves the position as it was (POSIX).  */
++  if ((err = SWI_OS_Args_SetFilePtr (handle, (__off_t) pos)) == NULL)
++    fs_past_end_clear (handle);
++  return err;
++}
++#define fs_set_ptr(h, pos) fs_set_ptr_ (h, pos, 0)
++#define fs_set_ptr32(h, lpos) \
++  fs_set_ptr_ (h, (unsigned long) (lpos), (lpos) < 0)
++
++/* The current position: a remembered one, or the file pointer.  */
++static const _kernel_oserror *
++fs_get_ptr (int handle, unsigned long *pos)
++{
++  if ((unsigned) handle < 256 && fs_past_end[handle] != 0)
++    {
++      *pos = (unsigned long) (fs_past_end[handle] - 1);
++      return NULL;
++    }
++  __off_t ptr;
++  const _kernel_oserror *err = SWI_OS_Args_GetFilePtr (handle, &ptr);
++  *pos = (unsigned long) ptr;
 +  return err;
 +}
 +
-+static const _kernel_oserror *
-+fs_get_position (int handle, __off_t *pos)
++/* Before a read or write: a remembered position.  For a read, 1 if it is
++   still at or past the extent (end of file); otherwise (the file has
++   grown, or for a write) the pointer is set to it and it is forgotten.  */
++static int
++fs_past_end_settle (int handle, int reading, const _kernel_oserror **err)
 +{
-+  if (fs_is_pending (handle))
++  *err = NULL;
++  if ((unsigned) handle >= 256 || fs_past_end[handle] == 0)
++    return 0;
++  unsigned long pos = (unsigned long) (fs_past_end[handle] - 1);
++  if (reading)
 +    {
-+      *pos = fs_pending[handle];
-+      return NULL;
++      __off_t extent;
++      if ((*err = SWI_OS_Args_GetExtent (handle, &extent)) != NULL)
++	return 0;
++      if (pos >= (unsigned long) extent)
++	return 1;
 +    }
-+  return SWI_OS_Args_GetFilePtr (handle, pos);
++  /* Forgotten only once the pointer is set: after an error (a full disc,
++     say), the position is still the remembered one.  */
++  if ((*err = SWI_OS_Args_SetFilePtr (handle, (__off_t) pos)) == NULL)
++    fs_past_end[handle] = 0;
++  return 0;
 +}
 +
  void *
  __fsopen (struct __unixlib_fd *file_desc, const char *ux_filename, int mode)
  {
-@@ -377,6 +448,7 @@ __fsclose (struct __unixlib_fd *file_desc)
- 		buffer ? buffer : "<NULL>");
- #endif
+@@ -339,12 +458,18 @@ __fsopen (struct __unixlib_fd *file_desc, const char *ux_filename, int mode)
+       return (void *) __set_errno (EAGAIN);
+     }
  
-+  fs_no_pending (fhandle);	/* W28: the handle's number will be used again */
-   /* Close file.  */
-   err = SWI_OS_Find_Close (fhandle);
-   if (!err && buffer)
-@@ -390,6 +462,43 @@ __fsclose (struct __unixlib_fd *file_desc)
++  fs_past_end_clear (fd);
+   return (void *) fd;
+ }
+ 
+ int
+ __fsclose (struct __unixlib_fd *file_desc)
+ {
++  /* The last fd on the handle: forget a remembered position (even for
++     a handle we don't close, which is used without one afterwards).  */
++  if (!(file_desc->dflag & FILE_ISDIR))
++    fs_past_end_clear ((int) file_desc->devicehandle->handle);
++
+   /* If we got the RISC OS file handle from OS, we don't close it.  */
+   if (file_desc->dflag & FILE_HANDLE_FROM_OS)
+     return 0;
+@@ -390,6 +515,43 @@ __fsclose (struct __unixlib_fd *file_desc)
    return (!err) ? 0 : __ul_seterr (err, EOPSYS);
  }
  
@@ -10922,75 +11719,67 @@ index de312db6..af39b71e 100644
  int
  __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
  {
-@@ -414,6 +523,22 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
+@@ -414,6 +576,14 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
      {
        const _kernel_oserror *err;
        unsigned not_read;
++      if (fs_past_end_settle ((int) file_desc->devicehandle->handle, 1, &err))
++	return 0;		/* past the end: end of file */
++      if (err)
++	return __ul_seterr (err, EOPSYS);
 +#ifdef __ARM_EABI__
 +      if (nbyte > 0)
 +	touch_stack_pages (data, nbyte);
 +#endif
-+      if (fs_is_pending ((int) file_desc->devicehandle->handle))
-+	{
-+	  /* Past the end, unless the file has grown since (W28).  */
-+	  int h = (int) file_desc->devicehandle->handle;
-+	  __off_t extent;
-+	  if (SWI_OS_Args_GetExtent (h, &extent) != NULL
-+	      || (unsigned long) fs_pending[h] >= (unsigned long) extent)
-+	    return 0;
-+	  if ((err = SWI_OS_Args_SetFilePtr (h, fs_pending[h])) != NULL)
-+	    return __ul_seterr (err, EOPSYS);
-+	  fs_no_pending (h);
-+	}
        if ((err = SWI_OS_GBPB_ReadBytes ((int) file_desc->devicehandle->handle,
  					data, nbyte, &not_read)) != NULL)
  	return __ul_seterr (err, EOPSYS);
-@@ -431,6 +556,14 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+@@ -431,6 +601,10 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
  #endif
    const _kernel_oserror *err;
    unsigned not_written;
-+  if (fs_is_pending ((int) file_desc->devicehandle->handle) && nbyte > 0)
-+    {
-+      /* Now the gap is made, of zeros (W28).  */
-+      int h = (int) file_desc->devicehandle->handle;
-+      if ((err = SWI_OS_Args_SetFilePtr (h, fs_pending[h])) != NULL)
-+	return __ul_seterr (err, EOPSYS);
-+      fs_no_pending (h);
-+    }
++  /* A remembered position past the end: the gap is made now.  */
++  (void) fs_past_end_settle ((int) file_desc->devicehandle->handle, 0, &err);
++  if (err)
++    return __ul_seterr (err, EOPSYS);
    if ((err = SWI_OS_GBPB_WriteBytes ((int) file_desc->devicehandle->handle,
  				     data, nbyte, &not_written)) != NULL)
      return __ul_seterr (err, EOPSYS);
-@@ -447,17 +580,17 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -446,18 +620,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+ 
    const _kernel_oserror *err;
    int handle = (int) file_desc->devicehandle->handle;
++  /* 2026: positions past the extent are only remembered (fs_set_ptr).  */
    if (whence == SEEK_SET)
 -    err = SWI_OS_Args_SetFilePtr (handle, lpos);
-+    err = fs_set_position (handle, lpos);
++    err = fs_set_ptr32 (handle, lpos);
    else if (whence == SEEK_CUR)
      {
-       __off_t fileptr;
+-      __off_t fileptr;
 -      err = SWI_OS_Args_GetFilePtr (handle, &fileptr);
-+      err = fs_get_position (handle, &fileptr);
++      unsigned long fileptr;
++      err = fs_get_ptr (handle, &fileptr);
        if (!err)
  	{
  	  __off_t old_lpos = lpos;
- 	  lpos += fileptr;
+-	  lpos += fileptr;
++	  lpos += (__off_t) fileptr;
  	  if (old_lpos)
 -	    err = SWI_OS_Args_SetFilePtr (handle, lpos);
-+	    err = fs_set_position (handle, lpos);
++	    err = fs_set_ptr32 (handle, lpos);
  	}
      }
    else if (whence == SEEK_END)
-@@ -466,7 +599,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -466,7 +641,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
        if ((err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL)
  	{
  	  lpos += extent;
 -	  err = SWI_OS_Args_SetFilePtr (handle, lpos);
-+	  err = fs_set_position (handle, lpos);
++	  err = fs_set_ptr32 (handle, lpos);
  	}
      }
    else
-@@ -475,6 +608,44 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -475,6 +650,48 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
    return !err ? lpos : __ul_seterr (err, EOPSYS);
  }
  
@@ -11009,7 +11798,11 @@ index de312db6..af39b71e 100644
 +  __off_t base32 = 0;
 +
 +  if (whence == SEEK_CUR)
-+    err = fs_get_position (handle, &base32);
++    {
++      unsigned long cur;
++      err = fs_get_ptr (handle, &cur);
++      base32 = (__off_t) cur;
++    }
 +  else if (whence == SEEK_END)
 +    err = SWI_OS_Args_GetExtent (handle, &base32);
 +  else if (whence != SEEK_SET)
@@ -11025,7 +11818,7 @@ index de312db6..af39b71e 100644
 +
 +  if (whence != SEEK_CUR || lpos != 0)
 +    {
-+      err = fs_set_position (handle, (__off_t) (unsigned long) pos);
++      err = fs_set_ptr (handle, (unsigned long) pos);
 +      if (err)
 +	return __ul_seterr (err, EOPSYS);
 +    }
@@ -11722,10 +12515,18 @@ index dee2f50e..acd90b56 100644
    return lseek (fd, (__off_t) offset, whence);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c
-index ca82ebd8..4ed7e7e0 100644
+index ca82ebd8..18cbe6e2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c
-@@ -113,6 +113,18 @@ open (const char *file, int oflag, ...)
+@@ -29,6 +29,7 @@ __open_fh (int fd, int fh, int oflag, int mode)
+   struct __unixlib_fd *file_desc = getfd (fd);
+   file_desc->fflag = oflag;
+   file_desc->dflag = FILE_HANDLE_FROM_OS; /* Never close this handle. */
++  __fs_past_end_forget (fh);
+ 
+   struct __sul_process *sulproc = __ul_global.sulproc;
+   file_desc->devicehandle = sulproc->sul_malloc (sulproc->pid,
+@@ -113,6 +114,18 @@ open (const char *file, int oflag, ...)
    else
      mode = 0777;
  
