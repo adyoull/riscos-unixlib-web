@@ -63,6 +63,7 @@ static char coredump_dir[256];
    each returns "not ours" for anything else.  */
 extern void *__pmp_mmap (void *addr, size_t len, int prot, int flags);
 extern int __pmp_munmap (void *addr, size_t len, int *result);
+extern int __pmp_mmap_holds (const void *addr, size_t len);
 extern int __pmp_mprotect (void *addr, size_t len, int prot, int *result);
 extern int __pmp_madvise (void *addr, size_t len, int advice, int *result);
 extern int __pmp_msync (void *addr, size_t len, int *result);
@@ -209,6 +210,72 @@ extern void *__unixlib_shm_mapped_at (int fd, size_t *len, int *foreign);
    read-only file mapping would otherwise be written back).  If
    ARMEABISupport refuses, the mapping is left more accessible than
    asked, which programs don't depend on.  */
+/* 2026 (W33): shared, writable mappings of UnixLib's own files in
+   UnixLib's own area, written back by munmap and msync.  */
+#define OWN_FILE_MAX 32
+static struct
+{
+  void *addr;
+  size_t len;
+  int fd;
+  __off64_t offset;
+} own_files[OWN_FILE_MAX];
+
+static void
+own_file_add (void *addr, size_t len, int fd, __off64_t offset)
+{
+  __pthread_disable_ints ();
+  for (int i = 0; i < OWN_FILE_MAX; i++)
+    if (own_files[i].addr == NULL)
+      {
+	own_files[i].addr = addr;
+	own_files[i].len = len;
+	own_files[i].fd = fd;
+	own_files[i].offset = offset;
+	break;
+      }
+  __pthread_enable_ints ();
+}
+
+/* Writes back what of [ADDR, ADDR+LEN) is in a shared file mapping;
+   FORGET drops the mappings that start in it (munmap).  */
+static void
+own_file_sync (void *addr, size_t len, int forget)
+{
+  char *lo = addr, *hi = (char *) addr + len;
+  for (int i = 0; i < OWN_FILE_MAX; i++)
+    {
+      char *a = own_files[i].addr;
+      if (a == NULL || a + own_files[i].len <= lo || a >= hi)
+	continue;
+      char *from = a < lo ? lo : a;
+      char *to = a + own_files[i].len < hi ? a + own_files[i].len : hi;
+      int fd = own_files[i].fd;
+      if (!BADF (fd))
+	{
+	  __off64_t oldpos = lseek64 (fd, 0, SEEK_CUR);
+	  lseek64 (fd, own_files[i].offset + (from - a), SEEK_SET);
+	  write (fd, from, to - from);
+	  lseek64 (fd, oldpos, SEEK_SET);
+	}
+      if (forget && a >= lo)
+	own_files[i].addr = NULL;
+    }
+}
+
+/* *Set UnixLib$MMapLog 1: each mapping that goes to ARMEABISupport (and
+   so leaves an "mmap#N" area behind) is reported on stderr.  */
+static void
+mmap_log (const char *what, size_t len, int prot, int flags, int fd)
+{
+  static int state = -1;
+  if (state < 0)
+    state = getenv ("UnixLib$MMapLog") != NULL;
+  if (state)
+    fprintf (stderr, "UnixLib: %s: len %zu prot %d flags 0x%x fd %d\n",
+	     what, len, prot, flags, fd);
+}
+
 static void *
 mmap_set_prot (void *result, size_t size, int prot, int fill_prot)
 {
@@ -244,6 +311,7 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
 	own = (void *) -2;
       if (own != (void *) -2)
 	return own;
+      mmap_log ("anonymous mmap via ARMEABISupport", len, prot, flags, fd);
     }
 
   /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
@@ -294,6 +362,55 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
 	  return at;
 	}
     }
+
+  /* 2026 (W33): a mapping of one of UnixLib's own files is a copy that
+     UnixLib reads in (and writes back from munmap or msync when it is
+     shared and writable), so it lives in UnixLib's own area too.
+     ARMEABISupport leaves a 100 MB "mmap#0" area behind after every
+     program that maps anything through it (fontconfig's caches, SQLite's
+     files), and Strada's three tasks left three each run until the
+     heap could no longer grow (Pi 4, ROL 5.31, 2026-11-18).  */
+  if (fd != -1 && !BADF (fd) && !(flags & MAP_ANON) && len)
+    {
+      void *own = __pmp_mmap (addr, len, PROT_READ | PROT_WRITE,
+			      (flags & ~MAP_SHARED) | MAP_ANON);
+      if (own == (void *) -1 && (flags & MAP_FIXED))
+	return own;
+      if (own != (void *) -1 && own != (void *) -2)
+	{
+	  size_t mapped_size = page_align (gbl, len);
+	  size_t count = 0;
+	  __off64_t oldpos = lseek64 (fd, 0, SEEK_CUR);
+	  lseek64 (fd, FILE_OFFSET (offset), SEEK_SET);
+	  while (count < len)
+	    {
+	      ssize_t size = read (fd, (char *) own + count, len - count);
+	      if (size < 0)
+		{
+		  int save_errno = errno;
+		  int dummy;
+		  __pmp_munmap (own, mapped_size, &dummy);
+		  lseek64 (fd, oldpos, SEEK_SET);
+		  return (void *) __set_errno (save_errno);
+		}
+	      if (size == 0)
+		break;
+	      count += size;
+	    }
+	  lseek64 (fd, oldpos, SEEK_SET);
+	  /* The pages came zeroed: past the file's end stays zero.  */
+	  if ((flags & MAP_SHARED) && (prot & PROT_WRITE))
+	    own_file_add (own, len, fd, FILE_OFFSET (offset));
+	  if (prot != (PROT_READ | PROT_WRITE))
+	    {
+	      int dummy;
+	      __pmp_mprotect (own, mapped_size, prot, &dummy);
+	    }
+	  return own;
+	}
+    }
+
+  mmap_log ("mmap via ARMEABISupport", len, prot, flags, fd);
 
   /* 2026: UnixLib writes into an anonymous mapping (zeros) and into a
      mapping of a file it reads in itself, so those are mapped readable
@@ -410,6 +527,8 @@ munmap (void * addr, size_t len)
 
   {
     int own;
+    if (__pmp_mmap_holds (addr, len))
+      own_file_sync (addr, len, 1);
     if (__pmp_munmap (addr, len, &own))
       return own;
     if (__unixlib_shm_own_munmap (addr, len, &own))
@@ -539,6 +658,8 @@ msync (void * addr, size_t len, int syncflags)
 
   {
     int own;
+    if (__pmp_mmap_holds (addr, len))
+      own_file_sync (addr, len, 0);
     if (__pmp_msync (addr, len, &own))
       return own;
   }

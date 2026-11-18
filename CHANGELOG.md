@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.10-web15 (unreleased, experimental, browser only)
+
+- **W33: file mappings in UnixLib's own area** (`sys/mman-armeabi.c`).
+  A mapping of one of UnixLib's own files was made in an ARMEABISupport
+  area, and ARMEABISupport leaves a 100 MB "mmap#0" area behind after
+  every program that maps anything through it (they are only empty
+  address space, but they use it up). Strada's three tasks each map files
+  (fontconfig's caches, SQLite), so every run left three: after 18 the
+  Pi's browser could only get 32 MB heap areas, and the web task stopped
+  in the middle of parsing a style sheet. UnixLib always read such a file
+  in and wrote it back itself, so the mapping is now made in its own area
+  (W29): private and read-only mappings are a copy read in; a shared,
+  writable one is written back by `msync` and `munmap` (up to 32 at a
+  time). Shared memory and ARMEABISupport's own shared files are as
+  before. New `*Set UnixLib$MMapLog 1`: each mapping that still goes to
+  ARMEABISupport is reported on stderr. New Pi test `fmaptest` (passed on
+  the Pi 4, ROL 5.31-30: no new mmap#N area).
+
 ## 5.0.3.10-web14 (unreleased, experimental, browser only)
 
 - **riscos-unixlib 5.0.3.10 merged** (its Q4: a bad file descriptor below

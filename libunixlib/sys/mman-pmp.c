@@ -25,8 +25,10 @@
    used; pages are claimed with "kernel picks" (-2) and released after
    they are unmapped.
 
-   Not here (still ARMEABISupport's): file mappings, MAP_SHARED (shared
-   memory between tasks).  Thread stacks are here too (W30,
+   Mappings of UnixLib's own files are here too (W33, mman-armeabi.c:
+   read in, and written back when shared and writable).  Not here (still
+   ARMEABISupport's): shared memory between tasks and ARMEABISupport's
+   own shared files.  Thread stacks are here too (W30,
    pthread/ownstack.c), except the main and signal handler stacks.
 
    *Set UnixLib$MMap armeabi before a program starts gives the old way, to
