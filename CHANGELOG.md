@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.9-web13 (unreleased, experimental, browser only)
+
+- **W32: a cheaper monotonic clock** (`time/clk_gettime.c`).
+  `clock_gettime(CLOCK_MONOTONIC)` (and the internal `__ul_monotonic_ns`
+  that `nanosleep` uses) took three SWIs and three 64-bit divisions a
+  read. A browser's main loops read it thousands of times a second (GLib
+  before and after every poll): profiled on a Pi 4 under RISC OS on Linux,
+  13% of the web browser's UI task and over a fifth of its network task's
+  working time. Now: under RISC OS on Linux, one call to Linux's own
+  `clock_gettime` (through `IXSupport_LinuxSyscall`, 32-bit time, else the
+  64-bit call), nanosecond resolution; on native RISC OS the HAL counter
+  as before, but no divisions (a factor worked out once; seconds from the
+  centisecond count). The way is chosen once (they count from different
+  starting points). Pi 4, ROL: a read went from 3.90 us to 1.70 us. Test:
+  `tests/riscos/clocktest.c` (never backwards over 200000 reads, finer
+  than a centisecond, keeps pace with OS_ReadMonotonicTime over 3 s,
+  nanosleep 20 ms): passes on the Pi with the old and the new code.
+
 ## 5.0.3.9-web12 (unreleased, experimental, browser only)
 
 - **W31: shared memory in UnixLib's own shared area** (`sys/shm-own.c`).
