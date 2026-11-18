@@ -5,7 +5,7 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## 5.0.3.9-web11 (unreleased, experimental, browser only)
+## 5.0.3.9-web12 (unreleased, experimental, browser only)
 
 - **W31: shared memory in UnixLib's own shared area** (`sys/shm-own.c`).
   `shm_open`, `ftruncate`, `mmap(MAP_SHARED)` of such a descriptor,
@@ -27,7 +27,13 @@ How to release: docs/MAINTAINING.md.
   or its 160 objects are in use. Test `tests/riscos/ownshmtest.c`: passes
   twice in a row in the QEMU kit (the second run finds no area left).
   Strada 0.0.0.25 in the kit: its tasks' shared memory is there (704 KB
-  on the GPU test page) and the area goes when Strada quits.
+  on the GPU test page) and the area goes when Strada quits. On the
+  owner's Pi 4 (RISC OS on Linux 5.31-30): ownshmtest passes twice in a
+  row; Strada 0.0.0.25 on bbc.co.uk held 2.7 MB there, and after Quit the
+  area was gone and the dynamic area list was as before the run.
+
+## 5.0.3.9-web11 (delivered 2026-11-17 to the browser folder only)
+
 - **W30: thread stacks in the program's own area** (`pthread/ownstack.c`).
   A new thread's stack is a mapping in W29's area: all its pages claimed
   when the thread is made (none faults in on first touch), not

@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..c0991412 100644
+index e887b17a..f88f9d21 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -622,6 +622,7 @@ netlib_src = \
@@ -78,12 +78,13 @@ index e887b17a..c0991412 100644
  	stdlib/mkstemp.c \
  	stdlib/mrand48.c \
  	stdlib/msort.c \
-@@ -1065,11 +1075,14 @@ sys_src = \
+@@ -1065,11 +1075,15 @@ sys_src = \
  	sys/_vfork.s
  if ARM_EABI
  sys_src += \
 -	sys/mman-armeabi.c
 +	sys/mman-armeabi.c \
++	sys/shm-own.c \
 +	sys/mman-pmp.c
  else
  sys_src += \
@@ -94,7 +95,7 @@ index e887b17a..c0991412 100644
  endif
  sys_src += \
  	sys/errlist.c
-@@ -1220,6 +1233,7 @@ unix_src = \
+@@ -1220,6 +1234,7 @@ unix_src = \
  	unix/ul_select.c \
  	unix/ul_setenv.c \
  	unix/stat.c \
@@ -102,7 +103,7 @@ index e887b17a..c0991412 100644
  	unix/statfs.c \
  	unix/sync.c \
  	unix/sysconf.c \
-@@ -1469,6 +1483,7 @@ nobase_noinst_HEADERS = \
+@@ -1469,6 +1484,7 @@ nobase_noinst_HEADERS = \
  	incl-local/internal/sigstate.h \
  	incl-local/internal/swiparams.h \
  	incl-local/internal/symlinks.h \
@@ -110,7 +111,7 @@ index e887b17a..c0991412 100644
  	incl-local/internal/tty.h \
  	incl-local/internal/unix.h \
  	incl-local/locale.h \
-@@ -1499,7 +1514,20 @@ libunixlib_la_SOURCES = $(assert_src) $(common_src) $(crypt_src) $(ctype_src) \
+@@ -1499,7 +1515,20 @@ libunixlib_la_SOURCES = $(assert_src) $(common_src) $(crypt_src) $(ctype_src) \
  	$(stdio_src) $(stdlib_src) $(string_src) $(sys_src) \
  	$(termios_src) $(time_src) $(unistd_src) $(unix_src) $(wchar_src)
  
@@ -132,7 +133,7 @@ index e887b17a..c0991412 100644
  
  libm_la_SOURCES = libm-support/libm.c
  
-@@ -1553,7 +1581,7 @@ gcrt0.o: crt/gcrt0.s
+@@ -1553,7 +1582,7 @@ gcrt0.o: crt/gcrt0.s
  # SUL module ----------------
  
  # Build the SharedUnixLibrary module
@@ -141,7 +142,7 @@ index e887b17a..c0991412 100644
  
  sul.o: module/sul.s
  	$(CCASCOMPILE) -o sul.o -c `test -f 'module/sul.s' || echo '$(srcdir)/'`module/sul.s
-@@ -1564,6 +1592,14 @@ sul.o: module/sul.s
+@@ -1564,6 +1593,14 @@ sul.o: module/sul.s
  sul$(EXEEXT): sul.o
  	$(STRIP) -O binary -o sul$(EXEEXT) sul.o
  
@@ -9600,10 +9601,10 @@ index cdee4d5a..f0d1cdbf 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..eef0b832 100644
+index 14d4f3ee..fa091568 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-@@ -5,30 +5,70 @@
+@@ -5,30 +5,71 @@
  /* sys/mman.c: Written by Peter Burwood, 1 November 1996, June 1997  */
  /* sys/mman-armeabi.c: Adapted from the above by Lee Noar, March 2021  */
  
@@ -9634,7 +9635,8 @@ index 14d4f3ee..eef0b832 100644
  
  #include <stdio.h>
  #include <stdlib.h>
- 
++#include "shm-own.h"
++
 +/* 2026: in a diagnostic build, mmap and msync record where they were
 +   called from (internal/fd.h).  */
 +#if __UNIXLIB_FDOP_TRACE
@@ -9643,7 +9645,7 @@ index 14d4f3ee..eef0b832 100644
 +#else
 +#  define FDOP_CALLER() ((void) 0)
 +#endif
-+
+ 
  #define page_align(gbl, len) \
    (((len) + (gbl)->pagesize - 1) & ~((gbl)->pagesize - 1))
  
@@ -9674,18 +9676,20 @@ index 14d4f3ee..eef0b832 100644
  void
  __init_coredump (const char *dir)
  {
-@@ -87,7 +127,9 @@ __unixlib_write_coredump (const char *dir)
+@@ -87,7 +128,11 @@ __unixlib_write_coredump (const char *dir)
  void
  __munmap_all (void)
  {
 -  /* NOOP. This is handled by ARMEABISupport.  */
 +  /* ARMEABISupport's mappings are handled by ARMEABISupport; UnixLib's
-+     own area (W29) goes here.  */
++     own area (W29) goes here, and this program's part in the shared one
++     (W31).  */
++  __unixlib_shm_own_exit ();
 +  __pmp_mmap_exit ();
  }
  
  /* Map addresses starting near ADDR and extending for LEN bytes.  from
-@@ -100,6 +142,83 @@ __munmap_all (void)
+@@ -100,6 +145,83 @@ __munmap_all (void)
     deallocates any previous mapping for the affected region.  */
  void *
  mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
@@ -9769,7 +9773,7 @@ index 14d4f3ee..eef0b832 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -111,37 +230,133 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -111,37 +233,142 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (flags & MAP_COPY)
      return (void *) __set_errno (ENOSYS);
  
@@ -9789,6 +9793,15 @@ index 14d4f3ee..eef0b832 100644
    /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
       rather than changing all the user code calling us.  */
  
++  /* 2026 (W31): shared memory in UnixLib's own shared area: where it is
++     (the same address in every program).  */
++  if (fd != -1 && __unixlib_shm_own_is (fd))
++    {
++      if (flags & MAP_FIXED)
++	return (void *) __set_errno (EINVAL);
++      return __unixlib_shm_own_mmap (len, fd, offset);
++    }
++
 +  /* 2026 (W21): shared memory that another mapper has already mapped
 +     (see shm_foreign): its address, and a reference of our own.  */
 +  if (fd != -1 && BADF (fd) && !(flags & (MAP_ANON | MAP_FIXED)))
@@ -9910,7 +9923,7 @@ index 14d4f3ee..eef0b832 100644
  
    while (count < mapped_size)
      {
-@@ -150,8 +365,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +377,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
        if (size < 0)
  	{
  	  int save_errno = errno;
@@ -9922,7 +9935,7 @@ index 14d4f3ee..eef0b832 100644
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +376,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +388,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -9931,7 +9944,7 @@ index 14d4f3ee..eef0b832 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,7 +386,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,7 +398,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -9940,13 +9953,15 @@ index 14d4f3ee..eef0b832 100644
  }
  
  /* Deallocate any mapping for the region starting at ADDR and extending LEN
-@@ -179,6 +396,33 @@ munmap (void * addr, size_t len)
+@@ -179,6 +408,35 @@ munmap (void * addr, size_t len)
  {
    PTHREAD_UNSAFE
  
 +  {
 +    int own;
 +    if (__pmp_munmap (addr, len, &own))
++      return own;
++    if (__unixlib_shm_own_munmap (addr, len, &own))
 +      return own;
 +  }
 +
@@ -9974,7 +9989,7 @@ index 14d4f3ee..eef0b832 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,18 +444,20 @@ munmap (void * addr, size_t len)
+@@ -200,18 +458,20 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -10000,7 +10015,7 @@ index 14d4f3ee..eef0b832 100644
  	}
      }
  
-@@ -232,8 +478,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -232,8 +492,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -10017,7 +10032,7 @@ index 14d4f3ee..eef0b832 100644
  
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-@@ -250,7 +503,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -250,21 +517,32 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -10026,7 +10041,15 @@ index 14d4f3ee..eef0b832 100644
  {
    const struct ul_global *gbl = &__ul_global;
  
-@@ -262,9 +515,16 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+   PTHREAD_UNSAFE
+ 
++  /* W31: memory, not a file: nothing to write back.  */
++  if (__unixlib_shm_own_holds (addr))
++    return 0;
++
+   _kernel_oserror *err;
+   void *mmap_addr;
+   size_t size;
    off_t offset;
    int prot, flags, fd;
  
@@ -10043,7 +10066,7 @@ index 14d4f3ee..eef0b832 100644
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUTR(0,5),
  				     ARMEABISUPPORT_MMAPOP_GET_INFO,
  				     addr,
-@@ -282,9 +542,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -282,9 +560,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -10054,7 +10077,7 @@ index 14d4f3ee..eef0b832 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,10 +552,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,10 +570,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -10087,7 +10110,7 @@ index 14d4f3ee..eef0b832 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -312,6 +589,12 @@ madvise (void * addr, size_t len, int advice)
+@@ -312,6 +607,12 @@ madvise (void * addr, size_t len, int advice)
    if ((size_t)addr & (gbl->pagesize - 1))
      return __set_errno (EINVAL);
  
@@ -10100,7 +10123,7 @@ index 14d4f3ee..eef0b832 100644
    int fd;
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
-@@ -337,6 +620,12 @@ madvise (void * addr, size_t len, int advice)
+@@ -337,6 +638,12 @@ madvise (void * addr, size_t len, int advice)
  void *
  mremap (void * addr, size_t old_len, size_t new_len, int may_move)
  {
@@ -10113,7 +10136,7 @@ index 14d4f3ee..eef0b832 100644
    _kernel_oserror *err;
    void *result;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,4)|_OUT(0), ARMEABISUPPORT_MMAPOP_MREMAP,
-@@ -349,6 +638,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,17 +656,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -10228,6 +10251,8 @@ index 14d4f3ee..eef0b832 100644
 +const char *
 +__unixlib_shm_name (int fd)
 +{
++  if (__unixlib_shm_own_is (fd))
++    return __unixlib_shm_own_name (fd);
 +  for (int i = 0; i < SHM_NAMES_MAX; i++)
 +    if (shm_names[i].name[0] && shm_names[i].fd == fd)
 +      return shm_names[i].name;
@@ -10260,6 +10285,14 @@ index 14d4f3ee..eef0b832 100644
 +void *
 +__unixlib_shm_mapped_at (int fd, size_t *len, int *foreign)
 +{
++  if (__unixlib_shm_own_is (fd))
++    {
++      /* W31: the same address in every program; not "foreign" (mmap
++	 gives it anyway).  */
++      if (foreign)
++	*foreign = 0;
++      return __unixlib_shm_own_mapped_at (fd, len);
++    }
 +  int slot = shm_slot (fd);
 +  if (slot < 0 || shm_names[slot].addr == NULL)
 +    return NULL;
@@ -10276,6 +10309,9 @@ index 14d4f3ee..eef0b832 100644
 +int
 +__unixlib_shm_set_mapped_at (int fd, void *addr, size_t len)
 +{
++  /* W31: nothing to be told: it is where it is.  */
++  if (__unixlib_shm_own_is (fd))
++    return 0;
 +  if (!__armeabi_have_fdop ())
 +    return 0;
 +  int slot = shm_slot (fd);
@@ -10310,7 +10346,15 @@ index 14d4f3ee..eef0b832 100644
  int shm_open(const char *name, int oflag, mode_t mode)
  {
    _kernel_oserror *err;
-@@ -359,7 +838,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
+   int fd;
++
++  /* W31: in UnixLib's own shared area if it can be.  */
++  fd = __unixlib_shm_own_open (name, oflag, mode);
++  if (fd != -2)
++    return fd;
+   err = _swix(ARMEABISupport_ShmOp, _INR(0,3)|_OUT(0), ARMEABISUPPORT_SHMOP_OPEN,
+ 						       name,
+ 						       oflag,
  						       mode,
  						       &fd);
  
@@ -10323,7 +10367,17 @@ index 14d4f3ee..eef0b832 100644
  }
  
  int shm_unlink(const char *name)
-@@ -403,6 +886,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -368,6 +887,9 @@ int shm_unlink(const char *name)
+     return ENAMETOOLONG;
+   _kernel_oserror *err;
+ 
++  if (__unixlib_shm_own_unlink (name) == 0)
++    return 0;
++
+   err = _swix (ARMEABISupport_ShmOp, _INR(0,1), ARMEABISUPPORT_SHMOP_UNLINK,
+ 					        name);
+ 
+@@ -403,6 +925,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -10333,7 +10387,7 @@ index 14d4f3ee..eef0b832 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +896,457 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +935,488 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }
@@ -10421,6 +10475,8 @@ index 14d4f3ee..eef0b832 100644
 +int
 +__armeabi_fd_type (int fd)
 +{
++  if (__unixlib_shm_own_is (fd))
++    return ARMEABISUPPORT_FD_TYPE_SHM;
 +  if (!__armeabi_have_fdop ())
 +    {
 +      if (IS_SHM_FD (fd))
@@ -10452,6 +10508,9 @@ index 14d4f3ee..eef0b832 100644
 +__armeabi_fd_close (int fd)
 +{
 +  const _kernel_oserror *err;
++
++  if (__unixlib_shm_own_is (fd))
++    return __unixlib_shm_own_close (fd);
 +
 +  if (!__armeabi_have_fdop ())
 +    {
@@ -10515,6 +10574,8 @@ index 14d4f3ee..eef0b832 100644
 +int
 +__armeabi_fd_fstat (int fd, struct stat *buf)
 +{
++  if (__unixlib_shm_own_is (fd))
++    return __unixlib_shm_own_fstat (fd, buf);
 +  if (!__armeabi_have_fdop ())
 +    return __set_errno (EBADF);	/* as before */
 +
@@ -10575,6 +10636,8 @@ index 14d4f3ee..eef0b832 100644
 +int
 +__armeabi_fd_ftruncate (int fd, long length)
 +{
++  if (__unixlib_shm_own_is (fd))
++    return __unixlib_shm_own_ftruncate (fd, length);
 +  if (!__armeabi_have_fdop ())
 +    {
 +      /* As before: nothing to do for 1.05's shared memory.  */
@@ -10607,6 +10670,21 @@ index 14d4f3ee..eef0b832 100644
 +__armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 +{
 +  const _kernel_oserror *err;
++
++  if (__unixlib_shm_own_is (fd))
++    switch (cmd)
++      {
++      case F_DUPFD:
++	return __unixlib_shm_own_dup (fd);
++      case F_GETFD:
++      case F_GETFL:
++	return cmd == F_GETFL ? O_RDWR : FD_CLOEXEC;
++      case F_SETFD:
++      case F_SETFL:
++	return 0;
++      default:
++	return __set_errno (EINVAL);
++      }
 +
 +  if (!__armeabi_have_fdop ())
 +    {
@@ -10734,6 +10812,13 @@ index 14d4f3ee..eef0b832 100644
 +int
 +__armeabi_fd_dup2 (int fd, int fd2, int *result)
 +{
++  /* W31: own shared memory has numbers of its own; dup2 to another
++     number isn't possible.  */
++  if (__unixlib_shm_own_is (fd))
++    {
++      *result = fd2 == fd ? fd : __set_errno (EINVAL);
++      return 1;
++    }
 +  if (!__armeabi_have_fdop ()
 +      || __armeabi_fd_type (fd) == ARMEABISUPPORT_FD_TYPE_INVALID)
 +    return 0;
@@ -11465,6 +11550,671 @@ index 00000000..c1d8f1f3
 +  return mmap (addr, len, prot, flags, fd, (__off_t) offset);
 +#endif
 +}
+diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
+new file mode 100644
+index 00000000..31366f38
+--- /dev/null
++++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
+@@ -0,0 +1,624 @@
++/* Shared memory between programs in one area of UnixLib's own
++   (riscos-unixlib-web W31).
++   Copyright (c) 2026 UnixLib Developers.
++
++   shm_open, ftruncate, mmap (MAP_SHARED), munmap, dup and close of
++   shared memory without ARMEABISupport.  Every program using it shares
++   one dynamic area, "UnixLib shared memory", a Physical Memory Pool area
++   (as W29's): a dynamic area is at the same address in every task, so a
++   program that opens an object by name maps it where its maker did, and
++   no task has to have touched a page for another to see it.
++
++   The area's first pages describe it (struct shm_head, below): the
++   objects by name with their pages and a count of references, and which
++   pages are in use.  The first program to want shared memory makes the
++   area; the last one to end removes it.  An object goes when its last
++   reference does (an open descriptor, a dup or a mapping in any
++   program), as ARMEABISupport 1.08's do; shm_unlink only takes its name
++   away.
++
++   Programs change the description only with thread switches off and no
++   Wimp_Poll in between, so no other program (they change only at
++   Wimp_Poll) and no other thread can be part way through a change.
++
++   A descriptor is a number from SHM_FD_BASE, this program's own (a
++   table below); mmap of it returns the object's address in the area.
++
++   *Set UnixLib$Shm armeabi before a program starts gives the old way
++   (ARMEABISupport's); so does an area that can't be made or is full.  */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <swis.h>
++
++#include <internal/os.h>
++#include <internal/unix.h>
++#include <pthread.h>
++
++#ifdef __ARM_EABI__
++
++#include "shm-own.h"
++
++#define PAGE 4096u
++#define BATCH 64
++#define AREA_NAME "UnixLib shared memory"
++#define MAGIC 0x48534C55u	/* "ULSH" */
++#define VERSION 1
++#define OBJECTS 160
++#define HEAD_PAGES 4		/* the head and the object table */
++#define MAP_PAGE HEAD_PAGES	/* the page-use bitmap */
++#define FIRST_DATA (MAP_PAGE + 1)
++#define AREA_MB 64
++#define NAME_LEN 56
++
++struct shm_object
++{
++  char name[NAME_LEN];		/* "" if the object has no name (unlinked) */
++  unsigned first;		/* first page; 0 if no pages yet */
++  unsigned pages;
++  unsigned size;		/* as given to ftruncate */
++  int refs;			/* 0: the slot is free */
++};
++
++struct shm_head
++{
++  unsigned magic, version;
++  int area;
++  unsigned pages;		/* logical size */
++  unsigned phys_max;		/* pool size, pages */
++  int users;			/* programs using the area */
++  void *handler;		/* the area's handler code, in the RMA */
++  int ap;			/* access privilege for read/write pages */
++  struct shm_object objects[OBJECTS];
++};
++
++static int state;		/* 0 not tried, 1 in use, -1 not to be used */
++static struct shm_head *head;
++static unsigned char *page_map;	/* in the area: 1 bit a page */
++
++/* This program's descriptors: the object each refers to (-1: free).  */
++#define FDS 256
++static short fds[FDS];
++/* This program's mappings of each object.  */
++static short mapped[OBJECTS];
++
++#define FD_OK(fd) ((unsigned) ((fd) - SHM_FD_BASE) < FDS \
++		   && fds[(fd) - SHM_FD_BASE] >= 0)
++
++static const unsigned handler_code[] = {
++  0xE3500002,			/* CMP   r0, #2      PreShrink */
++  0x03A02000,			/* MOVEQ r2, #0      nothing may go */
++  0xE3500004,			/* CMP   r0, #4      TestShrink */
++  0x03A03000,			/* MOVEQ r3, #0 */
++  0xE1500000,			/* CMP   r0, r0      V clear */
++  0xE1A0F00E			/* MOV   pc, lr */
++};
++
++static int
++page_list (int reason, unsigned (*list)[3], unsigned n)
++{
++  int *at = (int *) list;
++  int left = n;
++  while (left > 0)
++    {
++      if (_swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3), reason,
++		 head->area, at, left, &at, &left))
++	return 0;
++      if (left && at == (int *) list)
++	return 0;
++    }
++  return 1;
++}
++
++/* Claim and map pages FIRST..FIRST+N-1 (read/write, zeroed), or release
++   them (CLAIM 0).  */
++static int
++pages_set (unsigned first, unsigned n, int claim)
++{
++  unsigned list[BATCH][3];
++  if (claim && first + n > head->phys_max)
++    {
++      unsigned want = ((first + n + 255) & ~255u) - head->phys_max, got = 0;
++      _swix (OS_DynamicArea, _INR (0, 2) | _OUT (2), 23, head->area, want,
++	     &got);
++      head->phys_max += got;
++      if (first + n > head->phys_max)
++	return 0;
++    }
++  for (unsigned done = 0; done < n;)
++    {
++      unsigned run = n - done < BATCH ? n - done : BATCH;
++      for (unsigned k = 0; k < run; k++)
++	{
++	  list[k][0] = first + done + k;
++	  list[k][1] = (unsigned) (claim ? -2 : -1);
++	  list[k][2] = 0;
++	}
++      if (claim)
++	{
++	  if (!page_list (21, list, run))
++	    return 0;
++	  for (unsigned k = 0; k < run; k++)
++	    {
++	      list[k][1] = first + done + k;
++	      list[k][2] = head ? head->ap : 0;
++	    }
++	  if (!page_list (22, list, run))
++	    return 0;
++	  memset ((char *) head + (size_t) (first + done) * PAGE, 0,
++		  run * PAGE);
++	}
++      else
++	{
++	  page_list (22, list, run);	/* unmap */
++	  page_list (21, list, run);	/* give back */
++	}
++      done += run;
++    }
++  return 1;
++}
++
++static int
++map_test (unsigned p)
++{
++  return page_map[p >> 3] & (1 << (p & 7));
++}
++
++static void
++map_set (unsigned first, unsigned n, int used)
++{
++  for (unsigned p = first; p < first + n; p++)
++    if (used)
++      page_map[p >> 3] |= 1 << (p & 7);
++    else
++      page_map[p >> 3] &= ~(1 << (p & 7));
++}
++
++static int
++find_pages (unsigned n)
++{
++  unsigned run = 0;
++  for (unsigned p = FIRST_DATA; p < head->pages; p++)
++    {
++      run = map_test (p) ? 0 : run + 1;
++      if (run == n)
++	return (int) (p + 1 - n);
++    }
++  return -1;
++}
++
++/* The area by name, or none.  */
++static int
++find_area (void **base)
++{
++  int area = -1;
++  for (;;)
++    {
++      if (_swix (OS_DynamicArea, _INR (0, 1) | _OUT (1), 3, area, &area)
++	  || area == -1)
++	return -1;
++      int size, b, flags, max, phys, pmax;
++      const char *name;
++      if (!_swix (OS_DynamicArea, _INR (0, 1) | _OUTR (2, 8), 24, area,
++		  &size, &b, &flags, &max, &phys, &pmax, &name)
++	  && name && !strcmp (name, AREA_NAME))
++	{
++	  *base = (void *) b;
++	  return area;
++	}
++    }
++}
++
++static int
++make_area (void)
++{
++  int ap;
++  /* Read/write in user and privileged modes, not executable.  */
++  if (_swix (OS_Memory, _INR (0, 2) | _OUT (0), 18, 2 | 4 | 16 | 32, 0x3F,
++	     &ap)
++      && _swix (OS_Memory, _INR (0, 2) | _OUT (0), 18, 2 | 4 | 16 | 32,
++		2 | 4 | 16 | 32 | 1 | 8, &ap))
++    return 0;
++  void *code;
++  if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6,
++	     sizeof (handler_code), &code))
++    return 0;
++  memcpy (code, handler_code, sizeof (handler_code));
++  _swix (OS_SynchroniseCodeAreas, _INR (0, 2), 1, code,
++	 (char *) code + sizeof (handler_code) - 4);
++  int area, max;
++  void *base;
++  unsigned pages = AREA_MB * (1024 * 1024 / PAGE);
++  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
++	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
++	     code, 0, AREA_NAME, 256, &area, &base, &max))
++    {
++      _swix (OS_Module, _INR (0, 2), 7, 0, code);
++      return 0;
++    }
++  /* The head and the bitmap, by hand (head isn't there yet).  */
++  struct shm_head *h = base;
++  unsigned list[FIRST_DATA][3];
++  for (unsigned k = 0; k < FIRST_DATA; k++)
++    {
++      list[k][0] = k;
++      list[k][1] = (unsigned) -2;
++      list[k][2] = 0;
++    }
++  int *at = (int *) list;
++  int left = FIRST_DATA;
++  int ok = !_swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3), 21, area, at,
++		   left, &at, &left) && !left;
++  if (ok)
++    {
++      for (unsigned k = 0; k < FIRST_DATA; k++)
++	{
++	  list[k][1] = k;
++	  list[k][2] = ap;
++	}
++      at = (int *) list;
++      left = FIRST_DATA;
++      ok = !_swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3), 22, area, at,
++		   left, &at, &left) && !left;
++    }
++  if (!ok)
++    {
++      _swix (OS_DynamicArea, _INR (0, 1), 1, area);
++      _swix (OS_Module, _INR (0, 2), 7, 0, code);
++      return 0;
++    }
++  memset (h, 0, FIRST_DATA * PAGE);
++  h->version = VERSION;
++  h->area = area;
++  h->pages = (unsigned) max / PAGE;
++  h->phys_max = 256;
++  h->handler = code;
++  h->ap = ap;
++  head = h;
++  page_map = (unsigned char *) h + MAP_PAGE * PAGE;
++  map_set (0, FIRST_DATA, 1);
++  h->magic = MAGIC;
++  return 1;
++}
++
++static int
++shm_attach (void)
++{
++  if (state)
++    return state > 0;
++  state = -1;
++  const char *how = getenv ("UnixLib$Shm");
++  if (how && !strcmp (how, "armeabi"))
++    return 0;
++  for (int i = 0; i < FDS; i++)
++    fds[i] = -1;
++
++  __pthread_disable_ints ();
++  void *base;
++  int ok;
++  if (find_area (&base) >= 0)
++    {
++      struct shm_head *h = base;
++      ok = h->magic == MAGIC && h->version == VERSION;
++      if (ok)
++	{
++	  head = h;
++	  page_map = (unsigned char *) h + MAP_PAGE * PAGE;
++	}
++    }
++  else
++    ok = make_area ();
++  if (ok)
++    head->users++;
++  __pthread_enable_ints ();
++  state = ok ? 1 : -1;
++  return ok;
++}
++
++static int
++new_fd (int object)
++{
++  for (int i = 0; i < FDS; i++)
++    if (fds[i] < 0)
++      {
++	fds[i] = object;
++	return SHM_FD_BASE + i;
++      }
++  return -1;
++}
++
++/* Take a reference from OBJECT (thread switches off); the last frees it.  */
++static void
++object_unref (int object)
++{
++  struct shm_object *o = &head->objects[object];
++  if (o->refs <= 0)
++    return;
++  if (--o->refs == 0)
++    {
++      if (o->pages)
++	{
++	  pages_set (o->first, o->pages, 0);
++	  map_set (o->first, o->pages, 0);
++	}
++      memset (o, 0, sizeof *o);
++    }
++}
++
++int
++__unixlib_shm_own_open (const char *name, int oflag, mode_t mode)
++{
++  (void) mode;
++  if (!shm_attach ())
++    return -2;
++  if (!name || strlen (name) >= NAME_LEN || !*name)
++    return __set_errno (ENAMETOOLONG);
++
++  __pthread_disable_ints ();
++  int object = -1, spare = -1;
++  for (int i = 0; i < OBJECTS; i++)
++    {
++      struct shm_object *o = &head->objects[i];
++      if (o->refs > 0 && o->name[0] && !strcmp (o->name, name))
++	object = i;
++      else if (o->refs <= 0 && spare < 0)
++	spare = i;
++    }
++  int result;
++  if (object >= 0 && (oflag & O_CREAT) && (oflag & O_EXCL))
++    result = __set_errno (EEXIST);
++  else if (object < 0 && !(oflag & O_CREAT))
++    result = __set_errno (ENOENT);
++  else
++    {
++      if (object < 0)
++	{
++	  if (spare < 0)
++	    {
++	      __pthread_enable_ints ();
++	      return -2;	/* full: ARMEABISupport's */
++	    }
++	  object = spare;
++	  struct shm_object *o = &head->objects[object];
++	  memset (o, 0, sizeof *o);
++	  strcpy (o->name, name);
++	}
++      result = new_fd (object);
++      if (result < 0)
++	result = __set_errno (EMFILE);
++      else
++	head->objects[object].refs++;
++    }
++  __pthread_enable_ints ();
++  return result;
++}
++
++int
++__unixlib_shm_own_unlink (const char *name)
++{
++  if (state <= 0 || !name)
++    return -2;
++  int found = 0;
++  __pthread_disable_ints ();
++  for (int i = 0; i < OBJECTS; i++)
++    if (head->objects[i].refs > 0 && !strcmp (head->objects[i].name, name))
++      {
++	head->objects[i].name[0] = '\0';
++	found = 1;
++      }
++  __pthread_enable_ints ();
++  return found ? 0 : -2;
++}
++
++int
++__unixlib_shm_own_is (int fd)
++{
++  return state > 0 && FD_OK (fd);
++}
++
++int
++__unixlib_shm_own_close (int fd)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return __set_errno (EBADF);
++  __pthread_disable_ints ();
++  int object = fds[fd - SHM_FD_BASE];
++  fds[fd - SHM_FD_BASE] = -1;
++  object_unref (object);
++  __pthread_enable_ints ();
++  return 0;
++}
++
++int
++__unixlib_shm_own_dup (int fd)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return __set_errno (EBADF);
++  __pthread_disable_ints ();
++  int object = fds[fd - SHM_FD_BASE];
++  int result = new_fd (object);
++  if (result >= 0)
++    head->objects[object].refs++;
++  __pthread_enable_ints ();
++  return result < 0 ? __set_errno (EMFILE) : result;
++}
++
++int
++__unixlib_shm_own_ftruncate (int fd, long length)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return __set_errno (EBADF);
++  if (length < 0)
++    return __set_errno (EINVAL);
++  unsigned want = ((unsigned long) length + PAGE - 1) / PAGE;
++  int result = 0;
++  __pthread_disable_ints ();
++  int object = fds[fd - SHM_FD_BASE];
++  struct shm_object *o = &head->objects[object];
++  if (want > o->pages)
++    {
++      /* More pages: a new run; the contents move if nobody has it
++	 mapped (else it can't grow: mappings would be left behind).  */
++      if (o->pages && o->refs > 1)
++	result = __set_errno (EBUSY);
++      else
++	{
++	  int first = find_pages (want);
++	  if (first < 0 || !pages_set (first, want, 1))
++	    result = __set_errno (ENOMEM);
++	  else
++	    {
++	      map_set (first, want, 1);
++	      if (o->pages)
++		{
++		  memcpy ((char *) head + (size_t) first * PAGE,
++			  (char *) head + (size_t) o->first * PAGE,
++			  (size_t) o->pages * PAGE);
++		  pages_set (o->first, o->pages, 0);
++		  map_set (o->first, o->pages, 0);
++		}
++	      o->first = first;
++	      o->pages = want;
++	    }
++	}
++    }
++  if (!result)
++    o->size = length;
++  __pthread_enable_ints ();
++  return result;
++}
++
++int
++__unixlib_shm_own_fstat (int fd, struct stat *buf)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return __set_errno (EBADF);
++  memset (buf, 0, sizeof *buf);
++  buf->st_mode = S_IFREG | 0600;
++  buf->st_nlink = 1;
++  buf->st_size = head->objects[fds[fd - SHM_FD_BASE]].size;
++  buf->st_blksize = PAGE;
++  buf->st_blocks = (buf->st_size + 511) / 512;
++  return 0;
++}
++
++const char *
++__unixlib_shm_own_name (int fd)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return NULL;
++  const char *name = head->objects[fds[fd - SHM_FD_BASE]].name;
++  return name[0] ? name : NULL;
++}
++
++void *
++__unixlib_shm_own_mmap (size_t len, int fd, unsigned long offset)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return (void *) __set_errno (EBADF);
++  void *result;
++  __pthread_disable_ints ();
++  int object = fds[fd - SHM_FD_BASE];
++  struct shm_object *o = &head->objects[object];
++  if (offset % PAGE || offset + len > (size_t) o->pages * PAGE || !len)
++    result = (void *) __set_errno (EINVAL);
++  else
++    {
++      result = (char *) head + (size_t) o->first * PAGE + offset;
++      o->refs++;
++      mapped[object]++;
++    }
++  __pthread_enable_ints ();
++  return result;
++}
++
++/* munmap: 1 if ADDR was one of this program's mappings here (*RESULT
++   set), 0 if it isn't in the area.  */
++int
++__unixlib_shm_own_munmap (void *addr, size_t len, int *result)
++{
++  if (state <= 0)
++    return 0;
++  char *a = addr;
++  if (a < (char *) head || a >= (char *) head + (size_t) head->pages * PAGE)
++    return 0;
++  (void) len;
++  unsigned page = (a - (char *) head) / PAGE;
++  *result = __set_errno (EINVAL);
++  __pthread_disable_ints ();
++  for (int i = 0; i < OBJECTS; i++)
++    {
++      struct shm_object *o = &head->objects[i];
++      if (o->refs > 0 && mapped[i] && page >= o->first
++	  && page < o->first + o->pages)
++	{
++	  mapped[i]--;
++	  object_unref (i);
++	  *result = 0;
++	  break;
++	}
++    }
++  __pthread_enable_ints ();
++  return 1;
++}
++
++/* Is ADDR in the area (msync and others: nothing to do)?  */
++int
++__unixlib_shm_own_holds (const void *addr)
++{
++  return state > 0 && (const char *) addr >= (const char *) head
++	 && (const char *) addr < (const char *) head
++	 + (size_t) head->pages * PAGE;
++}
++
++void *
++__unixlib_shm_own_mapped_at (int fd, size_t *len)
++{
++  if (!__unixlib_shm_own_is (fd))
++    return NULL;
++  struct shm_object *o = &head->objects[fds[fd - SHM_FD_BASE]];
++  if (!o->pages)
++    return NULL;
++  if (len)
++    *len = o->size;
++  return (char *) head + (size_t) o->first * PAGE;
++}
++
++/* At exit: this program's descriptors and mappings go; the last program
++   removes the area.  */
++void
++__unixlib_shm_own_exit (void)
++{
++  if (state <= 0)
++    return;
++  __pthread_disable_ints ();
++  for (int i = 0; i < FDS; i++)
++    if (fds[i] >= 0)
++      {
++	object_unref (fds[i]);
++	fds[i] = -1;
++      }
++  for (int i = 0; i < OBJECTS; i++)
++    while (mapped[i] > 0)
++      {
++	mapped[i]--;
++	object_unref (i);
++      }
++  if (--head->users <= 0)
++    {
++      int area = head->area;
++      void *code = head->handler;
++      head->magic = 0;
++      _swix (OS_DynamicArea, _INR (0, 1), 1, area);
++      _swix (OS_Module, _INR (0, 2), 7, 0, code);
++    }
++  head = NULL;
++  state = -1;
++  __pthread_enable_ints ();
++}
++
++#endif
+diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.h b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.h
+new file mode 100644
+index 00000000..74ef9ce3
+--- /dev/null
++++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.h
+@@ -0,0 +1,29 @@
++/* Shared memory in UnixLib's own area (riscos-unixlib-web W31,
++   sys/shm-own.c).  Each returns -2 (or (void *) -2) where noted when the
++   own area isn't to be used, for the caller to use ARMEABISupport.  */
++#ifndef __SHM_OWN_H
++#define __SHM_OWN_H
++
++#include <sys/types.h>
++
++/* Descriptors are SHM_FD_BASE and up: above UnixLib's own numbers and
++   ARMEABISupport's (from 1000), below 1.05's handles (pointers, over
++   &8000).  */
++#define SHM_FD_BASE 0x7000
++
++struct stat;
++extern int __unixlib_shm_own_open (const char *name, int oflag, mode_t mode); /* -2 */
++extern int __unixlib_shm_own_unlink (const char *name);	/* -2 */
++extern int __unixlib_shm_own_is (int fd);
++extern int __unixlib_shm_own_close (int fd);
++extern int __unixlib_shm_own_dup (int fd);
++extern int __unixlib_shm_own_ftruncate (int fd, long length);
++extern int __unixlib_shm_own_fstat (int fd, struct stat *buf);
++extern const char *__unixlib_shm_own_name (int fd);
++extern void *__unixlib_shm_own_mmap (size_t len, int fd, unsigned long offset);
++extern int __unixlib_shm_own_munmap (void *addr, size_t len, int *result);
++extern int __unixlib_shm_own_holds (const void *addr);
++extern void *__unixlib_shm_own_mapped_at (int fd, size_t *len);
++extern void __unixlib_shm_own_exit (void);
++
++#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c b/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c
 index 26b930c4..febe5dfa 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c
