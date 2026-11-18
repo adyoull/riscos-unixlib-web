@@ -7,6 +7,27 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.9-web11 (unreleased, experimental, browser only)
 
+- **W31: shared memory in UnixLib's own shared area** (`sys/shm-own.c`).
+  `shm_open`, `ftruncate`, `mmap(MAP_SHARED)` of such a descriptor,
+  `munmap`, `dup`/`F_DUPFD`, `fstat`, `close` and `shm_unlink` without
+  ARMEABISupport: every program shares one Physical Memory Pool area,
+  "UnixLib shared memory" (64 MB of address space), made by the first
+  program that wants shared memory and removed by the last one to end. Its
+  first pages hold the objects (name, pages, size, references) and a page
+  bitmap. A dynamic area is at the same address in every task, so a
+  program opening an object by name maps it where its maker did; no task
+  needs to have touched the pages. An object goes with its last reference
+  (descriptor, dup or mapping, in any program), as ARMEABISupport 1.08's
+  do. Changes are made with thread switches off and no Wimp_Poll, so no
+  other program or thread is ever part way through one. Descriptors are
+  numbers from &7000; every fd helper in `sys/mman-armeabi.c` sends them
+  here first, and `__unixlib_shm_name`, `__unixlib_shm_mapped_at` and
+  `__unixlib_shm_set_mapped_at` (W10, W21) know them. ARMEABISupport's as
+  before with `*Set UnixLib$Shm armeabi`, or when the area can't be made
+  or its 160 objects are in use. Test `tests/riscos/ownshmtest.c`: passes
+  twice in a row in the QEMU kit (the second run finds no area left).
+  Strada 0.0.0.25 in the kit: its tasks' shared memory is there (704 KB
+  on the GPU test page) and the area goes when Strada quits.
 - **W30: thread stacks in the program's own area** (`pthread/ownstack.c`).
   A new thread's stack is a mapping in W29's area: all its pages claimed
   when the thread is made (none faults in on first touch), not

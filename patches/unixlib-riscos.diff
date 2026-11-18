@@ -9600,7 +9600,7 @@ index cdee4d5a..f0d1cdbf 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..4f83fe7f 100644
+index 14d4f3ee..eef0b832 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 @@ -5,30 +5,70 @@
@@ -9769,7 +9769,7 @@ index 14d4f3ee..4f83fe7f 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -111,37 +230,128 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -111,37 +230,133 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (flags & MAP_COPY)
      return (void *) __set_errno (ENOSYS);
  
@@ -9777,6 +9777,11 @@ index 14d4f3ee..4f83fe7f 100644
 +  if (flags & MAP_ANON)
 +    {
 +      void *own = __pmp_mmap (addr, len, prot, flags);
++      /* W30: when the own area is full (thread stacks are in it too),
++	 a mapping that may go anywhere is ARMEABISupport's, as before
++	 W29, rather than failing.  */
++      if (own == (void *) -1 && errno == ENOMEM && !(flags & MAP_FIXED))
++	own = (void *) -2;
 +      if (own != (void *) -2)
 +	return own;
 +    }
@@ -9905,7 +9910,7 @@ index 14d4f3ee..4f83fe7f 100644
  
    while (count < mapped_size)
      {
-@@ -150,8 +360,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +365,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
        if (size < 0)
  	{
  	  int save_errno = errno;
@@ -9917,7 +9922,7 @@ index 14d4f3ee..4f83fe7f 100644
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +371,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +376,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -9926,7 +9931,7 @@ index 14d4f3ee..4f83fe7f 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,7 +381,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,7 +386,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -9935,7 +9940,7 @@ index 14d4f3ee..4f83fe7f 100644
  }
  
  /* Deallocate any mapping for the region starting at ADDR and extending LEN
-@@ -179,6 +391,33 @@ munmap (void * addr, size_t len)
+@@ -179,6 +396,33 @@ munmap (void * addr, size_t len)
  {
    PTHREAD_UNSAFE
  
@@ -9969,7 +9974,7 @@ index 14d4f3ee..4f83fe7f 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,18 +439,20 @@ munmap (void * addr, size_t len)
+@@ -200,18 +444,20 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -9995,7 +10000,7 @@ index 14d4f3ee..4f83fe7f 100644
  	}
      }
  
-@@ -232,8 +473,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -232,8 +478,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -10012,7 +10017,7 @@ index 14d4f3ee..4f83fe7f 100644
  
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-@@ -250,7 +498,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -250,7 +503,7 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -10021,7 +10026,7 @@ index 14d4f3ee..4f83fe7f 100644
  {
    const struct ul_global *gbl = &__ul_global;
  
-@@ -262,9 +510,16 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -262,9 +515,16 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    off_t offset;
    int prot, flags, fd;
  
@@ -10038,7 +10043,7 @@ index 14d4f3ee..4f83fe7f 100644
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUTR(0,5),
  				     ARMEABISUPPORT_MMAPOP_GET_INFO,
  				     addr,
-@@ -282,9 +537,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -282,9 +542,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -10049,7 +10054,7 @@ index 14d4f3ee..4f83fe7f 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,10 +547,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,10 +552,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -10082,7 +10087,7 @@ index 14d4f3ee..4f83fe7f 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -312,6 +584,12 @@ madvise (void * addr, size_t len, int advice)
+@@ -312,6 +589,12 @@ madvise (void * addr, size_t len, int advice)
    if ((size_t)addr & (gbl->pagesize - 1))
      return __set_errno (EINVAL);
  
@@ -10095,7 +10100,7 @@ index 14d4f3ee..4f83fe7f 100644
    int fd;
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
-@@ -337,6 +615,12 @@ madvise (void * addr, size_t len, int advice)
+@@ -337,6 +620,12 @@ madvise (void * addr, size_t len, int advice)
  void *
  mremap (void * addr, size_t old_len, size_t new_len, int may_move)
  {
@@ -10108,7 +10113,7 @@ index 14d4f3ee..4f83fe7f 100644
    _kernel_oserror *err;
    void *result;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,4)|_OUT(0), ARMEABISUPPORT_MMAPOP_MREMAP,
-@@ -349,6 +633,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,6 +638,196 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -10305,7 +10310,7 @@ index 14d4f3ee..4f83fe7f 100644
  int shm_open(const char *name, int oflag, mode_t mode)
  {
    _kernel_oserror *err;
-@@ -359,7 +833,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
+@@ -359,7 +838,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
  						       mode,
  						       &fd);
  
@@ -10318,7 +10323,7 @@ index 14d4f3ee..4f83fe7f 100644
  }
  
  int shm_unlink(const char *name)
-@@ -403,6 +881,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +886,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -10328,7 +10333,7 @@ index 14d4f3ee..4f83fe7f 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +891,457 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +896,457 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }

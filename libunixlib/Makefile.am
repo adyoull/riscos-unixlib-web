@@ -1076,6 +1076,7 @@ sys_src = \
 if ARM_EABI
 sys_src += \
 	sys/mman-armeabi.c \
+	sys/shm-own.c \
 	sys/mman-pmp.c
 else
 sys_src += \

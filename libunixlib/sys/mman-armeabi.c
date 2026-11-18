@@ -32,6 +32,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include "shm-own.h"
 
 /* 2026: in a diagnostic build, mmap and msync record where they were
    called from (internal/fd.h).  */
@@ -128,7 +129,9 @@ void
 __munmap_all (void)
 {
   /* ARMEABISupport's mappings are handled by ARMEABISupport; UnixLib's
-     own area (W29) goes here.  */
+     own area (W29) goes here, and this program's part in the shared one
+     (W31).  */
+  __unixlib_shm_own_exit ();
   __pmp_mmap_exit ();
 }
 
@@ -245,6 +248,15 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
 
   /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
      rather than changing all the user code calling us.  */
+
+  /* 2026 (W31): shared memory in UnixLib's own shared area: where it is
+     (the same address in every program).  */
+  if (fd != -1 && __unixlib_shm_own_is (fd))
+    {
+      if (flags & MAP_FIXED)
+	return (void *) __set_errno (EINVAL);
+      return __unixlib_shm_own_mmap (len, fd, offset);
+    }
 
   /* 2026 (W21): shared memory that another mapper has already mapped
      (see shm_foreign): its address, and a reference of our own.  */
@@ -400,6 +412,8 @@ munmap (void * addr, size_t len)
     int own;
     if (__pmp_munmap (addr, len, &own))
       return own;
+    if (__unixlib_shm_own_munmap (addr, len, &own))
+      return own;
   }
 
   /* 2026 (W21): another mapper's shared memory: only our reference
@@ -508,6 +522,10 @@ msync (void * addr, size_t len, int syncflags)
   const struct ul_global *gbl = &__ul_global;
 
   PTHREAD_UNSAFE
+
+  /* W31: memory, not a file: nothing to write back.  */
+  if (__unixlib_shm_own_holds (addr))
+    return 0;
 
   _kernel_oserror *err;
   void *mmap_addr;
@@ -749,6 +767,8 @@ shm_name_unref (int fd)
 const char *
 __unixlib_shm_name (int fd)
 {
+  if (__unixlib_shm_own_is (fd))
+    return __unixlib_shm_own_name (fd);
   for (int i = 0; i < SHM_NAMES_MAX; i++)
     if (shm_names[i].name[0] && shm_names[i].fd == fd)
       return shm_names[i].name;
@@ -781,6 +801,14 @@ shm_name_copy (int from, int to)
 void *
 __unixlib_shm_mapped_at (int fd, size_t *len, int *foreign)
 {
+  if (__unixlib_shm_own_is (fd))
+    {
+      /* W31: the same address in every program; not "foreign" (mmap
+	 gives it anyway).  */
+      if (foreign)
+	*foreign = 0;
+      return __unixlib_shm_own_mapped_at (fd, len);
+    }
   int slot = shm_slot (fd);
   if (slot < 0 || shm_names[slot].addr == NULL)
     return NULL;
@@ -797,6 +825,9 @@ __unixlib_shm_mapped_at (int fd, size_t *len, int *foreign)
 int
 __unixlib_shm_set_mapped_at (int fd, void *addr, size_t len)
 {
+  /* W31: nothing to be told: it is where it is.  */
+  if (__unixlib_shm_own_is (fd))
+    return 0;
   if (!__armeabi_have_fdop ())
     return 0;
   int slot = shm_slot (fd);
@@ -832,6 +863,11 @@ int shm_open(const char *name, int oflag, mode_t mode)
 {
   _kernel_oserror *err;
   int fd;
+
+  /* W31: in UnixLib's own shared area if it can be.  */
+  fd = __unixlib_shm_own_open (name, oflag, mode);
+  if (fd != -2)
+    return fd;
   err = _swix(ARMEABISupport_ShmOp, _INR(0,3)|_OUT(0), ARMEABISUPPORT_SHMOP_OPEN,
 						       name,
 						       oflag,
@@ -850,6 +886,9 @@ int shm_unlink(const char *name)
   if (strlen(name) > PATH_MAX)
     return ENAMETOOLONG;
   _kernel_oserror *err;
+
+  if (__unixlib_shm_own_unlink (name) == 0)
+    return 0;
 
   err = _swix (ARMEABISupport_ShmOp, _INR(0,1), ARMEABISUPPORT_SHMOP_UNLINK,
 					        name);
@@ -980,6 +1019,8 @@ fd_error_ (const _kernel_oserror *err, int fd, const char *what)
 int
 __armeabi_fd_type (int fd)
 {
+  if (__unixlib_shm_own_is (fd))
+    return ARMEABISUPPORT_FD_TYPE_SHM;
   if (!__armeabi_have_fdop ())
     {
       if (IS_SHM_FD (fd))
@@ -1011,6 +1052,9 @@ int
 __armeabi_fd_close (int fd)
 {
   const _kernel_oserror *err;
+
+  if (__unixlib_shm_own_is (fd))
+    return __unixlib_shm_own_close (fd);
 
   if (!__armeabi_have_fdop ())
     {
@@ -1074,6 +1118,8 @@ __armeabi_fd_lseek (int fd, long offset, int whence)
 int
 __armeabi_fd_fstat (int fd, struct stat *buf)
 {
+  if (__unixlib_shm_own_is (fd))
+    return __unixlib_shm_own_fstat (fd, buf);
   if (!__armeabi_have_fdop ())
     return __set_errno (EBADF);	/* as before */
 
@@ -1134,6 +1180,8 @@ __armeabi_fd_fsync (int fd)
 int
 __armeabi_fd_ftruncate (int fd, long length)
 {
+  if (__unixlib_shm_own_is (fd))
+    return __unixlib_shm_own_ftruncate (fd, length);
   if (!__armeabi_have_fdop ())
     {
       /* As before: nothing to do for 1.05's shared memory.  */
@@ -1166,6 +1214,21 @@ int
 __armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 {
   const _kernel_oserror *err;
+
+  if (__unixlib_shm_own_is (fd))
+    switch (cmd)
+      {
+      case F_DUPFD:
+	return __unixlib_shm_own_dup (fd);
+      case F_GETFD:
+      case F_GETFL:
+	return cmd == F_GETFL ? O_RDWR : FD_CLOEXEC;
+      case F_SETFD:
+      case F_SETFL:
+	return 0;
+      default:
+	return __set_errno (EINVAL);
+      }
 
   if (!__armeabi_have_fdop ())
     {
@@ -1293,6 +1356,13 @@ __armeabi_fd_fcntl (int fd, int cmd, va_list *ap)
 int
 __armeabi_fd_dup2 (int fd, int fd2, int *result)
 {
+  /* W31: own shared memory has numbers of its own; dup2 to another
+     number isn't possible.  */
+  if (__unixlib_shm_own_is (fd))
+    {
+      *result = fd2 == fd ? fd : __set_errno (EINVAL);
+      return 1;
+    }
   if (!__armeabi_have_fdop ()
       || __armeabi_fd_type (fd) == ARMEABISUPPORT_FD_TYPE_INVALID)
     return 0;
