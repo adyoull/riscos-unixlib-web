@@ -211,6 +211,14 @@ extern int __unixlib_socket_release (int __fd);
    any task); returns it, or -1 (EBADF if SD isn't an open socket).  */
 extern int __unixlib_socket_adopt (int __sd);
 
+/* riscos-unixlib-web W35: FN is called when the program ends, however it
+   ends: exit, _exit, or a fatal signal (where atexit's functions are not
+   called).  For releasing things other programs share, such as a
+   dynamic area with a count of its users.  Called last first, once each,
+   before the heap goes; keep them short and safe after a crash.  Up to
+   8; returns 0, or -1 if there's no room.  */
+extern int __unixlib_at_any_exit (void (*__fn) (void));
+
 __END_DECLS
 
 #endif

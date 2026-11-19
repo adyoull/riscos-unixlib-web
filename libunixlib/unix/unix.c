@@ -414,6 +414,33 @@ _exit (int status)
   __exit_status (__W_EXITCODE (status & 0xff, 0));
 }
 
+/* W35: functions to call however the program ends (see
+   <unixlib/local.h>).  */
+#define AT_ANY_EXIT_MAX 8
+static void (*at_any_exit[AT_ANY_EXIT_MAX]) (void);
+static int at_any_exit_count;
+
+int
+__unixlib_at_any_exit (void (*fn) (void))
+{
+  if (at_any_exit_count >= AT_ANY_EXIT_MAX)
+    return -1;
+  at_any_exit[at_any_exit_count++] = fn;
+  return 0;
+}
+
+static void
+run_at_any_exit (void)
+{
+  /* Each is taken off before it's called, so one that faults isn't
+     called again on the way out from that.  */
+  while (at_any_exit_count > 0)
+    {
+      void (*fn) (void) = at_any_exit[--at_any_exit_count];
+      fn ();
+    }
+}
+
 /* Final process termination. 'return_code' is a 16-bit
    encoded quantity as defined by <sys/wait.h>.
    Also called via __unixlib_fatal() so don't assume too much.
@@ -433,6 +460,9 @@ __exit_status (int return_code)
 
   /* Interval timers must be stopped.  */
   __stop_itimers ();
+
+  /* W35: before anything goes (the heap is still there).  */
+  run_at_any_exit ();
 
   /* pthread timers must be stopped */
   __pthread_prog_fini ();

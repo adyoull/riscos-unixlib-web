@@ -5,6 +5,39 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.10-web16 (unreleased, experimental, browser only)
+
+- **W36: the memory of UnixLib's own areas is given back at exit**
+  (`sys/mman-pmp.c`, `sys/shm-own.c`). Removing a physical memory pool
+  that still had pages didn't return them to the free pool on RISC OS on
+  Linux (ROM 5.31-30), so every program using W29/W30/W33 lost all the
+  memory its mappings and thread stacks held, each run: a Pi went from
+  784 MB free to 2 MB in a few runs of a test claiming 340 MB, and one
+  Strada run lost about 50 MB. Now every page is mapped out (OS_DynamicArea
+  22) and released (21), the pool shrunk to nothing (23), then the area
+  removed, as the PRM describes. Pi: free memory the same after a normal
+  run and after a fatal signal (1600 MB before and after).
+- **W34: no more ARMEABISupport "mmap#N" areas from anonymous mappings**
+  (`sys/mman-pmp.c`). When UnixLib's own area is full, or a mapping is
+  bigger than it (Octane's zlib test asks for 128 MB), further areas of
+  its own are made ("<name> mmap 2", ... up to 8) instead of falling back
+  to ARMEABISupport, whose areas can never be removed (its handler refuses
+  OS_DynamicArea 1: "Memory cannot be moved"). MAP_SHARED|MAP_ANON is
+  served from the own area too (nothing else can reach an anonymous
+  mapping on RISC OS; under ARMEABISupport it left a "mmap#N" area
+  behind for good). All of them go at exit, also after a fatal signal.
+- **W35: `__unixlib_at_any_exit (fn)`** (`<unixlib/local.h>`): FN is called
+  however the program ends, exit, _exit or a fatal signal (atexit's
+  functions aren't called after a fatal signal). For releasing things
+  shared with other programs, such as a dynamic area with a count of
+  users. Up to 8, last first, before the heap goes.
+- New Pi test `bigmaptest` (`bigmaptest`, `bigmaptest crash`, `bigmaptest
+  areas`): 40 + 128 + 70 MB in three areas, munmap/mprotect in them, no
+  mmap#N made, all areas and their memory gone after a normal exit and
+  after SIGSEGV, the exit function run both times. pmptest's MAP_SHARED
+  check now expects the own area. Pi 4 (ROL 5.31-30): bigmaptest,
+  pmptest, fmaptest and ownshmtest all pass.
+
 ## 5.0.3.10-web15 (unreleased, experimental, browser only)
 
 - **W33: file mappings in UnixLib's own area** (`sys/mman-armeabi.c`).

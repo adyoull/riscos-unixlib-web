@@ -178,10 +178,17 @@ main (int argc, char **argv)
   CHECK (a2 != MAP_FAILED && a2[0] == 0 && a2[99999] == 0,
 	 "mapped again at %p (was %p), zeros", a2, a);
 
-  /* 6. Shared memory still goes to ARMEABISupport.  */
+  /* 6. MAP_SHARED|MAP_ANON is in the own area too (W34): ARMEABISupport
+     left a "mmap#N" area behind for it.  */
   char *s = mmap (NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_SHARED, -1, 0);
   areas_named ("pmptest mmap", s, &holding);
-  CHECK (s != MAP_FAILED && !holding, "MAP_SHARED is not in the own area (%p)", s);
+  CHECK (s != MAP_FAILED && holding, "MAP_SHARED|MAP_ANON is in the own area (%p)", s);
+  if (s != MAP_FAILED)
+    {
+      s[0] = 7;
+      CHECK (s[0] == 7 && s[4095] == 0, "it can be written, and reads 0 elsewhere");
+      CHECK (munmap (s, 4096) == 0, "munmap");
+    }
 
   printf ("%s: %d failure%s\n", failures ? "FAILED" : "PASSED", failures,
 	  failures == 1 ? "" : "s");

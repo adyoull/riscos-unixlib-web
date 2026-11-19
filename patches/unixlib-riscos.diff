@@ -279,7 +279,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..5b2095cf 100644
+index 53fe31ce..9f21cc59 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -287,17 +287,17 @@ index 53fe31ce..5b2095cf 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.10-web14, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.10-web15, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..17d82ab8 100644
+index 7775d561..2180719e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                           UnixLib 5.0.3.10-web14
++                           UnixLib 5.0.3.10-web15
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -9601,10 +9601,10 @@ index cdee4d5a..f0d1cdbf 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..dce07f26 100644
+index 14d4f3ee..e5ecfb54 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-@@ -5,30 +5,71 @@
+@@ -5,30 +5,72 @@
  /* sys/mman.c: Written by Peter Burwood, 1 November 1996, June 1997  */
  /* sys/mman-armeabi.c: Adapted from the above by Lee Noar, March 2021  */
  
@@ -9666,6 +9666,7 @@ index 14d4f3ee..dce07f26 100644
 +   each returns "not ours" for anything else.  */
 +extern void *__pmp_mmap (void *addr, size_t len, int prot, int flags);
 +extern int __pmp_munmap (void *addr, size_t len, int *result);
++extern int __pmp_mmap_holds (const void *addr, size_t len);
 +extern int __pmp_mprotect (void *addr, size_t len, int prot, int *result);
 +extern int __pmp_madvise (void *addr, size_t len, int advice, int *result);
 +extern int __pmp_msync (void *addr, size_t len, int *result);
@@ -9676,7 +9677,7 @@ index 14d4f3ee..dce07f26 100644
  void
  __init_coredump (const char *dir)
  {
-@@ -87,7 +128,11 @@ __unixlib_write_coredump (const char *dir)
+@@ -87,7 +129,11 @@ __unixlib_write_coredump (const char *dir)
  void
  __munmap_all (void)
  {
@@ -9689,7 +9690,7 @@ index 14d4f3ee..dce07f26 100644
  }
  
  /* Map addresses starting near ADDR and extending for LEN bytes.  from
-@@ -100,6 +145,83 @@ __munmap_all (void)
+@@ -100,6 +146,149 @@ __munmap_all (void)
     deallocates any previous mapping for the affected region.  */
  void *
  mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
@@ -9757,6 +9758,72 @@ index 14d4f3ee..dce07f26 100644
 +   read-only file mapping would otherwise be written back).  If
 +   ARMEABISupport refuses, the mapping is left more accessible than
 +   asked, which programs don't depend on.  */
++/* 2026 (W33): shared, writable mappings of UnixLib's own files in
++   UnixLib's own area, written back by munmap and msync.  */
++#define OWN_FILE_MAX 32
++static struct
++{
++  void *addr;
++  size_t len;
++  int fd;
++  __off64_t offset;
++} own_files[OWN_FILE_MAX];
++
++static void
++own_file_add (void *addr, size_t len, int fd, __off64_t offset)
++{
++  __pthread_disable_ints ();
++  for (int i = 0; i < OWN_FILE_MAX; i++)
++    if (own_files[i].addr == NULL)
++      {
++	own_files[i].addr = addr;
++	own_files[i].len = len;
++	own_files[i].fd = fd;
++	own_files[i].offset = offset;
++	break;
++      }
++  __pthread_enable_ints ();
++}
++
++/* Writes back what of [ADDR, ADDR+LEN) is in a shared file mapping;
++   FORGET drops the mappings that start in it (munmap).  */
++static void
++own_file_sync (void *addr, size_t len, int forget)
++{
++  char *lo = addr, *hi = (char *) addr + len;
++  for (int i = 0; i < OWN_FILE_MAX; i++)
++    {
++      char *a = own_files[i].addr;
++      if (a == NULL || a + own_files[i].len <= lo || a >= hi)
++	continue;
++      char *from = a < lo ? lo : a;
++      char *to = a + own_files[i].len < hi ? a + own_files[i].len : hi;
++      int fd = own_files[i].fd;
++      if (!BADF (fd))
++	{
++	  __off64_t oldpos = lseek64 (fd, 0, SEEK_CUR);
++	  lseek64 (fd, own_files[i].offset + (from - a), SEEK_SET);
++	  write (fd, from, to - from);
++	  lseek64 (fd, oldpos, SEEK_SET);
++	}
++      if (forget && a >= lo)
++	own_files[i].addr = NULL;
++    }
++}
++
++/* *Set UnixLib$MMapLog 1: each mapping that goes to ARMEABISupport (and
++   so leaves an "mmap#N" area behind) is reported on stderr.  */
++static void
++mmap_log (const char *what, size_t len, int prot, int flags, int fd)
++{
++  static int state = -1;
++  if (state < 0)
++    state = getenv ("UnixLib$MMapLog") != NULL;
++  if (state)
++    fprintf (stderr, "UnixLib: %s: len %zu prot %d flags 0x%x fd %d\n",
++	     what, len, prot, flags, fd);
++}
++
 +static void *
 +mmap_set_prot (void *result, size_t size, int prot, int fill_prot)
 +{
@@ -9773,7 +9840,7 @@ index 14d4f3ee..dce07f26 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -111,37 +233,142 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -111,37 +300,192 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (flags & MAP_COPY)
      return (void *) __set_errno (ENOSYS);
  
@@ -9788,6 +9855,7 @@ index 14d4f3ee..dce07f26 100644
 +	own = (void *) -2;
 +      if (own != (void *) -2)
 +	return own;
++      mmap_log ("anonymous mmap via ARMEABISupport", len, prot, flags, fd);
 +    }
 +
    /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
@@ -9838,6 +9906,55 @@ index 14d4f3ee..dce07f26 100644
 +	  return at;
 +	}
 +    }
++
++  /* 2026 (W33): a mapping of one of UnixLib's own files is a copy that
++     UnixLib reads in (and writes back from munmap or msync when it is
++     shared and writable), so it lives in UnixLib's own area too.
++     ARMEABISupport leaves a 100 MB "mmap#0" area behind after every
++     program that maps anything through it (fontconfig's caches, SQLite's
++     files), and Strada's three tasks left three each run until the
++     heap could no longer grow (Pi 4, ROL 5.31, 2026-11-18).  */
++  if (fd != -1 && !BADF (fd) && !(flags & MAP_ANON) && len)
++    {
++      void *own = __pmp_mmap (addr, len, PROT_READ | PROT_WRITE,
++			      (flags & ~MAP_SHARED) | MAP_ANON);
++      if (own == (void *) -1 && (flags & MAP_FIXED))
++	return own;
++      if (own != (void *) -1 && own != (void *) -2)
++	{
++	  size_t mapped_size = page_align (gbl, len);
++	  size_t count = 0;
++	  __off64_t oldpos = lseek64 (fd, 0, SEEK_CUR);
++	  lseek64 (fd, FILE_OFFSET (offset), SEEK_SET);
++	  while (count < len)
++	    {
++	      ssize_t size = read (fd, (char *) own + count, len - count);
++	      if (size < 0)
++		{
++		  int save_errno = errno;
++		  int dummy;
++		  __pmp_munmap (own, mapped_size, &dummy);
++		  lseek64 (fd, oldpos, SEEK_SET);
++		  return (void *) __set_errno (save_errno);
++		}
++	      if (size == 0)
++		break;
++	      count += size;
++	    }
++	  lseek64 (fd, oldpos, SEEK_SET);
++	  /* The pages came zeroed: past the file's end stays zero.  */
++	  if ((flags & MAP_SHARED) && (prot & PROT_WRITE))
++	    own_file_add (own, len, fd, FILE_OFFSET (offset));
++	  if (prot != (PROT_READ | PROT_WRITE))
++	    {
++	      int dummy;
++	      __pmp_mprotect (own, mapped_size, prot, &dummy);
++	    }
++	  return own;
++	}
++    }
++
++  mmap_log ("mmap via ARMEABISupport", len, prot, flags, fd);
 +
 +  /* 2026: UnixLib writes into an anonymous mapping (zeros) and into a
 +     mapping of a file it reads in itself, so those are mapped readable
@@ -9923,7 +10040,7 @@ index 14d4f3ee..dce07f26 100644
  
    while (count < mapped_size)
      {
-@@ -150,8 +377,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +494,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
        if (size < 0)
  	{
  	  int save_errno = errno;
@@ -9935,7 +10052,7 @@ index 14d4f3ee..dce07f26 100644
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +388,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +505,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -9944,7 +10061,7 @@ index 14d4f3ee..dce07f26 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,7 +398,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,7 +515,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -9953,12 +10070,14 @@ index 14d4f3ee..dce07f26 100644
  }
  
  /* Deallocate any mapping for the region starting at ADDR and extending LEN
-@@ -179,6 +408,35 @@ munmap (void * addr, size_t len)
+@@ -179,6 +525,37 @@ munmap (void * addr, size_t len)
  {
    PTHREAD_UNSAFE
  
 +  {
 +    int own;
++    if (__pmp_mmap_holds (addr, len))
++      own_file_sync (addr, len, 1);
 +    if (__pmp_munmap (addr, len, &own))
 +      return own;
 +    if (__unixlib_shm_own_munmap (addr, len, &own))
@@ -9989,7 +10108,7 @@ index 14d4f3ee..dce07f26 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,18 +458,20 @@ munmap (void * addr, size_t len)
+@@ -200,18 +577,20 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -10015,7 +10134,7 @@ index 14d4f3ee..dce07f26 100644
  	}
      }
  
-@@ -232,8 +492,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -232,8 +611,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -10032,7 +10151,7 @@ index 14d4f3ee..dce07f26 100644
  
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-@@ -250,21 +517,32 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -250,21 +636,34 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -10059,6 +10178,8 @@ index 14d4f3ee..dce07f26 100644
  
 +  {
 +    int own;
++    if (__pmp_mmap_holds (addr, len))
++      own_file_sync (addr, len, 0);
 +    if (__pmp_msync (addr, len, &own))
 +      return own;
 +  }
@@ -10066,7 +10187,7 @@ index 14d4f3ee..dce07f26 100644
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUTR(0,5),
  				     ARMEABISUPPORT_MMAPOP_GET_INFO,
  				     addr,
-@@ -282,9 +560,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -282,9 +681,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -10077,7 +10198,7 @@ index 14d4f3ee..dce07f26 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,10 +570,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,10 +691,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -10110,7 +10231,7 @@ index 14d4f3ee..dce07f26 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -312,6 +607,12 @@ madvise (void * addr, size_t len, int advice)
+@@ -312,6 +728,12 @@ madvise (void * addr, size_t len, int advice)
    if ((size_t)addr & (gbl->pagesize - 1))
      return __set_errno (EINVAL);
  
@@ -10123,7 +10244,7 @@ index 14d4f3ee..dce07f26 100644
    int fd;
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
-@@ -337,6 +638,12 @@ madvise (void * addr, size_t len, int advice)
+@@ -337,6 +759,12 @@ madvise (void * addr, size_t len, int advice)
  void *
  mremap (void * addr, size_t old_len, size_t new_len, int may_move)
  {
@@ -10136,7 +10257,7 @@ index 14d4f3ee..dce07f26 100644
    _kernel_oserror *err;
    void *result;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,4)|_OUT(0), ARMEABISUPPORT_MMAPOP_MREMAP,
-@@ -349,17 +656,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,17 +777,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -10367,7 +10488,7 @@ index 14d4f3ee..dce07f26 100644
  }
  
  int shm_unlink(const char *name)
-@@ -368,6 +887,9 @@ int shm_unlink(const char *name)
+@@ -368,6 +1008,9 @@ int shm_unlink(const char *name)
      return ENAMETOOLONG;
    _kernel_oserror *err;
  
@@ -10377,7 +10498,7 @@ index 14d4f3ee..dce07f26 100644
    err = _swix (ARMEABISupport_ShmOp, _INR(0,1), ARMEABISUPPORT_SHMOP_UNLINK,
  					        name);
  
-@@ -403,6 +925,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +1046,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -10387,7 +10508,7 @@ index 14d4f3ee..dce07f26 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +935,541 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +1056,541 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }
@@ -10931,10 +11052,10 @@ index 14d4f3ee..dce07f26 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 00000000..49cda6c3
+index 00000000..56df85b7
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,619 @@
+@@ -0,0 +1,621 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area (W29).
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -10962,8 +11083,10 @@ index 00000000..49cda6c3
 +   used; pages are claimed with "kernel picks" (-2) and released after
 +   they are unmapped.
 +
-+   Not here (still ARMEABISupport's): file mappings, MAP_SHARED (shared
-+   memory between tasks).  Thread stacks are here too (W30,
++   Mappings of UnixLib's own files are here too (W33, mman-armeabi.c:
++   read in, and written back when shared and writable).  Not here (still
++   ARMEABISupport's): shared memory between tasks and ARMEABISupport's
++   own shared files.  Thread stacks are here too (W30,
 +   pthread/ownstack.c), except the main and signal handler stacks.
 +
 +   *Set UnixLib$MMap armeabi before a program starts gives the old way, to

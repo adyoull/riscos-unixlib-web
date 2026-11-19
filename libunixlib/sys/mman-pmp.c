@@ -26,14 +26,24 @@
    they are unmapped.
 
    Mappings of UnixLib's own files are here too (W33, mman-armeabi.c:
-   read in, and written back when shared and writable).  Not here (still
-   ARMEABISupport's): shared memory between tasks and ARMEABISupport's
-   own shared files.  Thread stacks are here too (W30,
+   read in, and written back when shared and writable), and (W34)
+   MAP_SHARED|MAP_ANON.  Not here (still ARMEABISupport's): shared memory
+   between tasks (shm_open; UnixLib's own shared area serves that, W31)
+   and ARMEABISupport's own shared files.  Thread stacks are here too (W30,
    pthread/ownstack.c), except the main and signal handler stacks.
 
    *Set UnixLib$MMap armeabi before a program starts gives the old way, to
    compare.  A program may set its area's largest size with
-   `int __unixlib_mmap_area_mb = <megabytes>;' (default 96).  */
+   `int __unixlib_mmap_area_mb = <megabytes>;' (default 96).
+
+   W34: when the area is full, or a mapping is bigger than it, another
+   area is made ("<name> mmap 2", ...: up to PMP_AREAS, each the default
+   size or the mapping's, whichever is bigger), instead of going to
+   ARMEABISupport.  ARMEABISupport's areas can't be removed once made (its
+   handler refuses), so each one a program caused stayed until a restart
+   (Octane's zlib test asks for 128 MB at once).  All of ours go when the
+   program exits, also after a fatal signal (__exit_status ->
+   __dynamic_area_exit -> __munmap_all).  */
 
 #include <errno.h>
 #include <stdio.h>
@@ -76,14 +86,23 @@ enum
 				   mapped in, so any access faults */
 };
 
+#define PMP_AREAS 8
+
+struct pmp
+{
+  int area;
+  char *base;
+  unsigned pages;		/* logical size in pages */
+  unsigned phys_max;		/* the pool's maximum physical size */
+  unsigned char *kind;		/* per page: PG_* */
+  unsigned char *prot;		/* per page: the PROT_* given */
+};
+
 static int pmp_state;		/* 0 not tried, 1 in use, -1 not available */
-static int pmp_area = -1;
-static char *pmp_base;
-static unsigned pmp_pages;	/* logical size in pages */
-static unsigned pmp_phys_max;	/* the pool's maximum physical size */
-static unsigned char *pmp_kind;	/* per page: PG_* */
-static unsigned char *pmp_prot;	/* per page: the PROT_* given */
-static unsigned *pmp_handler;	/* the area's handler, in the RMA */
+static struct pmp pmps[PMP_AREAS];
+static int pmp_count;
+static unsigned pmp_default_pages;
+static unsigned *pmp_handler;	/* the areas' handler, in the RMA */
 static int pmp_ap[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static char pmp_name[32];
 
@@ -131,6 +150,59 @@ static const unsigned pmp_handler_code[] = {
   0xE1A0F00E			/* MOV   pc, lr */
 };
 
+/* Another area of at least PAGES pages, or NULL.  */
+static struct pmp *
+pmp_add (unsigned pages)
+{
+  if (pmp_count >= PMP_AREAS)
+    return NULL;
+  if (pages < pmp_default_pages)
+    pages = pmp_default_pages;
+
+  /* Bookkeeping: two bytes a page, from the heap.  */
+  unsigned char *kind = calloc (pages, 2);
+  if (!kind)
+    return NULL;
+
+  char name[40];
+  if (pmp_count)
+    snprintf (name, sizeof (name), "%s %d", pmp_name, pmp_count + 1);
+  else
+    strcpy (name, pmp_name);
+
+  /* Flags: bit 7 (not draggable), bit 8 (requires specific pages), bit
+     20 (physical memory pool).  The area's own access bits (0-3) don't
+     matter for a PMP: each page has its own.  */
+  int area;
+  void *base;
+  int max;
+  unsigned phys = 256;
+  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
+	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
+	     pmp_handler, 0, name, phys, &area, &base, &max))
+    {
+      free (kind);
+      return NULL;
+    }
+  if (!base || (unsigned) max < PAGE)
+    {
+      _swix (OS_DynamicArea, _INR (0, 1), 1, area);
+      free (kind);
+      return NULL;
+    }
+
+  struct pmp *a = &pmps[pmp_count++];
+  a->area = area;
+  a->base = base;
+  a->pages = (unsigned) max / PAGE;
+  if (a->pages > pages)
+    a->pages = pages;
+  a->phys_max = phys;
+  a->kind = kind;
+  a->prot = kind + pages;
+  return a;
+}
+
 static int
 pmp_open (void)
 {
@@ -146,23 +218,16 @@ pmp_open (void)
 		? (unsigned) __unixlib_mmap_area_mb : 96;
   if (mb > 1024)
     mb = 1024;
-  unsigned pages = mb * (1024 * 1024 / PAGE);
-
-  /* Bookkeeping: two bytes a page, from the heap.  */
-  unsigned char *kind = calloc (pages, 2);
-  if (!kind)
-    return 0;
+  pmp_default_pages = mb * (1024 * 1024 / PAGE);
 
   void *code;
   if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6,
 	     sizeof (pmp_handler_code), &code))
-    {
-      free (kind);
-      return 0;
-    }
+    return 0;
   memcpy (code, pmp_handler_code, sizeof (pmp_handler_code));
   _swix (OS_SynchroniseCodeAreas, _INR (0, 2), 1, code,
 	 (char *) code + sizeof (pmp_handler_code) - 4);
+  pmp_handler = code;
 
   if (&__dynamic_da_name && __dynamic_da_name)
     {
@@ -176,70 +241,50 @@ pmp_open (void)
   else
     strcpy (pmp_name, "UnixLib mmap");
 
-  /* Flags: bit 7 (not draggable), bit 8 (requires specific pages), bit
-     20 (physical memory pool).  The area's own access bits (0-3) don't
-     matter for a PMP: each page has its own.  */
-  int area;
-  void *base;
-  int max;
-  unsigned phys = 256;
-  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
-	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
-	     code, 0, pmp_name, phys, &area, &base, &max))
+  if (!pmp_add (pmp_default_pages))
     {
       _swix (OS_Module, _INR (0, 2), 7, 0, code);
-      free (kind);
+      pmp_handler = NULL;
       return 0;
     }
-  if (!base || (unsigned) max < PAGE)
-    {
-      _swix (OS_DynamicArea, _INR (0, 1), 1, area);
-      _swix (OS_Module, _INR (0, 2), 7, 0, code);
-      free (kind);
-      return 0;
-    }
-
-  pmp_area = area;
-  pmp_base = base;
-  pmp_pages = (unsigned) max / PAGE;
-  if (pmp_pages > pages)
-    pmp_pages = pages;
-  pmp_phys_max = phys;
-  pmp_kind = kind;
-  pmp_prot = kind + pages;
-  pmp_handler = code;
   pmp_state = 1;
   return 1;
 }
 
-/* Is [ADDR, ADDR+LEN) in the area?  */
-static int
+/* The area that holds [ADDR, ADDR+LEN), or NULL.  */
+static struct pmp *
 pmp_holds (const void *addr, size_t len)
 {
   if (pmp_state <= 0)
-    return 0;
-  const char *a = addr;
-  return a >= pmp_base && a < pmp_base + (size_t) pmp_pages * PAGE
-	 && len <= (size_t) (pmp_base + (size_t) pmp_pages * PAGE - a);
+    return NULL;
+  const char *p = addr;
+  for (int i = 0; i < pmp_count; i++)
+    {
+      struct pmp *a = &pmps[i];
+      char *end = a->base + (size_t) a->pages * PAGE;
+      if (p >= a->base && p < end && len <= (size_t) (end - p))
+	return a;
+    }
+  return NULL;
 }
 
 int
 __pmp_mmap_holds (const void *addr, size_t len)
 {
-  return pmp_holds (addr, len);
+  return pmp_holds (addr, len) != NULL;
 }
 
 /* Let page indices up to TOP (exclusive) be used.  */
 static int
-pmp_grow_phys (unsigned top)
+pmp_grow_phys (struct pmp *a, unsigned top)
 {
-  if (top <= pmp_phys_max)
+  if (top <= a->phys_max)
     return 1;
-  unsigned want = ((top + 255) & ~255u) - pmp_phys_max;
+  unsigned want = ((top + 255) & ~255u) - a->phys_max;
   unsigned got = 0;
-  _swix (OS_DynamicArea, _INR (0, 2) | _OUT (2), 23, pmp_area, want, &got);
-  pmp_phys_max += got;
-  return top <= pmp_phys_max;
+  _swix (OS_DynamicArea, _INR (0, 2) | _OUT (2), 23, a->area, want, &got);
+  a->phys_max += got;
+  return top <= a->phys_max;
 }
 
 /* Run a page list through OS_DynamicArea REASON (21 or 22).  */
@@ -247,14 +292,14 @@ pmp_grow_phys (unsigned top)
 char __pmp_mmap_error[96];
 
 static int
-pmp_list (int reason, unsigned (*list)[3], unsigned n)
+pmp_list (struct pmp *a, int reason, unsigned (*list)[3], unsigned n)
 {
   int *at = (int *) list;
   int left = n;
   while (left > 0)
     {
       _kernel_oserror *e = _swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3),
-				  reason, pmp_area, at, left, &at, &left);
+				  reason, a->area, at, left, &at, &left);
       if (e)
 	{
 	  snprintf (__pmp_mmap_error, sizeof (__pmp_mmap_error),
@@ -271,9 +316,9 @@ pmp_list (int reason, unsigned (*list)[3], unsigned n)
 /* Give pages FIRST..FIRST+N-1 memory, mapped with PROT, zeroed.  Pages
    already mapped keep their contents and take PROT.  */
 static int
-pmp_commit (unsigned first, unsigned n, int prot)
+pmp_commit (struct pmp *a, unsigned first, unsigned n, int prot)
 {
-  if (!pmp_grow_phys (first + n))
+  if (!pmp_grow_phys (a, first + n))
     return 0;
   int ap_fill = pmp_access (prot | PROT_READ | PROT_WRITE);
   int ap = pmp_access (prot);
@@ -291,8 +336,8 @@ pmp_commit (unsigned first, unsigned n, int prot)
       /* A run of pages with nothing behind them: claim, map, zero.  */
       unsigned run = 0;
       while (i + run < n && run < BATCH
-	     && (pmp_kind[first + i + run] == PG_RESERVED
-		 || pmp_kind[first + i + run] == PG_FREE))
+	     && (a->kind[first + i + run] == PG_RESERVED
+		 || a->kind[first + i + run] == PG_FREE))
 	run++;
       if (run)
 	{
@@ -302,7 +347,7 @@ pmp_commit (unsigned first, unsigned n, int prot)
 	      list[k][1] = (unsigned) -2;
 	      list[k][2] = 0;
 	    }
-	  if (!pmp_list (21, list, run))
+	  if (!pmp_list (a, 21, list, run))
 	    return 0;
 	  for (unsigned k = 0; k < run; k++)
 	    {
@@ -310,20 +355,20 @@ pmp_commit (unsigned first, unsigned n, int prot)
 	      list[k][1] = first + i + k;
 	      list[k][2] = ap_fill;
 	    }
-	  if (!pmp_list (22, list, run))
+	  if (!pmp_list (a, 22, list, run))
 	    return 0;
-	  memset (pmp_base + (size_t) (first + i) * PAGE, 0, run * PAGE);
+	  memset (a->base + (size_t) (first + i) * PAGE, 0, run * PAGE);
 	  if (ap != ap_fill)
 	    {
 	      for (unsigned k = 0; k < run; k++)
 		list[k][2] = ap;
-	      if (!pmp_list (22, list, run))
+	      if (!pmp_list (a, 22, list, run))
 		return 0;
 	    }
 	  for (unsigned k = 0; k < run; k++)
 	    {
-	      pmp_kind[first + i + k] = PG_MAPPED;
-	      pmp_prot[first + i + k] = prot;
+	      a->kind[first + i + k] = PG_MAPPED;
+	      a->prot[first + i + k] = prot;
 	    }
 	  i += run;
 	  continue;
@@ -331,18 +376,18 @@ pmp_commit (unsigned first, unsigned n, int prot)
       /* A run of pages with memory (mapped, or hidden by PROT_NONE): mapped
 	 in with the new access, contents kept.  */
       while (i + run < n && run < BATCH
-	     && (pmp_kind[first + i + run] == PG_MAPPED
-		 || pmp_kind[first + i + run] == PG_HIDDEN))
+	     && (a->kind[first + i + run] == PG_MAPPED
+		 || a->kind[first + i + run] == PG_HIDDEN))
 	run++;
       for (unsigned k = 0; k < run; k++)
 	{
 	  list[k][0] = first + i + k;
 	  list[k][1] = first + i + k;
 	  list[k][2] = ap;
-	  pmp_prot[first + i + k] = prot;
-	  pmp_kind[first + i + k] = PG_MAPPED;
+	  a->prot[first + i + k] = prot;
+	  a->kind[first + i + k] = PG_MAPPED;
 	}
-      if (!pmp_list (22, list, run))
+      if (!pmp_list (a, 22, list, run))
 	return 0;
       i += run;
     }
@@ -352,7 +397,7 @@ pmp_commit (unsigned first, unsigned n, int prot)
 /* Take the memory from pages FIRST..FIRST+N-1; they become KIND
    (PG_RESERVED or PG_FREE).  */
 static void
-pmp_release (unsigned first, unsigned n, int kind)
+pmp_release (struct pmp *a, unsigned first, unsigned n, int kind)
 {
   unsigned unmap[BATCH][3], give[BATCH][3];
   unsigned i = 0;
@@ -361,7 +406,7 @@ pmp_release (unsigned first, unsigned n, int kind)
       unsigned nu = 0, ng = 0;
       while (i < n && ng < BATCH)
 	{
-	  int was = pmp_kind[first + i];
+	  int was = a->kind[first + i];
 	  if (was == PG_MAPPED)
 	    {
 	      unmap[nu][0] = first + i;
@@ -376,26 +421,26 @@ pmp_release (unsigned first, unsigned n, int kind)
 	      give[ng][2] = 0;
 	      ng++;
 	    }
-	  pmp_kind[first + i] = kind;
-	  pmp_prot[first + i] = PROT_NONE;
+	  a->kind[first + i] = kind;
+	  a->prot[first + i] = PROT_NONE;
 	  i++;
 	}
       /* Unmap (22, page -1), then give the pages back (21, page -1).  */
       if (nu)
-	pmp_list (22, unmap, nu);
+	pmp_list (a, 22, unmap, nu);
       if (ng)
-	pmp_list (21, give, ng);
+	pmp_list (a, 21, give, ng);
     }
 }
 
 /* A free run of N pages, or -1.  */
 static int
-pmp_find (unsigned n)
+pmp_find (struct pmp *a, unsigned n)
 {
   unsigned run = 0;
-  for (unsigned p = 0; p < pmp_pages; p++)
+  for (unsigned p = 0; p < a->pages; p++)
     {
-      run = pmp_kind[p] == PG_FREE ? run + 1 : 0;
+      run = a->kind[p] == PG_FREE ? run + 1 : 0;
       if (run == n)
 	return (int) (p + 1 - n);
     }
@@ -407,9 +452,15 @@ pmp_find (unsigned n)
 void *
 __pmp_mmap (void *addr, size_t len, int prot, int flags)
 {
-  if (!(flags & MAP_ANON) || (flags & MAP_SHARED) || !len)
+  /* W34: MAP_SHARED|MAP_ANON too.  Nothing else can reach an anonymous
+     mapping (there is no descriptor to open it by, and RISC OS has no
+     fork that would share it), so it is the same as a private one here;
+     in ARMEABISupport it left a "mmap#N" area behind for good.  */
+  if (!(flags & MAP_ANON) || !len)
     return (void *) -2;
-  if ((flags & MAP_FIXED) && !pmp_holds (addr, len))
+  flags &= ~MAP_SHARED;
+  struct pmp *a = NULL;
+  if ((flags & MAP_FIXED) && !(a = pmp_holds (addr, len)))
     return (void *) -2;
   if (!(flags & MAP_FIXED) && !pmp_open ())
     return (void *) -2;
@@ -417,7 +468,7 @@ __pmp_mmap (void *addr, size_t len, int prot, int flags)
   unsigned n = (len + PAGE - 1) / PAGE;
   void *result = (void *) -1;
   __pthread_disable_ints ();
-  int first;
+  int first = -1;
   if (flags & MAP_FIXED)
     {
       if ((size_t) addr & (PAGE - 1))
@@ -425,23 +476,32 @@ __pmp_mmap (void *addr, size_t len, int prot, int flags)
 	  __pthread_enable_ints ();
 	  return (void *) __set_errno (EINVAL);
 	}
-      first = ((char *) addr - pmp_base) / PAGE;
+      first = ((char *) addr - a->base) / PAGE;
       /* A new mapping replaces what was there: old contents go.  */
-      pmp_release (first, n, PG_RESERVED);
+      pmp_release (a, first, n, PG_RESERVED);
     }
   else
-    first = pmp_find (n);
+    {
+      for (int i = 0; i < pmp_count && first < 0; i++)
+	{
+	  a = &pmps[i];
+	  first = pmp_find (a, n);
+	}
+      /* W34: full, or bigger than an area: another area.  */
+      if (first < 0 && (a = pmp_add (n + 256)) != NULL)
+	first = pmp_find (a, n);
+    }
   if (first >= 0)
     {
       for (unsigned k = 0; k < n; k++)
-	if (pmp_kind[first + k] == PG_FREE)
-	  pmp_kind[first + k] = PG_RESERVED;
+	if (a->kind[first + k] == PG_FREE)
+	  a->kind[first + k] = PG_RESERVED;
       /* PROT_NONE: address space only, no memory behind it.  */
-      if (prot == PROT_NONE || pmp_commit (first, n, prot))
-	result = pmp_base + (size_t) first * PAGE;
+      if (prot == PROT_NONE || pmp_commit (a, first, n, prot))
+	result = a->base + (size_t) first * PAGE;
       else
 	{
-	  pmp_release (first, n, PG_FREE);
+	  pmp_release (a, first, n, PG_FREE);
 	  errno = ENOMEM;
 	}
     }
@@ -456,16 +516,17 @@ __pmp_mmap (void *addr, size_t len, int prot, int flags)
 int
 __pmp_munmap (void *addr, size_t len, int *result)
 {
-  if (!pmp_holds (addr, len))
+  struct pmp *a = pmp_holds (addr, len);
+  if (!a)
     return 0;
   if ((size_t) addr & (PAGE - 1))
     {
       *result = __set_errno (EINVAL);
       return 1;
     }
-  unsigned first = ((char *) addr - pmp_base) / PAGE;
+  unsigned first = ((char *) addr - a->base) / PAGE;
   __pthread_disable_ints ();
-  pmp_release (first, (len + PAGE - 1) / PAGE, PG_FREE);
+  pmp_release (a, first, (len + PAGE - 1) / PAGE, PG_FREE);
   __pthread_enable_ints ();
   *result = 0;
   return 1;
@@ -474,13 +535,14 @@ __pmp_munmap (void *addr, size_t len, int *result)
 int
 __pmp_mprotect (void *addr, size_t len, int prot, int *result)
 {
-  if (!pmp_holds (addr, len))
+  struct pmp *a = pmp_holds (addr, len);
+  if (!a)
     return 0;
-  unsigned first = ((char *) addr - pmp_base) / PAGE;
+  unsigned first = ((char *) addr - a->base) / PAGE;
   unsigned n = (len + PAGE - 1) / PAGE;
   __pthread_disable_ints ();
   for (unsigned k = 0; k < n; k++)
-    if (pmp_kind[first + k] == PG_FREE)
+    if (a->kind[first + k] == PG_FREE)
       {
 	__pthread_enable_ints ();
 	*result = __set_errno (ENOMEM);
@@ -496,24 +558,24 @@ __pmp_mprotect (void *addr, size_t len, int prot, int *result)
       unsigned run = 0;
       for (unsigned k = 0; k < n && ok; k++)
 	{
-	  if (pmp_kind[first + k] != PG_MAPPED)
+	  if (a->kind[first + k] != PG_MAPPED)
 	    continue;
 	  list[run][0] = first + k;
 	  list[run][1] = (unsigned) -1;
 	  list[run][2] = 0;
-	  pmp_prot[first + k] = PROT_NONE;
-	  pmp_kind[first + k] = PG_HIDDEN;
+	  a->prot[first + k] = PROT_NONE;
+	  a->kind[first + k] = PG_HIDDEN;
 	  if (++run == BATCH)
 	    {
-	      ok = pmp_list (22, list, run);
+	      ok = pmp_list (a, 22, list, run);
 	      run = 0;
 	    }
 	}
       if (ok && run)
-	ok = pmp_list (22, list, run);
+	ok = pmp_list (a, 22, list, run);
     }
   else
-    ok = pmp_commit (first, n, prot);
+    ok = pmp_commit (a, first, n, prot);
   __pthread_enable_ints ();
   *result = ok ? 0 : __set_errno (ENOMEM);
   return 1;
@@ -546,38 +608,39 @@ int
 __pmp_mremap (void *addr, size_t old_len, size_t new_len, int may_move,
 	      void **result)
 {
-  if (!pmp_holds (addr, old_len))
+  struct pmp *a = pmp_holds (addr, old_len);
+  if (!a)
     return 0;
   if ((size_t) addr & (PAGE - 1) || !new_len)
     {
       *result = (void *) __set_errno (EINVAL);
       return 1;
     }
-  unsigned first = ((char *) addr - pmp_base) / PAGE;
+  unsigned first = ((char *) addr - a->base) / PAGE;
   unsigned old_n = (old_len + PAGE - 1) / PAGE;
   unsigned new_n = (new_len + PAGE - 1) / PAGE;
-  int prot = pmp_prot[first];
+  int prot = a->prot[first];
   __pthread_disable_ints ();
   if (new_n <= old_n)
     {
-      pmp_release (first + new_n, old_n - new_n, PG_FREE);
+      pmp_release (a, first + new_n, old_n - new_n, PG_FREE);
       *result = addr;
       __pthread_enable_ints ();
       return 1;
     }
   /* Grow in place if the pages after it are free.  */
   unsigned k = old_n;
-  while (k < new_n && first + k < pmp_pages && pmp_kind[first + k] == PG_FREE)
+  while (k < new_n && first + k < a->pages && a->kind[first + k] == PG_FREE)
     k++;
   if (k == new_n)
     {
       for (k = old_n; k < new_n; k++)
-	pmp_kind[first + k] = PG_RESERVED;
-      if (prot == PROT_NONE || pmp_commit (first + old_n, new_n - old_n, prot))
+	a->kind[first + k] = PG_RESERVED;
+      if (prot == PROT_NONE || pmp_commit (a, first + old_n, new_n - old_n, prot))
 	*result = addr;
       else
 	{
-	  pmp_release (first + old_n, new_n - old_n, PG_FREE);
+	  pmp_release (a, first + old_n, new_n - old_n, PG_FREE);
 	  *result = (void *) __set_errno (ENOMEM);
 	}
       __pthread_enable_ints ();
@@ -605,16 +668,29 @@ __pmp_mremap (void *addr, size_t old_len, size_t new_len, int may_move,
   return 1;
 }
 
-/* At exit (from __munmap_all): the area and its handler go.  */
+/* At exit (from __munmap_all, also after a fatal signal): the areas and
+   their handler go.  */
 void
 __pmp_mmap_exit (void)
 {
   if (pmp_state <= 0)
     return;
   pmp_state = -1;
-  /* Removing a PMP releases its pages (OS_DynamicArea 1).  */
-  _swix (OS_DynamicArea, _INR (0, 1), 1, pmp_area);
-  pmp_area = -1;
+  /* W36: every page is mapped out and given back (OS_DynamicArea 22 and
+     21, page -1), and the pool's size taken back to 0 (23), before the
+     area is removed.  Removing a PMP that still had pages didn't give
+     them back on RISC OS on Linux (ROM 5.31-30): each run of a program
+     lost all the memory its mappings held (a Pi went from 784 MB free to
+     2 MB in a few runs of a test claiming 340 MB).  */
+  for (int i = 0; i < pmp_count; i++)
+    {
+      struct pmp *a = &pmps[i];
+      pmp_release (a, 0, a->pages, PG_FREE);
+      if (a->phys_max)
+	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
+      _swix (OS_DynamicArea, _INR (0, 1), 1, a->area);
+    }
+  pmp_count = 0;
   if (pmp_handler)
     _swix (OS_Module, _INR (0, 2), 7, 0, pmp_handler);
   pmp_handler = NULL;

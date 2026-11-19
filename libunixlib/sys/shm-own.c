@@ -612,7 +612,43 @@ __unixlib_shm_own_exit (void)
     {
       int area = head->area;
       void *code = head->handler;
+      unsigned pages = head->pages, phys_max = head->phys_max;
       head->magic = 0;
+      /* W36: give every claimed page back (mapped out with 22, released
+	 with 21), shrink the pool to nothing (23), then remove the area:
+	 removing a PMP that still had pages didn't give them back on RISC
+	 OS on Linux.  The bitmap is copied first: it's in the area.  */
+      size_t map_bytes = (pages + 7) / 8;
+      unsigned char *map = malloc (map_bytes);
+      if (map)
+	{
+	  memcpy (map, page_map, map_bytes);
+	  unsigned list[BATCH][3];
+	  unsigned run = 0;
+	  for (unsigned p = 0; p <= pages; p++)
+	    {
+	      if (p < pages && (map[p >> 3] & (1 << (p & 7))))
+		{
+		  list[run][0] = p;
+		  list[run][1] = (unsigned) -1;
+		  list[run][2] = 0;
+		  run++;
+		}
+	      if (run && (run == BATCH || p == pages))
+		{
+		  int *at = (int *) list;
+		  int left = run;
+		  _swix (OS_DynamicArea, _INR (0, 3), 22, area, at, left);
+		  for (unsigned k = 0; k < run; k++)
+		    list[k][1] = (unsigned) -1;
+		  _swix (OS_DynamicArea, _INR (0, 3), 21, area, at, left);
+		  run = 0;
+		}
+	    }
+	  free (map);
+	  if (phys_max)
+	    _swix (OS_DynamicArea, _INR (0, 2), 23, area, -(int) phys_max);
+	}
       _swix (OS_DynamicArea, _INR (0, 1), 1, area);
       _swix (OS_Module, _INR (0, 2), 7, 0, code);
     }
