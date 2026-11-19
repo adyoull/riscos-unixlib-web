@@ -286,8 +286,8 @@ mmap_set_prot (void *result, size_t size, int prot, int fill_prot)
 }
 
 /* mmap, and mmap64 for offsets up to 4GB-1.  */
-void *
-__mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
+static void *
+mmap_offset32_1 (void *addr, size_t len, int prot, int flags, int fd,
 		 unsigned long offset)
 {
   struct ul_global *gbl = &__ul_global;
@@ -520,8 +520,8 @@ __mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
 
 /* Deallocate any mapping for the region starting at ADDR and extending LEN
    bytes.  Returns 0 if successful, -1 for errors (and sets errno).  */
-int
-munmap (void * addr, size_t len)
+static int
+munmap_1 (void * addr, size_t len)
 {
   PTHREAD_UNSAFE
 
@@ -604,8 +604,8 @@ munmap (void * addr, size_t len)
 /* Change the memory protection of the region starting at ADDR and
    extending LEN bytes to PROT.  Returns 0 if successful, -1 for errors
    (and sets errno).  */
-int
-mprotect (void * addr __attribute__ ((__unused__)),
+static int
+mprotect_1 (void * addr __attribute__ ((__unused__)),
 	  size_t len __attribute__ ((__unused__)),
 	  int prot __attribute__ ((__unused__)))
 {
@@ -720,8 +720,8 @@ msync (void * addr, size_t len, int syncflags)
 
 /* Advise the system about particular usage patterns the program follows
    for the region starting at ADDR and extending LEN bytes.  */
-int
-madvise (void * addr, size_t len, int advice)
+static int
+madvise_1 (void * addr, size_t len, int advice)
 {
   const struct ul_global *gbl = &__ul_global;
 
@@ -756,8 +756,8 @@ madvise (void * addr, size_t len, int advice)
    from ADDR.  The return value is the actual mapping address chosen or
    (void *) -1 for errors (in which case `errno' is set).  */
 
-void *
-mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+static void *
+mremap_1 (void * addr, size_t old_len, size_t new_len, int may_move)
 {
   {
     void *own;
@@ -1593,4 +1593,62 @@ __armeabi_open_shared (const char *ux_file, int oflag, int mode)
 	     ARMEABISUPPORT_FILEOP_OPEN, ro_file, oflag & ~O_SHAREDFILE, mode,
 	     &fd);
   return err ? fd_error (err) : fd;
+}
+
+/* W38: *Set UnixLib$MMapTrace 1: every mmap, munmap, mprotect, madvise
+   and mremap with its arguments and result on stderr (finding what maps
+   over a program's code or stack).  */
+static int
+mmap_trace_on (void)
+{
+  static int state = -1;
+  if (state < 0)
+    state = getenv ("UnixLib$MMapTrace") != NULL;
+  return state;
+}
+
+#define MMAP_TRACE(...) \
+  do { if (mmap_trace_on ()) { int e_ = errno; \
+       fprintf (stderr, "UnixLib mmap trace: " __VA_ARGS__); errno = e_; } } while (0)
+
+void *
+__mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
+		 unsigned long offset)
+{
+  void *r = mmap_offset32_1 (addr, len, prot, flags, fd, offset);
+  MMAP_TRACE ("mmap %p %zu prot %d flags 0x%x fd %d off %lu -> %p\n",
+	      addr, len, prot, flags, fd, offset, r);
+  return r;
+}
+
+int
+munmap (void * addr, size_t len)
+{
+  int r = munmap_1 (addr, len);
+  MMAP_TRACE ("munmap %p %zu -> %d\n", addr, len, r);
+  return r;
+}
+
+int
+mprotect (void * addr, size_t len, int prot)
+{
+  int r = mprotect_1 (addr, len, prot);
+  MMAP_TRACE ("mprotect %p %zu prot %d -> %d\n", addr, len, prot, r);
+  return r;
+}
+
+int
+madvise (void * addr, size_t len, int advice)
+{
+  int r = madvise_1 (addr, len, advice);
+  MMAP_TRACE ("madvise %p %zu advice %d -> %d\n", addr, len, advice, r);
+  return r;
+}
+
+void *
+mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+{
+  void *r = mremap_1 (addr, old_len, new_len, may_move);
+  MMAP_TRACE ("mremap %p %zu %zu %d -> %p\n", addr, old_len, new_len, may_move, r);
+  return r;
 }

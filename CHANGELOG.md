@@ -19,6 +19,9 @@ How to release: docs/MAINTAINING.md.
   blocks, twice): passes on the Pi; it passes with web16 too, as the heap
   grows into further heap areas first, so it checks malloc past the heap
   still works rather than reproducing the old failure.
+- **W38: `*Set UnixLib$MMapTrace 1`** (`sys/mman-armeabi.c`): every mmap,
+  munmap, mprotect, madvise and mremap with its arguments and result on
+  stderr, for finding what maps over a program's code or stack.
 - `tests/riscos/mmclean.c` (Obey MMClean): lists, and with `remove` takes
   away, "UnixLib mmap" areas left by programs that ended without UnixLib's
   exit, in W36's order (pages mapped out, given back, pool shrunk, area

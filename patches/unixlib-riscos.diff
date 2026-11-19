@@ -279,7 +279,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..6733f482 100644
+index 53fe31ce..f702ae35 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -287,17 +287,17 @@ index 53fe31ce..6733f482 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.10-web16, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.10-web17, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..c90e77ea 100644
+index 7775d561..0d7fbe78 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                           UnixLib 5.0.3.10-web16
++                           UnixLib 5.0.3.10-web17
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -11060,10 +11060,10 @@ index 14d4f3ee..e5ecfb54 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 00000000..c82ad805
+index 00000000..2bd957cf
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,697 @@
+@@ -0,0 +1,711 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area (W29).
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -11225,10 +11225,19 @@ index 00000000..c82ad805
 +  if (pages < pmp_default_pages)
 +    pages = pmp_default_pages;
 +
-+  /* Bookkeeping: two bytes a page, from the heap.  */
-+  unsigned char *kind = calloc (pages, 2);
-+  if (!kind)
++  /* W37: bookkeeping, two bytes a page, from the RMA, not the heap.
++     malloc comes here (sysmalloc -> mmap) when its heap is full; a
++     calloc here then went back into malloc -> mmap -> pmp_add until the
++     stack overflowed (WebKit 2.52's jsc at ~520 MB on ROL).  The guard
++     stops any other way back in: that mmap fails with ENOMEM.  */
++  static int adding;
++  if (adding)
 +    return NULL;
++  unsigned char *kind;
++  if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6, pages * 2, &kind))
++    return NULL;
++  memset (kind, 0, pages * 2);
++  adding = 1;
 +
 +  char name[40];
 +  if (pmp_count)
@@ -11247,13 +11256,15 @@ index 00000000..c82ad805
 +	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
 +	     pmp_handler, 0, name, phys, &area, &base, &max))
 +    {
-+      free (kind);
++      _swix (OS_Module, _INR (0, 2), 7, 0, kind);
++      adding = 0;
 +      return NULL;
 +    }
 +  if (!base || (unsigned) max < PAGE)
 +    {
 +      _swix (OS_DynamicArea, _INR (0, 1), 1, area);
-+      free (kind);
++      _swix (OS_Module, _INR (0, 2), 7, 0, kind);
++      adding = 0;
 +      return NULL;
 +    }
 +
@@ -11266,6 +11277,7 @@ index 00000000..c82ad805
 +  a->phys_max = phys;
 +  a->kind = kind;
 +  a->prot = kind + pages;
++  adding = 0;
 +  return a;
 +}
 +
@@ -11755,6 +11767,8 @@ index 00000000..c82ad805
 +      if (a->phys_max)
 +	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
 +      _swix (OS_DynamicArea, _INR (0, 1), 1, a->area);
++      _swix (OS_Module, _INR (0, 2), 7, 0, a->kind);
++      a->kind = a->prot = NULL;
 +    }
 +  pmp_count = 0;
 +  if (pmp_handler)
