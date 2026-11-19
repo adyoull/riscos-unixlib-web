@@ -19,6 +19,11 @@ How to release: docs/MAINTAINING.md.
   blocks, twice): passes on the Pi; it passes with web16 too, as the heap
   grows into further heap areas first, so it checks malloc past the heap
   still works rather than reproducing the old failure.
+- `tests/riscos/mmclean.c` (Obey MMClean): lists, and with `remove` takes
+  away, "UnixLib mmap" areas left by programs that ended without UnixLib's
+  exit, in W36's order (pages mapped out, given back, pool shrunk, area
+  removed). Used on the Pi for six areas (about 17 MB) left by jsc runs
+  that NativeSupport had corrupted (see the web browser's notes).
 - `tests/emu/ticker_test.py`: the copied ticker routines may take the 640
   bytes ticker_code has had since W17 (the check still said 476, so `make
   check` failed since W17 with unicorn installed).
