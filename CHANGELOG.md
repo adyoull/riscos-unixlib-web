@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.10-web17 (unreleased, experimental, browser only)
+
+- **W37: no malloc -> mmap -> calloc recursion when the heap is full**
+  (`sys/mman-pmp.c`). When malloc's heap can't grow it maps memory, and a
+  new own mmap area took its bookkeeping (two bytes a page) from calloc,
+  which went back into malloc -> mmap -> a new area -> calloc until the
+  stack overflowed ("UnixLib detected stack overflow"; WebKit 2.52's jsc
+  near the end of ROL's application space, ~520 MB). The bookkeeping now
+  comes from the RMA (OS_Module 6, freed with the area at exit), and a
+  guard makes any other way back in fail with ENOMEM. Test
+  `tests/riscos/heapfulltest.c` (heap capped at 8 MB, 200 MB of 64 KB
+  blocks, twice): passes on the Pi; it passes with web16 too, as the heap
+  grows into further heap areas first, so it checks malloc past the heap
+  still works rather than reproducing the old failure.
+- `tests/emu/ticker_test.py`: the copied ticker routines may take the 640
+  bytes ticker_code has had since W17 (the check still said 476, so `make
+  check` failed since W17 with unicorn installed).
+
 ## 5.0.3.10-web16 (unreleased, experimental, browser only)
 
 - **W36: the memory of UnixLib's own areas is given back at exit**

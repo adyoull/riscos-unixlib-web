@@ -375,7 +375,7 @@ def test_copy(build):
     syms = symbols(obj)
     code = text(obj)
     lo, hi = syms["__pthread_call_every_code"], syms["__pthread_call_every_code_end"]
-    check(hi - lo <= 476, "UnixLib's routines fit in 476 bytes (%d)" % (hi - lo))
+    check(hi - lo <= 640, "UnixLib's routines fit in ticker_code, 640 bytes since W17 (%d)" % (hi - lo))
     offs = [int.from_bytes(code[hi + 4 * i:hi + 4 * i + 4], "little") for i in range(4)]
     m = Machine()
     block = new_block(m, RAM + 0x5004, 0x1234560)   # odd place on purpose

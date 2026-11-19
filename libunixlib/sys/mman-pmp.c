@@ -159,10 +159,19 @@ pmp_add (unsigned pages)
   if (pages < pmp_default_pages)
     pages = pmp_default_pages;
 
-  /* Bookkeeping: two bytes a page, from the heap.  */
-  unsigned char *kind = calloc (pages, 2);
-  if (!kind)
+  /* W37: bookkeeping, two bytes a page, from the RMA, not the heap.
+     malloc comes here (sysmalloc -> mmap) when its heap is full; a
+     calloc here then went back into malloc -> mmap -> pmp_add until the
+     stack overflowed (WebKit 2.52's jsc at ~520 MB on ROL).  The guard
+     stops any other way back in: that mmap fails with ENOMEM.  */
+  static int adding;
+  if (adding)
     return NULL;
+  unsigned char *kind;
+  if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6, pages * 2, &kind))
+    return NULL;
+  memset (kind, 0, pages * 2);
+  adding = 1;
 
   char name[40];
   if (pmp_count)
@@ -181,13 +190,15 @@ pmp_add (unsigned pages)
 	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
 	     pmp_handler, 0, name, phys, &area, &base, &max))
     {
-      free (kind);
+      _swix (OS_Module, _INR (0, 2), 7, 0, kind);
+      adding = 0;
       return NULL;
     }
   if (!base || (unsigned) max < PAGE)
     {
       _swix (OS_DynamicArea, _INR (0, 1), 1, area);
-      free (kind);
+      _swix (OS_Module, _INR (0, 2), 7, 0, kind);
+      adding = 0;
       return NULL;
     }
 
@@ -200,6 +211,7 @@ pmp_add (unsigned pages)
   a->phys_max = phys;
   a->kind = kind;
   a->prot = kind + pages;
+  adding = 0;
   return a;
 }
 
@@ -689,6 +701,8 @@ __pmp_mmap_exit (void)
       if (a->phys_max)
 	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
       _swix (OS_DynamicArea, _INR (0, 1), 1, a->area);
+      _swix (OS_Module, _INR (0, 2), 7, 0, a->kind);
+      a->kind = a->prot = NULL;
     }
   pmp_count = 0;
   if (pmp_handler)
