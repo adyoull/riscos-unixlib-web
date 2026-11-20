@@ -1216,6 +1216,7 @@ unix_src = \
 	unix/ul_isatty.c \
 	unix/ispipe.c \
 	unix/ul_lseek.c \
+	unix/pread.c \
 	unix/lstat.c \
 	unix/mkdir.c \
 	unix/nice.c \

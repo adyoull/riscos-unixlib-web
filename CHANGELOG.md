@@ -45,6 +45,16 @@ How to release: docs/MAINTAINING.md.
   The callback now notes such a pc in a 256-entry ring
   (`__pthread_prof_ring`, only while a profile is being made), and the next
   sample takes them in at one tick each. For profiling WebKit's JIT code.
+- **W41: `pread`, `pwrite` (and `pread64`, `pwrite64`)** (`unix/pread.c`,
+  `__fspread`/`__fspwrite` in `unix/dev.c`, `<unistd.h>`). UnixLib had
+  none, so programs did lseek, read, lseek back, which another thread can
+  break (WebKit 2.52's Skia reads font files that way from several
+  threads). OS_GBPB 3/1 at the offset with the file pointer read first and
+  put back, the thread switcher held off meanwhile; a position remembered
+  past the extent (W28) is left alone. RISC OS files only (pipes, sockets:
+  ESPIPE), negative offset EINVAL, pwrite past the end fills with zeros.
+  Test `tests/riscos/preadtest.c`: passes on the Pi (ROL 5.31-30),
+  including three threads at random offsets beside a sequential reader.
 - `tests/riscos/mmclean.c` (Obey MMClean): lists, and with `remove` takes
   away, "UnixLib mmap" areas left by programs that ended without UnixLib's
   exit, in W36's order (pages mapped out, given back, pool shrunk, area
