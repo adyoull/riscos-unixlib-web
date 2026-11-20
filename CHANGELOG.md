@@ -37,6 +37,14 @@ How to release: docs/MAINTAINING.md.
   natively no SWI-and-divide per read. Found with WebKit's JSCOnly jsc,
   where the clock was 10-20% of EarleyBoyer and RayTrace (WebKit's own
   fallback read CLOCK_REALTIME for its monotonic time; fixed in WebKit).
+- **W40: the profiler sees code outside the program** (`pthread/context.c`,
+  `signal/_signal.s`). `UnixLib$Profile` took a sample only when the
+  ticker's callback could switch threads, which it refuses when the
+  interrupted pc is outside the program (JIT code in an mmap area, shared
+  library or ROM code): that time landed on the next sample in the program.
+  The callback now notes such a pc in a 256-entry ring
+  (`__pthread_prof_ring`, only while a profile is being made), and the next
+  sample takes them in at one tick each. For profiling WebKit's JIT code.
 - `tests/riscos/mmclean.c` (Obey MMClean): lists, and with `remove` takes
   away, "UnixLib mmap" areas left by programs that ended without UnixLib's
   exit, in W36's order (pages mapped out, given back, pool shrunk, area

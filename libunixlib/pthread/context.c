@@ -100,6 +100,19 @@ struct prof_entry { unsigned pc, lr, up[3], weight, count; };
 #define PROF_SIZE 16384			/* a power of two */
 static struct prof_entry *prof_table;
 static unsigned prof_last, prof_dropped, prof_total;
+
+/* 2026 (W40): ticks the callback can't switch at, because the interrupted
+   pc is outside the program (JIT code in an mmap area, shared library
+   code, ROM code in user mode): signal/_signal.s (return_quickly) puts the
+   pc here when "enabled" is set, and prof_sample takes them in at the next
+   switch, one tick each.  Before, their time landed on that next sample.  */
+struct __pthread_prof_ring
+{
+  volatile unsigned enabled, head;
+  volatile unsigned pc[256];
+};
+struct __pthread_prof_ring __pthread_prof_ring;
+static unsigned prof_ring_tail;
 static char prof_name[200];
 
 static void
@@ -109,6 +122,7 @@ prof_write (void)
   if (t == NULL)
     return;
   prof_table = NULL;			/* no more samples */
+  __pthread_prof_ring.enabled = 0;
   FILE *f = fopen (prof_name, "w");
   if (f == NULL)
     return;
@@ -133,21 +147,59 @@ __pthread_prof_init (void)
   sprintf (prof_name, "%s%d", name, (int) getpid ());
   _swix (OS_ReadMonotonicTime, _OUT(0), &prof_last);
   prof_table = t;
+  prof_ring_tail = __pthread_prof_ring.head;
+  __pthread_prof_ring.enabled = 1;
   atexit (prof_write);
+}
+
+static void
+prof_add (unsigned pc, unsigned lr, const unsigned up[3], unsigned weight)
+{
+  struct prof_entry *t = prof_table;
+  unsigned h = (pc * 2654435761u) ^ (lr * 40503u) ^ (up[0] * 2246822519u)
+	       ^ (up[1] * 3266489917u) ^ (up[2] * 668265263u);
+  for (int probe = 0; probe < 32; probe++)
+    {
+      struct prof_entry *e = &t[(h + probe) & (PROF_SIZE - 1)];
+      if (e->count == 0
+	  || (e->pc == pc && e->lr == lr && e->up[0] == up[0]
+	      && e->up[1] == up[1] && e->up[2] == up[2]))
+	{
+	  e->pc = pc;
+	  e->lr = lr;
+	  e->up[0] = up[0];
+	  e->up[1] = up[1];
+	  e->up[2] = up[2];
+	  e->weight += weight;
+	  e->count++;
+	  return;
+	}
+    }
+  prof_dropped += weight;
 }
 
 static void
 prof_sample (const struct __pthread_saved_context *context)
 {
-  struct prof_entry *t = prof_table;
   unsigned now, pc = (unsigned) context->r[15] & ~1u,
 	   lr = (unsigned) context->r[14] & ~1u;
   if (_swix (OS_ReadMonotonicTime, _OUT(0), &now))
     return;
+  /* The ticks noted outside the program since the last switch.  */
+  static const unsigned none[3] = { 0, 0, 0 };
+  unsigned head = __pthread_prof_ring.head, outside = head - prof_ring_tail;
+  if (outside > 256)
+    {
+      prof_dropped += outside - 256;
+      prof_ring_tail = head - 256;
+      outside = 256;
+    }
+  for (; prof_ring_tail != head; prof_ring_tail++)
+    prof_add (__pthread_prof_ring.pc[prof_ring_tail & 255] & ~1u, 0, none, 1);
   unsigned weight = now - prof_last;
   prof_last = now;
-  if (weight == 0)
-    weight = 1;
+  prof_total += outside;
+  weight = weight > outside ? weight - outside : 1;
   prof_total += weight;
   /* Who called: the first three words on the thread's stack that could
      be return addresses into the program (within 128 MB of this
@@ -169,26 +221,7 @@ prof_sample (const struct __pthread_saved_context *context)
 	  up[found++] = v;
       }
   }
-  unsigned h = (pc * 2654435761u) ^ (lr * 40503u) ^ (up[0] * 2246822519u)
-	       ^ (up[1] * 3266489917u) ^ (up[2] * 668265263u);
-  for (int probe = 0; probe < 32; probe++)
-    {
-      struct prof_entry *e = &t[(h + probe) & (PROF_SIZE - 1)];
-      if (e->count == 0
-	  || (e->pc == pc && e->lr == lr && e->up[0] == up[0]
-	      && e->up[1] == up[1] && e->up[2] == up[2]))
-	{
-	  e->pc = pc;
-	  e->lr = lr;
-	  e->up[0] = up[0];
-	  e->up[1] = up[1];
-	  e->up[2] = up[2];
-	  e->weight += weight;
-	  e->count++;
-	  return;
-	}
-    }
-  prof_dropped += weight;
+  prof_add (pc, lr, up, weight);
 }
 
 /* Round robin scheduler.
