@@ -9609,7 +9609,7 @@ index cdee4d5a..f0d1cdbf 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..e5ecfb54 100644
+index 14d4f3ee..96cc60f5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 @@ -5,30 +5,72 @@
@@ -9842,8 +9842,8 @@ index 14d4f3ee..e5ecfb54 100644
 +}
 +
 +/* mmap, and mmap64 for offsets up to 4GB-1.  */
-+void *
-+__mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
++static void *
++mmap_offset32_1 (void *addr, size_t len, int prot, int flags, int fd,
 +		 unsigned long offset)
  {
    struct ul_global *gbl = &__ul_global;
@@ -10069,7 +10069,7 @@ index 14d4f3ee..e5ecfb54 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,7 +515,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,16 +515,47 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -10078,7 +10078,11 @@ index 14d4f3ee..e5ecfb54 100644
  }
  
  /* Deallocate any mapping for the region starting at ADDR and extending LEN
-@@ -179,6 +525,37 @@ munmap (void * addr, size_t len)
+    bytes.  Returns 0 if successful, -1 for errors (and sets errno).  */
+-int
+-munmap (void * addr, size_t len)
++static int
++munmap_1 (void * addr, size_t len)
  {
    PTHREAD_UNSAFE
  
@@ -10142,7 +10146,16 @@ index 14d4f3ee..e5ecfb54 100644
  	}
      }
  
-@@ -232,8 +611,15 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -225,15 +604,22 @@ munmap (void * addr, size_t len)
+ /* Change the memory protection of the region starting at ADDR and
+    extending LEN bytes to PROT.  Returns 0 if successful, -1 for errors
+    (and sets errno).  */
+-int
+-mprotect (void * addr __attribute__ ((__unused__)),
++static int
++mprotect_1 (void * addr __attribute__ ((__unused__)),
+ 	  size_t len __attribute__ ((__unused__)),
+ 	  int prot __attribute__ ((__unused__)))
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -10206,7 +10219,7 @@ index 14d4f3ee..e5ecfb54 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,10 +691,29 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,24 +691,49 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -10239,7 +10252,16 @@ index 14d4f3ee..e5ecfb54 100644
  
    return fail ? __set_errno (EIO) : 0;
  }
-@@ -312,6 +728,12 @@ madvise (void * addr, size_t len, int advice)
+ 
+ /* Advise the system about particular usage patterns the program follows
+    for the region starting at ADDR and extending LEN bytes.  */
+-int
+-madvise (void * addr, size_t len, int advice)
++static int
++madvise_1 (void * addr, size_t len, int advice)
+ {
+   const struct ul_global *gbl = &__ul_global;
+ 
    if ((size_t)addr & (gbl->pagesize - 1))
      return __set_errno (EINVAL);
  
@@ -10252,9 +10274,14 @@ index 14d4f3ee..e5ecfb54 100644
    int fd;
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
-@@ -337,6 +759,12 @@ madvise (void * addr, size_t len, int advice)
- void *
- mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -334,9 +756,15 @@ madvise (void * addr, size_t len, int advice)
+    from ADDR.  The return value is the actual mapping address chosen or
+    (void *) -1 for errors (in which case `errno' is set).  */
+ 
+-void *
+-mremap (void * addr, size_t old_len, size_t new_len, int may_move)
++static void *
++mremap_1 (void * addr, size_t old_len, size_t new_len, int may_move)
  {
 +  {
 +    void *own;
@@ -10516,7 +10543,7 @@ index 14d4f3ee..e5ecfb54 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +1056,541 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +1056,599 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }
@@ -11057,6 +11084,64 @@ index 14d4f3ee..e5ecfb54 100644
 +	     ARMEABISUPPORT_FILEOP_OPEN, ro_file, oflag & ~O_SHAREDFILE, mode,
 +	     &fd);
 +  return err ? fd_error (err) : fd;
++}
++
++/* W38: *Set UnixLib$MMapTrace 1: every mmap, munmap, mprotect, madvise
++   and mremap with its arguments and result on stderr (finding what maps
++   over a program's code or stack).  */
++static int
++mmap_trace_on (void)
++{
++  static int state = -1;
++  if (state < 0)
++    state = getenv ("UnixLib$MMapTrace") != NULL;
++  return state;
++}
++
++#define MMAP_TRACE(...) \
++  do { if (mmap_trace_on ()) { int e_ = errno; \
++       fprintf (stderr, "UnixLib mmap trace: " __VA_ARGS__); errno = e_; } } while (0)
++
++void *
++__mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
++		 unsigned long offset)
++{
++  void *r = mmap_offset32_1 (addr, len, prot, flags, fd, offset);
++  MMAP_TRACE ("mmap %p %zu prot %d flags 0x%x fd %d off %lu -> %p\n",
++	      addr, len, prot, flags, fd, offset, r);
++  return r;
++}
++
++int
++munmap (void * addr, size_t len)
++{
++  int r = munmap_1 (addr, len);
++  MMAP_TRACE ("munmap %p %zu -> %d\n", addr, len, r);
++  return r;
++}
++
++int
++mprotect (void * addr, size_t len, int prot)
++{
++  int r = mprotect_1 (addr, len, prot);
++  MMAP_TRACE ("mprotect %p %zu prot %d -> %d\n", addr, len, prot, r);
++  return r;
++}
++
++int
++madvise (void * addr, size_t len, int advice)
++{
++  int r = madvise_1 (addr, len, advice);
++  MMAP_TRACE ("madvise %p %zu advice %d -> %d\n", addr, len, advice, r);
++  return r;
++}
++
++void *
++mremap (void * addr, size_t old_len, size_t new_len, int may_move)
++{
++  void *r = mremap_1 (addr, old_len, new_len, may_move);
++  MMAP_TRACE ("mremap %p %zu %zu %d -> %p\n", addr, old_len, new_len, may_move, r);
++  return r;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
@@ -12769,10 +12854,10 @@ index 9b84e273..bcb94e66 100644
        if (s != NULL)
  	s[0] = '\0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c b/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
-index 99271055..b6087eeb 100644
+index 99271055..6ae398bc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
-@@ -8,6 +8,197 @@
+@@ -8,6 +8,308 @@
  #include <internal/os.h>
  #include <internal/local.h>
  
@@ -12826,6 +12911,7 @@ index 99271055..b6087eeb 100644
 +#define IXSupport_LinuxSyscall 0x59EC0
 +#define LINUX_clock_gettime 263		/* ARM EABI, 32-bit time_t */
 +#define LINUX_clock_gettime64 403	/* the same with 64-bit time (kernels without 32-bit time calls) */
++#define LINUX_CLOCK_REALTIME 0
 +#define LINUX_CLOCK_MONOTONIC 1
 +
 +static int hr_state;			/* 0 = unknown, 1 = HAL, 2 = Linux, -1 = centiseconds */
@@ -12836,20 +12922,25 @@ index 99271055..b6087eeb 100644
 +static int linux_call = LINUX_clock_gettime;
 +
 +static int
-+linux_now (unsigned int *sec, unsigned int *nsec)
++linux_clock (int clock, unsigned int *sec, unsigned int *nsec)
 +{
 +  union { struct { int32_t tv_sec, tv_nsec; } t32;
 +	  struct { int64_t tv_sec, tv_nsec; } t64; } ts;
 +  int result;
++#ifdef UNIXLIB_TEST_NO_LINUX_CLOCK
++  /* tests/riscos/rttest-native: the native ways on RISC OS on Linux.  */
++  (void) clock; (void) sec; (void) nsec; (void) result; (void) ts;
++  return 0;
++#endif
 +  /* IXSupport_LinuxSyscall: r7 the call's number, r0-r6 its arguments,
 +     r0 its result (negative: -errno).  */
 +  if (_swix (IXSupport_LinuxSyscall, _INR(0,1)|_IN(7)|_OUT(0),
-+	     LINUX_CLOCK_MONOTONIC, &ts, linux_call, &result) != NULL)
++	     clock, &ts, linux_call, &result) != NULL)
 +    return 0;
 +  if (result == -38 /* ENOSYS */ && linux_call == LINUX_clock_gettime)
 +    {
 +      linux_call = LINUX_clock_gettime64;
-+      return linux_now (sec, nsec);
++      return linux_clock (clock, sec, nsec);
 +    }
 +  if (result != 0)
 +    return 0;
@@ -12868,6 +12959,8 @@ index 99271055..b6087eeb 100644
 +  *nsec = (unsigned int) ts.t32.tv_nsec;
 +  return 1;
 +}
++
++#define linux_now(sec, nsec) linux_clock (LINUX_CLOCK_MONOTONIC, sec, nsec)
 +
 +static int
 +hr_init (void)
@@ -12967,10 +13060,142 @@ index 99271055..b6087eeb 100644
 +  return (uint64_t) sec * 1000000000u + nsec;
 +}
 +
++/* W39: the time of day without OS_Word 14 each time.  OS_Word 14 and
++   the conversion (64-bit divisions) cost ~8 us a read under RISC OS on
++   Linux; JavaScript's Date.now and new Date() read it all the time (2.6%
++   of Octane's EarleyBoyer just for the harness's timing).  Now:
++
++   - On RISC OS on Linux (where the monotonic clock is Linux's), one call
++     to Linux's clock_gettime (CLOCK_REALTIME): the same time RISC OS
++     shows (UTC), nanosecond resolution.
++   - Otherwise the monotonic clock plus an offset, taken from OS_Word 14
++     at the first read and checked again once a second (so a change to
++     the clock shows within a second).  The offset is only changed when it
++     moves by 2 cs or more, so the time of day doesn't wobble by a
++     centisecond at each check.
++
++   Returns -1 if OS_Word 14 fails (as before).  */
++static int
++realtime_slow (unsigned int *sec_out, unsigned int *nsec_out)
++{
++  unsigned int buf[2];
++  buf[0] = 3;
++  if (_kernel_osword (14, (int *)buf) < 0)
++    return -1;
++
++  /* Convert RISC OS time to Unix time (with csec resolution).  */
++  __int64_t csec = __cvt_riscos_time_csec (((__int64_t)(buf[1] & 0xFF) << 32)
++					   + buf[0]);
++  __int64_t sec = csec / 100;
++  int cs = (int) (csec % 100);
++  if (cs < 0)
++    {
++      cs += 100;
++      sec -= 1;
++    }
++  *sec_out = (unsigned int) sec;
++  *nsec_out = (unsigned int) cs * 10000000u;
++  return 0;
++}
++
++static int rt_valid;			/* offset known */
++static unsigned int rt_off_sec, rt_off_nsec;	/* real - monotonic */
++static unsigned int rt_checked;		/* monotonic second of the last check */
++
++int
++__ul_realtime_now (unsigned int *sec_out, unsigned int *nsec_out)
++{
++  unsigned int msec, mnsec, sec, nsec, off_sec, off_nsec;
++
++  if (hr_init () == 2 && linux_clock (LINUX_CLOCK_REALTIME, sec_out, nsec_out))
++    return 0;
++
++  monotonic_now (&msec, &mnsec);
++  HR_LOCK ();
++  int valid = rt_valid && msec - rt_checked < 1;
++  off_sec = rt_off_sec;
++  off_nsec = rt_off_nsec;
++  HR_UNLOCK ();
++
++  if (!valid)
++    {
++      unsigned int rsec, rnsec;
++      if (realtime_slow (&rsec, &rnsec) < 0)
++	return -1;
++      monotonic_now (&msec, &mnsec);
++      /* new offset = real - monotonic (unsigned arithmetic wraps right).  */
++      unsigned int nsec_new, sec_new = rsec - msec;
++      if (rnsec >= mnsec)
++	nsec_new = rnsec - mnsec;
++      else
++	{
++	  nsec_new = rnsec + 1000000000u - mnsec;
++	  sec_new--;
++	}
++      /* Difference from the old offset, in ns, if small.  */
++      int keep = 0;
++      if (rt_valid)
++	{
++	  long long d = ((long long) (int) (sec_new - off_sec)) * 1000000000ll
++			+ (long long) nsec_new - (long long) off_nsec;
++	  keep = d > -20000000ll && d < 20000000ll;
++	}
++      HR_LOCK ();
++      if (!keep)
++	{
++	  rt_off_sec = off_sec = sec_new;
++	  rt_off_nsec = off_nsec = nsec_new;
++	}
++      rt_checked = msec;
++      rt_valid = 1;
++      HR_UNLOCK ();
++    }
++
++  sec = msec + off_sec;
++  nsec = mnsec + off_nsec;
++  if (nsec >= 1000000000u)
++    {
++      nsec -= 1000000000u;
++      sec++;
++    }
++  *sec_out = sec;
++  *nsec_out = nsec;
++  return 0;
++}
++
  int
  clock_gettime (clockid_t clk_id, struct timespec *tp)
  {
-@@ -39,11 +230,10 @@ clock_gettime (clockid_t clk_id, struct timespec *tp)
+@@ -17,33 +319,21 @@ clock_gettime (clockid_t clk_id, struct timespec *tp)
+   switch (clk_id)
+     {
+       case CLOCK_REALTIME:
+-        {
+-	  unsigned int buf[2];
+-	  buf[0] = 3;
+-	  if (_kernel_osword (14, (int *)buf) < 0)
++	{
++	  unsigned int sec, nsec;
++	  if (__ul_realtime_now (&sec, &nsec) < 0)
+ 	    return -1;
+-
+-	  /* Convert RISC OS time to Unix time (with csec resolution).  */
+-	  __int64_t csec = __cvt_riscos_time_csec (((__int64_t)(buf[1] & 0xFF) << 32)
+-						   + buf[0]);
+-	  tp->tv_sec = csec / 100;
+-	  tp->tv_nsec = csec % 100;
+-	  if (tp->tv_nsec < 0)
+-	    {
+-	      tp->tv_nsec = 100 + tp->tv_nsec;
+-	      tp->tv_sec -= 1;
+-	    }
+-	  tp->tv_nsec *= 10000000;
+-          break;
+-        }
++	  tp->tv_sec = (time_t) sec;
++	  tp->tv_nsec = (long) nsec;
++	  break;
++	}
  
        case CLOCK_MONOTONIC:
  	{
@@ -12986,6 +13211,46 @@ index 99271055..b6087eeb 100644
  	  break;
  	}
  
+diff --git a/gcc4/recipe/files/gcc/libunixlib/time/gettod.c b/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
+index 03d77bb4..96726ab2 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
++++ b/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
+@@ -9,6 +9,8 @@
+ #include <internal/os.h>
+ #include <internal/local.h>
+ 
++extern int __ul_realtime_now (unsigned int *sec, unsigned int *nsec);
++
+ /* The `gettimeofday' function returns the current date and time in
+    the `struct timeval' structure indicated by TP.  Information about
+    the time zone is returned in the structure pointed at TZP.  If the
+@@ -34,22 +36,11 @@ gettimeofday (struct timeval *tv, struct timezone *tz)
+   if (tv == NULL)
+     return __set_errno (EINVAL);
+ 
+-  unsigned buf[2];
+-  buf[0] = 3;
+-  if (_kernel_osword (14, buf) < 0)
++  unsigned int sec, nsec;
++  if (__ul_realtime_now (&sec, &nsec) < 0)	/* W39: time/clk_gettime.c */
+     return -1;
+-
+-  /* Convert RISC OS time to Unix time (with csec resolution).  */
+-  __int64_t csec = __cvt_riscos_time_csec (((__int64_t)(buf[1] & 0xFF) << 32)
+-					   + buf[0]);
+-  tv->tv_sec = csec / 100;
+-  tv->tv_usec = csec % 100;
+-  if (tv->tv_usec < 0)
+-    {
+-      tv->tv_usec = 100 + tv->tv_usec;
+-      tv->tv_sec -= 1;
+-    }
+-  tv->tv_usec *= 10000;
++  tv->tv_sec = (time_t) sec;
++  tv->tv_usec = (suseconds_t) (nsec / 1000u);
+ 
+   if (tz != NULL)
+     {
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c b/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c
 index b08fb6d7..8b8c45b6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c

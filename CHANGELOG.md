@@ -22,6 +22,21 @@ How to release: docs/MAINTAINING.md.
 - **W38: `*Set UnixLib$MMapTrace 1`** (`sys/mman-armeabi.c`): every mmap,
   munmap, mprotect, madvise and mremap with its arguments and result on
   stderr, for finding what maps over a program's code or stack.
+- **W39: the time of day without OS_Word 14 each time** (`time/clk_gettime.c`,
+  `time/gettod.c`). `clock_gettime (CLOCK_REALTIME)` and `gettimeofday`
+  read OS_Word 14 and converted with two 64-bit divisions on every call.
+  Now, on RISC OS on Linux, one call to Linux's clock_gettime
+  (CLOCK_REALTIME); natively, the monotonic clock (W32) plus an offset
+  from OS_Word 14, checked once a second and changed only when it moves by
+  2 cs or more. Both give finer than centisecond resolution. Test
+  `tests/riscos/rttest.c` (agrees with OS_Word 14 at the start and after
+  3 s; 200000 reads never go back): passes on the Pi both ways (the native
+  way forced with `-DUNIXLIB_TEST_NO_LINUX_CLOCK`, a test-only switch).
+  On the Pi a read costs about the same as before under RISC OS on Linux
+  (OS_Word 14 itself is 1.5 us there); the gain is resolution, and
+  natively no SWI-and-divide per read. Found with WebKit's JSCOnly jsc,
+  where the clock was 10-20% of EarleyBoyer and RayTrace (WebKit's own
+  fallback read CLOCK_REALTIME for its monotonic time; fixed in WebKit).
 - `tests/riscos/mmclean.c` (Obey MMClean): lists, and with `remove` takes
   away, "UnixLib mmap" areas left by programs that ended without UnixLib's
   exit, in W36's order (pages mapped out, given back, pool shrunk, area
