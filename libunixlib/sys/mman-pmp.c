@@ -263,6 +263,18 @@ pmp_open (void)
   return 1;
 }
 
+/* W42: for malloc (stdlib/alloc.c): 1 if anonymous mmap is served from
+   this program's own area, so that large blocks can be mapped there and
+   given back when freed.  */
+int
+__pmp_available (void)
+{
+  __pthread_disable_ints ();
+  int ok = pmp_open ();
+  __pthread_enable_ints ();
+  return ok;
+}
+
 /* The area that holds [ADDR, ADDR+LEN), or NULL.  */
 static struct pmp *
 pmp_holds (const void *addr, size_t len)

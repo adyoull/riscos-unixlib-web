@@ -52,6 +52,11 @@
 /* Support multiple threads.  */
 #define USE_MALLOC_LOCK 1
 
+#ifdef __ARM_EABI__
+/* W42: 1 if mmap is served from UnixLib's own area (sys/mman-pmp.c) */
+extern int __pmp_available (void);
+#endif
+
 /*
   This is a version (aka dlmalloc) of malloc/free/realloc written by
   Doug Lea and released to the public domain.  Use, modify, and
@@ -1281,6 +1286,14 @@ void     public_mSTATs(void);
 
 #define M_MMAP_THRESHOLD      -3
 
+/* W42: 64 KB, not 256 KB: a long-running program (a web browser's
+   JavaScript heap) frees many blocks of 64-256 KB, and only mapped
+   blocks go back to RISC OS.  A mapping is whole pages, so at most
+   4 KB of the 64 KB is wasted.  */
+#if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_THRESHOLD)
+#define DEFAULT_MMAP_THRESHOLD (64 * 1024)
+#endif
+
 #ifndef DEFAULT_MMAP_THRESHOLD
 #define DEFAULT_MMAP_THRESHOLD (256 * 1024)
 #endif
@@ -1306,7 +1319,13 @@ void     public_mSTATs(void);
    Large blocks now come from the normal heap (the <prog>$Heap dynamic
    area), which UnixLib removes when the program exits.  */
 #if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_MAX)
-#define DEFAULT_MMAP_MAX       (0)
+/* W42: -1 = decide at the first large request: when UnixLib's own mmap
+   area is in use (sys/mman-pmp.c, W29), whose pages are given back by
+   munmap and which is removed when the program exits, large blocks are
+   mapped (and so given back to RISC OS when freed: the heap's dynamic
+   areas never shrink); with ARMEABISupport's mmap (*Set UnixLib$MMap
+   armeabi) they stay in the heap, as above.  */
+#define DEFAULT_MMAP_MAX       (-1)
 #endif
 
 #ifndef DEFAULT_MMAP_MAX
@@ -2441,6 +2460,13 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
     allocated mmapped regions, try to directly map this request
     rather than expanding top.
   */
+
+#if defined(__ARM_EABI__)
+  /* W42: see DEFAULT_MMAP_MAX */
+  if (av->n_mmaps_max < 0
+      && (CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold))
+    av->n_mmaps_max = __pmp_available () ? 65536 : 0;
+#endif
 
   if ((CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold) &&
       (av->n_mmaps < av->n_mmaps_max)) {

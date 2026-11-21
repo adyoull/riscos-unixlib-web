@@ -55,6 +55,16 @@ How to release: docs/MAINTAINING.md.
   ESPIPE), negative offset EINVAL, pwrite past the end fills with zeros.
   Test `tests/riscos/preadtest.c`: passes on the Pi (ROL 5.31-30),
   including three threads at random offsets beside a sequential reader.
+- **W42: malloc gives large blocks back to RISC OS** (`stdlib/alloc.c`,
+  `__pmp_available` in `sys/mman-pmp.c`). The heap's dynamic areas never
+  shrink, so a program kept the most it had ever used. With UnixLib's own
+  mmap area in use (W29), requests of 64 KB and over (was 256 KB, and off
+  for ARMEABI builds since ARMEABISupport's areas leaked) are mapped there
+  and `free` unmaps them, handing the pages back; with
+  `*Set UnixLib$MMap armeabi` they stay in the heap as before. Strada
+  (WebKit 2.52) on native RISC OS 5.31, Octane: the web task's heap areas
+  after the run 400 MB -> 174 MB, lowest free memory 511 MB -> 678 MB,
+  free afterwards 645 MB -> 851 MB.
 - `tests/riscos/mmclean.c` (Obey MMClean): lists, and with `remove` takes
   away, "UnixLib mmap" areas left by programs that ended without UnixLib's
   exit, in W36's order (pages mapped out, given back, pool shrunk, area
