@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <stdio.h>
+#include <unixlib/local.h>
 #include <errno.h>
 #include <time.h>
 #include <pthread.h>
@@ -138,8 +139,12 @@ prof_write (void)
 void
 __pthread_prof_init (void)
 {
-  const char *name = getenv ("UnixLib$Profile");
-  if (name == NULL || name[0] == '\0' || strlen (name) > sizeof (prof_name) - 16)
+  /* W43: from RISC OS itself: this runs before UnixLib has made the
+     program's environment (unix.c), when getenv finds nothing, so no
+     profile was ever started.  */
+  char buf[sizeof (prof_name) - 16];
+  const char *name = __getenv_from_os ("UnixLib$Profile", buf, sizeof (buf), NULL);
+  if (name == NULL || name[0] == '\0' || strlen (name) >= sizeof (buf) - 1)
     return;
   struct prof_entry *t = calloc (PROF_SIZE, sizeof (struct prof_entry));
   if (t == NULL)
@@ -149,7 +154,10 @@ __pthread_prof_init (void)
   prof_table = t;
   prof_ring_tail = __pthread_prof_ring.head;
   __pthread_prof_ring.enabled = 1;
-  atexit (prof_write);
+  /* W43: however the program ends: WebKit's processes leave by _exit,
+     which doesn't run atexit's functions, so they wrote no profile.  */
+  if (__unixlib_at_any_exit (prof_write) != 0)
+    atexit (prof_write);
 }
 
 static void

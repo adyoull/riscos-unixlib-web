@@ -7,6 +7,13 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.10-web17 (unreleased, experimental, browser only)
 
+- **W43: UnixLib$Profile works** (`pthread/context.c`). The variable was
+  read with getenv in `__pthread_prog_init`, before UnixLib has made the
+  program's environment, so it was never seen and no profile was ever
+  started; it's now read from RISC OS (`__getenv_from_os`). The profile is
+  also written however the program ends (`__unixlib_at_any_exit`, not
+  `atexit`): WebKit's processes leave by `_exit`. Samples are taken only
+  once the program has a second thread (the ticker starts then).
 - **W37: no malloc -> mmap -> calloc recursion when the heap is full**
   (`sys/mman-pmp.c`). When malloc's heap can't grow it maps memory, and a
   new own mmap area took its bookkeeping (two bytes a page) from calloc,
