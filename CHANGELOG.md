@@ -7,6 +7,16 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.10-web17 (unreleased, experimental, browser only)
 
+- **W44: shared memory table of 2048 objects** (`sys/shm-own.c`). W31's
+  area held 160 objects; a busy web page (YouTube's desktop site in
+  WebKit) had more than that alive at once, and the objects made after
+  that were ARMEABISupport's, which the other tasks, looking only in the
+  area, couldn't open: WebKit dropped the messages that carried them and
+  the page never loaded. The table now has 2048 (37 pages of head), the
+  area is "UnixLib shared memory 2" (version 2, so programs with the old
+  layout keep to their own), an object not found in the area is looked
+  for in ARMEABISupport's too, and the first time the table is full a
+  line says so on stderr.
 - **W43: UnixLib$Profile works** (`pthread/context.c`). The variable was
   read with getenv in `__pthread_prog_init`, before UnixLib has made the
   program's environment, so it was never seen and no profile was ever

@@ -25,9 +25,12 @@
    table below); mmap of it returns the object's address in the area.
 
    *Set UnixLib$Shm armeabi before a program starts gives the old way
-   (ARMEABISupport's); so does an area that can't be made or is full.  */
+   (ARMEABISupport's); so does an area that can't be made or is full.
+   An object not found here is looked for there too (W44), as one made
+   when the table was full is there.  */
 
 #include <errno.h>
+#include <stdio.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,11 +48,15 @@
 
 #define PAGE 4096u
 #define BATCH 64
-#define AREA_NAME "UnixLib shared memory"
+/* W44: version 2, a table of 2048 objects (160 filled up with a busy web
+   page: then new objects were ARMEABISupport's, which other programs,
+   looking here, couldn't open).  A new name, so that programs of either
+   version each find their own.  */
+#define AREA_NAME "UnixLib shared memory 2"
 #define MAGIC 0x48534C55u	/* "ULSH" */
-#define VERSION 1
-#define OBJECTS 160
-#define HEAD_PAGES 4		/* the head and the object table */
+#define VERSION 2
+#define OBJECTS 2048
+#define HEAD_PAGES 37		/* the head and the object table */
 #define MAP_PAGE HEAD_PAGES	/* the page-use bitmap */
 #define FIRST_DATA (MAP_PAGE + 1)
 #define AREA_MB 64
@@ -75,6 +82,8 @@ struct shm_head
   int ap;			/* access privilege for read/write pages */
   struct shm_object objects[OBJECTS];
 };
+_Static_assert (sizeof (struct shm_head) <= HEAD_PAGES * PAGE,
+		"the head doesn't fit in HEAD_PAGES");
 
 static int state;		/* 0 not tried, 1 in use, -1 not to be used */
 static struct shm_head *head;
@@ -372,7 +381,11 @@ __unixlib_shm_own_open (const char *name, int oflag, mode_t mode)
   if (object >= 0 && (oflag & O_CREAT) && (oflag & O_EXCL))
     result = __set_errno (EEXIST);
   else if (object < 0 && !(oflag & O_CREAT))
-    result = __set_errno (ENOENT);
+    {
+      /* W44: perhaps ARMEABISupport's (made while the table was full) */
+      __pthread_enable_ints ();
+      return -2;
+    }
   else
     {
       if (object < 0)
@@ -380,6 +393,14 @@ __unixlib_shm_own_open (const char *name, int oflag, mode_t mode)
 	  if (spare < 0)
 	    {
 	      __pthread_enable_ints ();
+	      static int said;
+	      if (!said)
+		{
+		  said = 1;
+		  fprintf (stderr, "UnixLib: the shared memory table is full "
+			   "(%d objects): ARMEABISupport's from now on\n",
+			   OBJECTS);
+		}
 	      return -2;	/* full: ARMEABISupport's */
 	    }
 	  object = spare;
