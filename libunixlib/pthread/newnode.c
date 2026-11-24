@@ -87,6 +87,7 @@ __pthread_new_node (pthread_t node)
   node->detachstate = PTHREAD_CREATE_JOINABLE;
   node->suspended = 0;
   node->fork_gone = 0;
+  node->urgent = 0;		/* W45 */
   node->joined = NULL;
   node->ret = NULL;
   node->mutex = NULL;
