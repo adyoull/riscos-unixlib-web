@@ -260,6 +260,43 @@ __pthread_context_switch (void)
       __pthread_ticker_recheck ();
   }
 
+  /* W45: an urgent thread that can run is chosen first, unless it is the
+     one that has just had its turn (then the round robin, so that it
+     can't keep the others out).  */
+  if (!__pthread_running_thread->urgent)
+    {
+      pthread_t t;
+
+      for (t = __pthread_thread_list; t != NULL; t = t->next)
+	{
+	  if (!t->urgent || t->suspended || t == __pthread_running_thread)
+	    continue;
+	  if (t->state == STATE_COND_TIMED_WAIT && t->cond != NULL
+	      && (int) ((unsigned long) clock ()
+			- (unsigned long) t->condtimeout) > 0)
+	    {
+	      t->state = STATE_RUNNING;
+	      if (t->cond->waiting == t)
+		t->cond->waiting = t->nextwait;
+	      else
+		{
+		  pthread_t w = t->cond->waiting;
+
+		  while (w && w->nextwait && w->nextwait != t)
+		    w = w->nextwait;
+		  if (w && w->nextwait)
+		    w->nextwait = w->nextwait->nextwait;
+		}
+	      t->cond = NULL;
+	    }
+	  if (t->state == STATE_RUNNING)
+	    {
+	      __pthread_running_thread = t;
+	      goto chosen;
+	    }
+	}
+    }
+
   pthread_t next = __pthread_running_thread->next;
 
   /* Loop around the list looking for a thread that is running.  */
@@ -350,6 +387,7 @@ __pthread_context_switch (void)
   while (__pthread_running_thread->state < STATE_RUNNING
 	 || __pthread_running_thread->suspended);
 
+chosen:
 #if ! __UNIXLIB_ERRNO_THREADED
   /* For a thread-based 'errno' we don't need this.  */
   errno = __pthread_running_thread->thread_errno;

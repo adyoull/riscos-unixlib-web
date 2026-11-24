@@ -115,6 +115,23 @@ pthread_suspend_thread(pthread_t thread)
   return 0;
 }
 
+/* W45: an urgent thread is switched to at the next context switch (within
+   a centisecond) whenever it can run, ahead of the round robin, so that a
+   thread that sleeps until something is due (a video's next picture)
+   wakes on time however many other threads are busy.  It must sleep (a
+   timed wait) most of the time: while it can run it is chosen at every
+   other switch.  Not portable.  */
+int
+pthread_set_urgent_np (pthread_t thread, int urgent)
+{
+  if (!thread)
+    return EINVAL;
+
+  thread->urgent = urgent ? 1 : 0;
+
+  return 0;
+}
+
 int
 pthread_resume_thread(pthread_t thread)
 {

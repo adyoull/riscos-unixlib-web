@@ -101,6 +101,9 @@ struct __pthread_thread
 
   /* Is the thread suspended.  */
   unsigned int suspended : 1;
+  /* W45: chosen first at a context switch when it can run (a thread that
+     must keep time: a video decoder).  */
+  unsigned int urgent : 1;
 
   /* 2026: in a fork () child, a thread other than the one that forked:
      it doesn't exist there (POSIX).  It is off the child's thread list,

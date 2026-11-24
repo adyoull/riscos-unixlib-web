@@ -7,6 +7,15 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.10-web17 (unreleased, experimental, browser only)
 
+- **W45: urgent threads** (`pthread/context.c`, `pthread/np.c`).
+  `pthread_set_urgent_np (thread, 1)` makes a thread the first choice at
+  every context switch (each centisecond) whenever it can run, including
+  a timed wait that has just run out; when it has just had its turn the
+  round robin carries on, so it can't keep the others out. For threads
+  that sleep until something is due: WebKit's video decoder thread, which
+  with many busy threads (a page's scripts, its compositor) woke late and
+  its pictures were dropped. Not in `<pthread.h>` yet (declare it:
+  `int pthread_set_urgent_np (pthread_t, int);`).
 - **W44: shared memory table of 2048 objects** (`sys/shm-own.c`). W31's
   area held 160 objects; a busy web page (YouTube's desktop site in
   WebKit) had more than that alive at once, and the objects made after
