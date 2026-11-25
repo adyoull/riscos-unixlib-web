@@ -1,4 +1,4 @@
-/* Host test for stdlib/mkdtemp.c (riscos-unixlib-web W5), using the
+/* Host test for stdlib/mkdtemp.c (H3, from riscos-unixlib-web W5), using the
    host's mktemp and mkdir.  */
 #include <errno.h>
 #include <stdio.h>

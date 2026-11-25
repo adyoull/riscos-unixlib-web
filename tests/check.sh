@@ -15,6 +15,16 @@ echo "== host tests: getservbyname_r and friends"
 tests/host/getserv/run.sh
 echo "== host tests: the services database"
 tests/host/services/run.sh
+echo "== host tests: mkdtemp"
+tests/host/mkdtemp/run.sh
+echo "== host tests: string compares and searches (against the old versions)"
+tests/host/strings/run.sh
+echo "== host tests: strtol and friends (against the old versions)"
+tests/host/strto/run.sh
+echo "== host tests: strstr, strrchr, strspn and friends (against the old versions)"
+tests/host/search/run.sh
+echo "== host tests: socketpair (loopback TCP)"
+tests/host/socketpair/run.sh
 echo "== host tests: eventfd counter"
 tests/host/eventfd/run.sh
 echo "== host tests: waiting inside a held call"
@@ -27,8 +37,6 @@ echo "== host tests: fread/fwrite short transfers"
 tests/host/stdio/run.sh
 echo "== host tests: committing stack pages (riscos-unixlib-web W1)"
 tests/host/stackcommit/run.sh
-echo "== host tests: mkdtemp (riscos-unixlib-web W5)"
-tests/host/mkdtemp/run.sh
 echo "== host tests: TaskIPC's logic, two processes (riscos-unixlib-web W7)"
 tests/host/taskipc/run.sh
 
@@ -70,6 +78,22 @@ echo "== emulator: fds of ARMEABISupport 1.05 and 1.08 (needs a build + unicorn)
 if [ -f build/work/build/.libs/libunixlib.a ] && [ -x "$GCCSDK_ENV/bin/arm-riscos-gnueabihf-gcc" ] &&
    python3 -c 'import unicorn' 2>/dev/null; then
   python3 tests/emu/fdop_test.py
+else
+  echo "SKIP (no build/work/build, cross toolchain or python3 unicorn module)"
+fi
+
+echo "== emulator: scanf length modifiers on the target (needs a build + unicorn)"
+if [ -f build/work/build/.libs/libunixlib.a ] && [ -x "$GCCSDK_ENV/bin/arm-riscos-gnueabihf-gcc" ] &&
+   python3 -c 'import unicorn' 2>/dev/null; then
+  python3 tests/emu/scanf_test.py
+else
+  echo "SKIP (no build/work/build, cross toolchain or python3 unicorn module)"
+fi
+
+echo "== emulator: memcpy, memmove, memset and bcopy, pages touched first (M3, B2; needs a build + unicorn)"
+if [ -f build/work/build/.libs/libunixlib.a ] && [ -x "$GCCSDK_ENV/bin/arm-riscos-gnueabihf-gcc" ] &&
+   python3 -c 'import unicorn' 2>/dev/null; then
+  python3 tests/emu/memtouch_test.py
 else
   echo "SKIP (no build/work/build, cross toolchain or python3 unicorn module)"
 fi

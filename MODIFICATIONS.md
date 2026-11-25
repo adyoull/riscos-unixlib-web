@@ -344,6 +344,20 @@ in under 2 s. Not yet run on RISC OS.
 doesn't do. That is long-standing behaviour, so it's left for a decision
 (section 8). `ITimer` re-installs its handler.
 
+### T6. A cheaper monotonic clock (`time/clk_gettime.c`) - commits `56de7bd`, `9f3d507`
+
+**Problem.** Found by riscos-unixlib-web (W32). `clock_gettime (CLOCK_MONOTONIC)`, and through `__ul_monotonic_ns` `nanosleep` and the timed waits, cost three SWIs and three 64-bit divisions a read. A browser's main loops read it thousands of times a second; on a Pi 4 under RISC OS on Linux it was 13% of a busy task's time.
+
+**Change.**
+- **Under RISC OS on Linux:** one call to Linux's own `clock_gettime (CLOCK_MONOTONIC)` through `IXSupport_LinuxSyscall` (32-bit syscall 263, or 403 where the kernel has no 32-bit time calls). Nanosecond resolution. Natively IXSupport isn't there, the SWI fails, and the HAL way is used.
+- **Natively:** the same reads as T1 (`OS_ReadMonotonicTime`, `HAL_CounterRead`, `OS_ReadMonotonicTime`), but the fraction of the centisecond is a multiply by a factor worked out once, and seconds and nanoseconds come from the centisecond count, so no divisions.
+- The way is chosen at the first read and kept for the program's life (the two count from different starts). The clock still never goes backwards (T4).
+- Review (5.0.3.11): if Linux's clock fails after it has worked, the last time is given and Linux tried again, instead of falling back to `clock ()`, whose different start would have stopped the clock.
+
+**Compatibility.** Only differences between readings are meaningful, as before; under RISC OS on Linux the clock now counts from Linux's start, not RISC OS's. `OS_ReadMonotonicTime` and `clock ()` are unchanged.
+
+**Verification.** Peer-reviewed. Pi test `Clock` (`tests/riscos/clocktest.c`): 200000 reads never go back, finer than a centisecond, keeps pace with `OS_ReadMonotonicTime` over 3 s, a 20 ms `nanosleep` takes 20 to 40 ms. In riscos-unixlib-web on a Pi 4 natively: 3.90 µs a read before, 1.70 µs after.
+
 ### A1. No `mmap` for large blocks on EABI (`stdlib/alloc.c`) - commit `98a9287`
 
 **Problem.** `malloc` served large requests with `mmap`. On EABI each mapping
@@ -638,6 +652,17 @@ program calling all four with `-Werror=implicit-function-declaration` and links 
 strict `-std=c99 -Wall -Werror` program with its own static `strnlen`. The
 first fails with the old header.
 
+### H3. `mkdtemp` (new `stdlib/mkdtemp.c`, `include/stdlib.h`, `Makefile.am`) - commit `5edae6c`
+
+POSIX.1-2008 `mkdtemp` was missing. `mktemp` picks a name and `mkdir`
+makes it with mode 0700; EEXIST means try again (up to 100 times); a
+template not ending in XXXXXX is EINVAL. Declared for `_GNU_SOURCE`,
+X/Open and POSIX.1-2008 (the review added the last). From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W5. A
+program with its own `mkdtemp` (gnulib) keeps it: the library's is linked
+only when nothing else defines it. New interface: libtool 10:0:5.
+**Verification.** Peer-reviewed. Host test `tests/host/mkdtemp` (8
+checks); Pi test `SockPair`.
+
 ### M1. `rename()` and file types (`stdio/rename.c`)
 
 **Problem.** Reported by the GTK port (2026-11-03, RISC OS 5.31-6 test
@@ -737,6 +762,73 @@ checks over a fake file that extends on OS_Args 1 as RISC OS does): seek
 24 in an empty file, read, SEEK_CUR, write, SEEK_END, a file growing past
 the position, a full disc, the exec flush, close. Pi test `LSeek`: every check ok and PASS on the
 owner's Pi (native RISC OS, 5.0.3.9-rc1, 2026-11-11).
+
+### M3. memcpy and setjmp touch fresh pages before 64-byte VFP transfers (`string/_memcpymove-v7l.s`, `sys/_jmp.s`, new `incl-local/internal/firsttouch.s`) - commit `32616df`
+
+**Problem.** Reported by riscos-mesa (2026-11-25), on a Pi 4 with RISC OS 5.31 and ARMEABISupport 1.08:
+- About 4 runs in 30 of a GL test died at start-up with "Fatal signal received: EMT trap. Unixlib detected that ARMEABISupport could not handle an abort".
+- Each was at Mesa's first shader compile. The backtraces stop in `blake3_compress_subtree_wide` (which calls memcpy and memset) and in `ttn_compile_init`, about 8 KB down the main stack.
+
+**The cause.**
+- ARMEABISupport maps a stack page in only when it is first touched. (So is an mmap page given back with `madvise` `MADV_DONTNEED`/`MADV_FREE`. Ordinary mmap memory is claimed and mapped when it is allocated, and so is malloc's: its heap is a dynamic area, and blocks of 256 KB and more come from mmap and mremap.)
+- With 1.07 and later on a kernel with AbortTrap, it then completes the access that touched the page by copying the data itself.
+- Its copy (`aborttrap_handler__storeop`/`__loadop` in `abort-asm.s`) has a table of 15 words, so it handles at most 60 bytes. A longer transfer jumps outside the table: in SVC mode, the program dies with an abort or with "could not handle an abort".
+- **memcpy, memmove and mempcpy** of 64 bytes or more move 64 bytes at a time with `VLDM`/`VSTM {d0-d7}` (ROOL's arm-mem code). So whenever such an instruction was the first touch of a page, the program died.
+- **setjmp's** `VSTMIA {d8-d15}` is 64 bytes too.
+
+**Measured on the Pi** (`stkprobe`: a single instruction as the first touch of a page 256 KB down a new thread's stack, library 5.0.3.11-rc7):
+
+| First touch | Result |
+|---|---|
+| `STR`, `STM`, `STRD`, `LDR` | survives |
+| `VSTR`, `VLDR` | survives |
+| `VSTM` of 32 bytes | survives |
+| `VSTM` of 60 bytes (`{s0-s14}`) | survives |
+| NEON `VST1`/`VLD1` of 16 bytes | survives |
+| memset of 64 bytes | survives |
+| `VSTM {d0-d7}` (64 bytes) | Segmentation fault in SVC mode inside ARMEABISupport, r4 = 64 |
+| memcpy of 64 bytes | Segmentation fault in SVC mode inside ARMEABISupport, r4 = 64 |
+
+**Change.**
+- **memcpy, memmove and mempcpy, for 64 bytes or more:** first one ARM `LDRB` of the first and the last byte of the destination and of the source. Beyond 4 KB, also one of every page in between.
+- **setjmp:** an `LDRB` of both ends of the 64 bytes it is about to store with `VSTMIA`.
+- **How this fixes it:** an ordinary load maps the page in the usual way, so the 64-byte transfer finds it mapped.
+- **Loads only:** nothing is written, so another thread's data can't be overwritten.
+- **Only the blocks' own pages are touched,** so nothing faults that the copy itself wouldn't. The loop works out the last page from the block's last byte, so it can't wrap at the top of memory.
+- **Left unchanged:**
+  - copies under 64 bytes, whose largest transfer is 32 bytes;
+  - memcpy's own `VPUSH {d8-d9}` (16 bytes);
+  - memset, which stores 32 bytes at a time.
+
+**Cost.**
+- Copies under 64 bytes: 2 instructions more.
+- Longer copies: about 10 more. In the emulator that is 79 -> 89 instructions for 64 bytes, and 391 -> 401 for 4 KB.
+
+**Not covered.** GCC saves `d8-d15` with a 64-byte `VPUSH` in the prologue of functions that use them. If that push is the first touch of a stack page, the same failure follows, in any program and with any UnixLib. Only ARMEABISupport can fix that (a copy of any length), or a stack committed in advance (riscos-unixlib-web W1/W14).
+
+**Verification.**
+- **Peer-reviewed.** The review's register harness also checked r4-r11, d8-d15 and sp after every call: 24548 checks.
+- **Emulator test `tests/emu/memtouch_test.py`** (14116 checks), on the built library:
+  - results for sizes 0-299 and up to 20000 at many alignments, with memmove and bcopy overlapping both ways;
+  - blocks flush against unmapped memory;
+  - pages mapped on first touch, where a first touch by an instruction moving more than 60 bytes is refused, as ARMEABISupport does, for memcpy into and out of fresh pages, memmove, bcopy, memset and setjmp.
+  - The 5.0.3.11-rc7 library fails the fresh-page part (memcpy of 64 bytes and more, setjmp) and the bcopy part.
+- **Pi test `FirstTouch`** (`tests/riscos/ftouchtest.c`):
+  - memcpy, memmove, memset, mempcpy and bcopy into fresh stack pages of a thread with a 4 MB stack, for 1 to 9000 bytes at four offsets in the page, and reading out of fresh pages;
+  - new anonymous mmap memory (mapped at mmap time, so a check that nothing changed there);
+  - setjmp with its jmp_buf running into a fresh page.
+  - The first version (stack pages only) passed on the owner's Pi 4 with this change: 232 checks.
+
+### B2. bcopy copies the right way (`string/_memcpymove-v7l.s`) - commit `d32060c`
+
+**Problem.**
+- **The bug:** in the EABI build, `bcopy (src, dest, n)` was a second name for `memcpy (dest, src, n)`. It copied from its second argument to its first, the wrong way, and didn't allow the blocks to overlap.
+- **Where it came from:** GCCSDK's `_memcpymove-v7l.s`. The non-EABI `_memcpy.s` always swapped the arguments.
+- **Found** while working on M3.
+
+**Change.** bcopy swaps its first two arguments and goes to memmove.
+
+**Verification.** `tests/emu/memtouch_test.py` checks bcopy against the expected copy, overlapping both ways (the old one fails). The Pi test `FirstTouch` checks the same on the Pi.
 
 ### N1. `getservbyname_r`, `getservbyport_r`, `getservent_r` (new `netlib/getserv_r.c`, `Makefile.am`)
 
@@ -871,6 +963,27 @@ What the callers do:
 - `errno`.
 
 The old code crashes on the blank line.
+
+### N3. `socketpair` works on RISC OS's Internet stack (`netlib/ul_socketpair.c`) - commit `eeb9813`
+
+**Problem.** It bound a listener to 0.0.0.0, connected to that from a
+non-blocking socket and gave up on EINPROGRESS (which a non-blocking
+connect normally gives), so it never worked.
+
+**Change.** A listener on 127.0.0.1, a non-blocking connect, accept, then
+the client's side checked (writable, SO_ERROR); both ends blocking again,
+with TCP_NODELAY. Each wait is at most 5 s (ETIMEDOUT). The accepted
+connection must be from our client's port. Only SOCK_STREAM
+(EOPNOTSUPP otherwise); AF_INET and AF_UNIX (RISC OS has no Unix domain
+sockets, so AF_UNIX gets loopback TCP too); other families EAFNOSUPPORT.
+From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W8 (2026-10-22); the review added the accept timeout, the
+port check and TCP_NODELAY, which are new here.
+
+**Compatibility.** `socketpair` used to fail every time, so programs that
+fall back to pipes on failure now get a socket pair. One passing
+descriptors over it (SCM_RIGHTS) would fail later instead. **Verification.**
+Peer-reviewed. Host test `tests/host/socketpair` (on Linux's stack); Pi
+test `SockPair` (to run).
 
 ### P1. `sched_get_priority_min` / `sched_get_priority_max` (new `sched/sched_prio.c`, `include/sched.h`) - commit `04408eb`
 
@@ -1019,6 +1132,326 @@ the main thread ran at full speed with a thread in `sem_wait`; 100000
 waits and posts took 363 ms; a SIGALRM handler's post ended a wait with
 every thread waiting (396 ms). riscos-mesa's SDL and OpenAL tests are to
 follow.
+
+### P8. `pthread_rwlock_init` no longer says EBUSY (`pthread/rwlock.c`) - commit `66f2a07`
+
+**Problem.** GLib's `g_rw_lock` aborts when `pthread_rwlock_init` fails,
+and UnixLib failed it with EBUSY whenever the memory's type word read like
+a lock already: memory from malloc often holds a freed lock's words.
+
+**Change.** The check is gone (POSIX leaves initialising a lock twice
+undefined and EBUSY optional). It now matches `pthread_mutex_init`, which
+never had one. From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W11 (2026-11-01).
+
+**Compatibility.** Re-initialising a lock that is in use drops its
+waiters instead of EBUSY (undefined in POSIX); nothing in UnixLib relied on
+EBUSY. **Verification.** Peer-reviewed. Pi test `RwLock`.
+
+### P9. `pthread_suspend_thread` really stops the thread (`pthread/context.c`, `include/pthread.h`) - commit `e635a10`
+
+**Problem.** The scheduler's `continue` for a suspended thread went to the
+do-while's test, which looked only at the state, so a suspended thread
+(still running) was scheduled anyway; GCCSDK's UnixLib has the same bug.
+
+**Change.** The loop's test checks `suspended` too. `<pthread.h>` declares
+`struct mcontext` at file scope, so `pthread_get_thread_registers` takes
+the same type as `<ucontext.h>`'s `mcontext_t` (no warning). From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W3
+(WebKit's garbage collector, 2026-10-21).
+
+**Compatibility.** Programs that never suspend are unchanged (the flag is
+always 0). A program that suspends a thread and then waits for something
+only that thread can do now gets the scheduler's "Deadlocked" error
+instead of the thread carrying on; a suspended thread in a timed wait
+times out only once resumed. **Verification.** Peer-reviewed. Pi test
+`Suspend`.
+
+### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
+
+**Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.
+
+**Cause.** The loop that measures the control-character-terminated string tested `*prefix`, the first character, which never changes, instead of `*end_prefix`. The same line is in GCCSDK.
+
+**Change.** Test `*end_prefix` (Rob Heaton's one-word fix).
+
+**Performance and behaviour.** No cost. Without a prefix nothing changes; with one, the program now starts.
+
+**Verification.** `tests/host/prefix` (4 checks):
+- a control-character-terminated prefix;
+- an empty one;
+- none;
+- the `Prefix$Dir` fallback.
+
+The old code hangs the test (or, as built with optimisation, crashes it). Not yet run on RISC OS with `*Prefix` set.
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (582889d) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### I1. The program's `.fini_array` runs at exit (`stdlib/atexit.c`, `sys/_syslib.s`, `vscript`) - commit `e7e7f6c`
+
+**Problem.** Found and fixed by Rob Heaton (riscos-gcc16, his report 22). Confirmed in our tree, where `_syslib.s` said "FIXME: what about FINI_ARRAY?". crt0 passes the bounds of the program's `.fini_array` (`CRT1_FINI_ARRAY_START`/`_END`), but nothing called its functions. So:
+- C functions marked `__attribute__ ((destructor))` never ran;
+- libgcov's exit hook never ran, so a program built with `--coverage` or `-fprofile-generate` never wrote its `.gcda` file;
+- crtstuff's `__do_global_dtors_aux` never ran.
+
+C++ static destructors were unaffected: on EABI they are registered with `__cxa_atexit` as the constructors run.
+
+**Change** (Rob Heaton's patch):
+- `__main` registers `__run_fini_array` with `atexit ()` before the program's `_init` and `.init_array` run.
+- At exit it calls the array last entry first, skipping NULL and -1 entries.
+- So it runs after the atexit () functions and the static destructors the constructors registered, as glibc's `__libc_csu_fini` does.
+- `__register_fini_array` is internal (`vscript` local).
+
+**Behaviour.** This is the one deliberate behaviour change in this batch: destructor functions in a program and the libraries linked into it now run at exit, as on every other platform. A library destructor that misbehaves would now show at exit. The ports should be checked once by quitting them normally.
+
+**Dynamically and mixed-linked programs (checked in 5.0.3.11).** ld-riscos (`boot1.c`) runs the init and fini arrays of shared libraries only and leaves the executable's to crt0, so nothing runs twice. Shared libraries' finalisers are registered earlier, so they run after the executable's array, the right order.
+
+**Also from the third review.** A vfork child that calls `exit ()` (rather than `_exit ()`) after a failed exec now runs the parent's destructor functions too, as it already ran its C++ static destructors; that is the child's bug, as on Linux. `_fini` runs before the array rather than after; crti/crtn's `_fini` is empty.
+
+**Performance.** None outside exit.
+
+**Verification.** New Pi test `FiniArray` (`tests/riscos/finitest.cc`, C++). The exit order must be atexit, the static destructor, then two destructor functions (the default and priority 101), with a C++ exception thrown and caught before. It prints `ASFL` and PASS; `main` prints a line first, so a missing "exit order" line is a FAIL. The built test's `.fini_array` was checked: [priority 101, `__do_global_dtors_aux`, default], run last first. Pi test to run (5.0.3.11-rc1).
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (d31a6ea, f478d18) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### P3. `pthread_once` without one global hold (`pthread/once.c`) - commit `e7c4b40`
+
+**Problem.** Found by Rob Heaton (riscos-gcc16, his report 10): `std::async` deadlocked. Confirmed in our tree. One mutex, shared by every `pthread_once_t`, was held for the whole of the init routine. An init routine that waits for another thread which itself calls `pthread_once`, even on a different object, deadlocked. libstdc++'s `future::get` does that (`call_once (thread::join)` while the other thread runs `call_once (set result)`).
+
+**Change.** Rob Heaton's design:
+- Each `pthread_once_t` has a state: 0 = not run, 1 = done (as before), 2 = running.
+- The mutex only guards the state, and is not held while the init routine runs.
+- Callers that find the routine running wait on a condition variable.
+- A cancelled init routine (`pthread_exit`, or cancellation) resets the state and wakes the waiters, so the next call runs it again, as POSIX requires.
+
+Two differences from his patch:
+- **A fast path:** an object already done returns at once without taking the mutex. That is cheaper than before.
+- **No `-fexceptions`:** his version also undoes the state when a C++ exception leaves the init routine. That needs this file compiled with `-fexceptions`, which would pull the C++ unwinder into every C program that uses `pthread_once`. So exceptions are handled as before, i.e. not.
+
+**Performance and behaviour.** Faster for the common already-done case; otherwise the same work. `pthread_once_t` is unchanged (an `int`, 0 to start, 1 when done). While the routine runs it holds 2, where it used to stay 0; only code that reads the object directly would see that.
+
+**Verification.** New Pi test `Once` (`tests/riscos/oncetest.c`) covers:
+- an init routine that starts and joins a thread which calls `pthread_once` (the old library stops with "Deadlocked");
+- three callers of one slow init routine: one run, and all return after it;
+- a cancelled init routine, which runs again.
+
+Third review (5.0.3.11): an init routine that calls `pthread_once` on its own object (undefined in POSIX) used to run again recursively; now it waits for itself, which stops with "Deadlocked" when other threads exist and never returns in a single-threaded program.
+
+Pi test to run (5.0.3.11-rc1).
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (0f0d7b9) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### P4. `pthread_cond_timedwait`: exact deadlines, wrap-safe, no lost signal (`pthread/cond.c`, `pthread/context.c`) - commit `30af876`
+
+**Problem.** Found by Rob Heaton (riscos-gcc16, his report 11); confirmed in our tree.
+- **CLOCK_REALTIME:** the deadline was `abstime − time ()` with `time ()` in whole seconds, so every wait overran by up to a second.
+- **CLOCK_MONOTONIC:** the absolute `abstime` was added to `clock ()` as if it were a duration.
+
+Two more problems found in reviewing his patch:
+- **Signed comparison:** the scheduler (`context.c`) and `pthread_cond_timedwait` compared `clock () > condtimeout` as signed numbers. They were wrong across the wrap of the centisecond clock, and his capped deadline (`clock ()` + up to 10⁹ cs) would have timed out at once after about 132 days of uptime.
+- **Lost signal:** a thread signalled just before its deadline but scheduled after it returned `ETIMEDOUT` (the code compared the clock again), so the signal was lost.
+
+**Change.**
+- **Deadline:** Rob Heaton's `cond_deadline`:
+  - the remaining time is taken on the condition variable's own clock (`clock_gettime`) and rounded up to whole centiseconds;
+  - an invalid `abstime` fails with nothing changed; a passed one gives `ETIMEDOUT` after letting go of the mutex for a moment and taking it again, as the old code and glibc do (third review: a caller polling with a deadline of "now", such as `SDL_CondWaitTimeout (c, m, 0)`, would otherwise never let the thread that changes its condition have the mutex; 5.0.3.4-rc1 returned with it still held);
+  - waits are capped at 10⁷ s.
+- **Comparison:** the scheduler compares `(int) ((unsigned long) clock () − (unsigned long) condtimeout) > 0`, so the subtraction itself can't overflow.
+- **Timed out or signalled:** when the scheduler ends a wait for its deadline it clears the thread's `cond`, and `pthread_cond_timedwait` reports `ETIMEDOUT` only then. A signal leaves `cond` set.
+
+**Peer review additions.**
+- **No other thread yet:** with no thread started, nothing can signal and the scheduler doesn't run, so `pthread_cond_wait`/`timedwait` return at once (a spurious wakeup, which POSIX allows). Before, the thread was put on the wait list and left there, and the next wait linked it to itself. Nothing in the library waits on a condition variable before threads exist except `sigwait`, which already looped.
+- (5.0.3.4-rc1 also changed `pthread_cancel` to wake a thread in a condition wait, for its semaphores (P5). Not taken: 5.0.3.6's semaphores (P7) wait in slices and see a cancellation themselves.)
+
+**Performance and behaviour.** Timed waits end when asked. No extra cost per switch (one subtraction instead of a comparison).
+- An `abstime` with `tv_nsec` outside 0 to 999,999,999 now gives `EINVAL`, as POSIX says; before it was used as given.
+- A wait longer than 10⁷ s (about 115.7 days) returns `ETIMEDOUT` after 10⁷ s.
+
+**With 5.0.3.6's semaphores (P7).** They use the same `STATE_COND_TIMED_WAIT`, `condtimeout` and `cond` fields; the signed comparison gives them the same answers (and makes their waits wrap-safe), and they take themselves off their queue whether or not the scheduler cleared `cond`.
+
+**Verification.** Pi test `TimedWait` (`tests/riscos/twtest.c`; its semaphore checks now exercise P7):
+- a 300 ms wait on each clock must time out after 29–40 cs;
+- a passed deadline gives `ETIMEDOUT` at once;
+- a signal after 100 ms with a 2 s deadline returns 0.
+
+It starts a dummy thread first, so that these waits go through the scheduler. Pi test to run (5.0.3.11-rc1).
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (8a95094, ec05e2d) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### C2. `sysconf`: the `_SC_` names after `_SC_PAGE_SIZE` get values of their own; one processor (`include/unistd.h`, `unix/sysconf.c`) - commit `a37d09b`
+
+**Problem.** Found and fixed by Rob Heaton (riscos-gcc16, his report 13); confirmed in our tree.
+- In `<unistd.h>`, `_SC_PAGE_SIZE = _SC_PAGESIZE` restarted the enum numbering, so the names after it shared values with earlier ones:
+  - `_SC_PHYS_PAGES` = `_SC_BC_BASE_MAX`;
+  - `_SC_NPROCESSORS_ONLN` = `_SC_BC_DIM_MAX`.
+- So `sysconf (_SC_NPROCESSORS_ONLN)` returned 2048. A program or library that sizes its thread pool by it would start far too many threads on a one-core system.
+- `sysconf.c` tested `#ifdef _SC_NPROCESSORS_ONLN`, which is always false for an enum constant, so its "return 1" case was never compiled.
+
+**Change.** Rob Heaton's patch:
+- `_SC_PAGE_SIZE` moves to the end, so the names before it get new, unique values, with `#define`s so `#ifdef` works.
+- Added: `_SC_NPROCESSORS_CONF`.
+- `sysconf` returns 1 for both processor counts.
+- `_SC_PHYS_PAGES` now has its own value instead of `_SC_BC_BASE_MAX`'s answer. Peer review: it is implemented (OS_ReadMemMapInfo's page count), so a program that sizes caches by it gets a real number rather than an error. Third review (5.0.3.11): capped so that `sysconf (_SC_PHYS_PAGES) * sysconf (_SC_PAGESIZE)` fits in a 32-bit `long` (2 GB at most; a 4 GB Pi gave 0 there).
+- The new values are `_SC_PHYS_PAGES` 27, `_SC_NPROCESSORS_ONLN` 28 and `_SC_NPROCESSORS_CONF` 29.
+
+**Compatibility.** Programs and libraries built with the old header keep the old numbers and the old answers (2048) until rebuilt. That includes any library built against an older UnixLib, such as the toolchain's libstdc++. No other name changes value.
+
+**Performance.** For a rebuilt program, it can only help: thread pools sized by the processor count are sized for one processor.
+
+**Verification.** `tests/abi/check.sh` step 8 (`tests/abi/sysconf.c`, static assertions) checks that:
+- the names are macros;
+- `_SC_PAGE_SIZE == _SC_PAGESIZE`;
+- the processor and physical-page names don't reuse earlier values, and have the values above.
+
+The old header fails it.
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (955ef40, 8dbc42e) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### C3. `scanf` length modifiers `ll`, `hh`, `j`, `q`, `z`, `t` and `%Lf` (`stdio/scanf.c`) - commit `190a1b8`
+
+**Problem.** Found and fixed by Rob Heaton (riscos-gcc16, his report 21). He saw it as the native GCC's LTO linker failing; confirmed in our tree. `scanf` knew only `l`, `L` and `h`:
+- `%lld` and `%llx` stored a `long`, the low 32 bits of the caller's `long long`, leaving the high word unchanged;
+- `%hhd` wrote a `short`, two bytes, into a `char`;
+- `%jd`, `%zu`, `%td` and `%qd` weren't understood;
+- `%Lf` stored a `float`.
+
+**Change.** Rob Heaton's patch:
+- `ll`, `j` and `q` mean `long long`, converted with `strtoll`/`strtoull`;
+- `hh` means `char`;
+- `z` and `t` follow the sizes of `size_t` and `ptrdiff_t` (an `int` here);
+- `%Lf` stores a `long double`;
+- `%n` follows the same sizes.
+
+Peer review: his patch stored `%llp` as an 8-byte value, over the word after the pointer; `%p` now always stores a pointer. `L` on an integer conversion (`%Ld`) still stores an `int`, as before (glibc reads it as `long long`; we leave it, so no existing caller changes).
+
+**Performance and behaviour.** Formats that worked before give the same results. The function is 196 bytes larger (3949 to 4145), with no measurable cost per call. A static program that uses `scanf` now also links `strtoll`, `strtoull`, `strtold` and libgcc's 64-bit division: about 2.8 KB more in a test image.
+
+**Verification.**
+- `tests/host/scanf` (12 checks) builds the real `vfscanf` for the PC: each modifier; `%hhd` leaving the next byte alone; `%*lld` with `%n`, and `%lln`; `%Ld` storing an `int`; the unchanged `%d %ld %hd`. The old code fails 5. (On the PC a `long` is 64 bits, so this checks the conversions and sizes stored, not the 32-bit truncation.)
+- `tests/emu/scanf_test.py` (14 checks; the peer reviewer's idea) links the real library and runs `sscanf` in an ARM emulator, into fields filled with 0x5A, so a store of the wrong size shows on the real 32-bit target. It adds `%llp` and `%Ld`. The old code fails 8.
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (03ee865, fb9a088) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### C4. `fread`/`fwrite` after a short transfer (`stdio/fread.c`, `stdio/fwrite.c`) - commit `fa3472e`
+
+**Problem.** Found and fixed by Rob Heaton (riscos-gcc16, his report 09); confirmed in our tree. He reports it as latent: not seen on RISC OS, where file transfers are rarely short, but possible on sockets, pipes and devices. In the loops that call `read ()` or `write ()` directly (large blocks, unbuffered streams), the data pointer was never advanced:
+- after a short read, the rest was read over the bytes already stored, so the count was right and the data wrong;
+- after a short write, the same bytes were written again.
+
+**Change.** Rob Heaton's patch: advance the pointer by the bytes transferred, in `fread` and in both `fwrite` loops.
+
+**Not changed.** A `write ()` that returns 0 still makes `fwrite` try again, as before. Stopping there was tried and dropped in peer review: a device that is briefly full would then give an error where it now succeeds. `__flsbuf`'s own write of the buffer has the same short-write question; both are left for a later look (section 8).
+
+**Performance and behaviour.** One addition per transfer. Full transfers, the normal case, are unchanged.
+
+**Verification.** `tests/host/stdio` (7 checks) builds the real `fread.c` and `fwrite.c` for the PC with a shim of UnixLib's `FILE`, against a device that moves 30 bytes per call. It covers an unbuffered read and write of 100 bytes and a buffered stream's direct write. The old code fails 3.
+
+**History (5.0.3.11-rc1).** First taken in 5.0.3.4-rc1 (4d33218, 801d238) and withdrawn with it on 2026-10-11, before it ran on RISC OS (section 7). The same code has run since 2026-11-06 in riscos-unixlib-web, the web browser's copy of this library, on the owner's Pi 4. Taken again in 5.0.3.11-rc1, peer-reviewed a third time against everything added since October.
+
+### C5. String compares and searches a word at a time (`string/strcmp.c`, `strncmp.c`, `memcmp.c`, `strchr.c`, `memchr.c`, `stricmp.c`, `strnicmp.c`, `strcasecmp_l.c`, new `incl-local/internal/wordstr.h`) - commits `e5b068a`, `fa09bf6`
+
+**Problem.** `strcmp`, `strncmp`, `memcmp`, `strchr` and `memchr` were C loops a byte at a time (GCCSDK's), and `strcasecmp`/`strncasecmp` converted the case of every byte, equal or not. These are among the most called functions in C programs (hash tables, parsers, GLib, SQLite, WebKit's CSS code). Instructions in the emulator for 64 equal bytes: `strcmp` 393, `strncmp` 523, `memcmp` 303, `strcasecmp` 724; `strchr`/`memchr` over 32 bytes 164/124. (`memcpy`, `memset`, `strlen` and `strcpy` were already assembly and are unchanged.)
+
+**Change.**
+- When both arguments have the same alignment (`strchr` and `memchr`: always, once aligned), whole aligned 32-bit words are compared or searched, with the exact "has a zero byte" test (`(v - 0x01010101) & ~v & 0x80808080`); the word where something happens is finished a byte at a time, so the result is always the old one.
+- Only aligned words are read: never an unaligned load (RISC OS may fault them), and never past the word holding a string's terminator, a block's last byte, or `memchr`'s match. `strchr` and `memchr` read their second word of a pair only after the first has neither (review: `memchr`'s first version loaded both, which with an `N` larger than the object, as POSIX allows, could read the next page).
+- `memcmp` and `strncmp` never read a word past `N`.
+- `strcasecmp`, `strncasecmp` and `strcasecmp_l` skip equal bytes, and equal words when both strings have the same alignment, without converting case. Converting only bytes that differ gives the same result in any locale (the conversion is a function of the byte).
+- Results are exactly the old ones, not just the same sign: the difference of the first differing bytes as unsigned chars (`strcasecmp`: of their lower-case forms).
+
+**Performance.** Emulator, 64 equal bytes: `strcmp` 163 (was 393), `strncmp` 284 (523), `memcmp` 108 (303), `strcasecmp` 164 (724); `strchr` 106 (164), `memchr` 109 (124). Short strings and differently aligned arguments cost about what they did.
+
+**Verification.** Peer-reviewed (the review found the `memchr` read). Host test `tests/host/strings`: the new functions against the old ones (from git) for every alignment of both arguments (0-7), lengths 0-40, every position of a difference or terminator, bytes above 127 and case differences, with `-funsigned-char` as on ARM (18.4 million checks); and strings and blocks ending at a page boundary before an inaccessible page, including a `memchr` match in the page's last word with `N` = 1 MB and `SIZE_MAX` (the first version faults there). Pi test `Strings` (`tests/riscos/strtest.c`): the same comparison against the old functions on the real processor, and old and new timed. `strcasecmp_l` has no test of its own (it is `strcasecmp`'s code with `tolower_l`).
+
+### C6. `strtol` and friends: base 10 without a division (`stdlib/strtol.c`, `strtoul.c`, `strtoll.c`, `strtoull.c`) - commit `ce90039`
+
+**Problem.** The overflow limits (`cutoff`, `cutlim`) were worked out by dividing by the base, a library call for a variable divisor (64-bit for `strtoll`/`strtoull`): about half the time of a short conversion. `strtol ("123456")` and `atoi` took 373 instructions.
+
+**Change.** For base 10, by far the most used (also base 0 that turns out decimal), the limits are constants worked out by the compiler. Other bases are as before.
+
+**Verification.** Peer-reviewed. Host test `tests/host/strto`: new against old (from git) for bases 0 and 2-36, strings at and around every limit, signs, prefixes and 20000 random strings per base, comparing values, end pointers and `errno` (2.9 million checks). Emulator: `strtol`/`atoi` of "123456" 196 instructions (was 373).
+
+### C7. `UnixLib$Processors` overrides the processor count (`unix/sysconf.c`) - commits `de6f87d`, `078dab1`
+
+**Problem.** Since C2, `sysconf (_SC_NPROCESSORS_ONLN)` and `(_SC_NPROCESSORS_CONF)` give 1: a program's threads all run on one processor. A program that starts "processors - 1" worker threads then starts none; most fall back to doing the work on the main thread, but one that doesn't would stall or fail. Answering 2 for every program would make others believe in a second processor and spin in their locks waiting for it.
+
+**Change.** The answer is still 1, unless the system variable `UnixLib$Processors` holds a whole number from 1 to 64 when the program asks (anything else is ignored). A port that needs it sets it in its `!Run`, e.g. `Set UnixLib$Processors 2`. Reading it leaves `errno` alone; it isn't cached by UnixLib, but `<unistd.h>` declares `sysconf` "const", so it should be set before the program starts.
+
+**Verification.** Peer-reviewed (the review asked for the whole value to be the number, and for the test's `errno` check to call through a pointer). Pi test `Procs`: unset 1, 3, 64 and 2 set as a number are given; 0, 65, "abc" and "3abc" give 1; `errno` unchanged.
+
+### C8. Faster string searches (`string/strstr.c`, `strrchr.c`, `strspn.c`, `strcspn.c`, `strpbrk.c`, `memmem.c`, new `incl-local/internal/byteset.h`) - commit `430c319`
+
+**Problem.** After C5, the searches were the slowest string functions left, and parsers, HTTP and CSS code, path handling and configuration readers call them constantly.
+- `strstr` measured the whole haystack with `strlen`, then called `strncmp` at every byte.
+- `strrchr` went a byte at a time.
+- `strspn`, `strcspn` and `strpbrk` scanned the whole set again for every byte of the string.
+- `memmem` compared the first byte itself at every position.
+
+Instructions in the emulator on a 120-byte line of text:
+
+| Call | Instructions |
+|---|---|
+| `strstr` found | 1833 |
+| `strstr` not found | 2679 |
+| `strrchr` | 851 |
+| `strcspn`, 5-byte set | 1482 |
+| `strpbrk`, 4-byte set | 1786 |
+| `memmem` not found | 892 |
+
+**Change.**
+- **`strstr`:**
+  - It jumps to each copy of the needle's first byte with `strchr` (word at a time, C5), then compares the rest a byte at a time.
+  - It doesn't measure the haystack first.
+  - It returns NULL as soon as the haystack ends inside a partial match: every later start has even less haystack left.
+  - A one-byte needle is `strchr`.
+  - (The old code also worked out `s1 + l1 - l2` before `s1` when the needle was the longer, which is undefined behaviour; that has gone.)
+- **`strrchr`:**
+  - It works a word at a time with C5's exact zero-byte test.
+  - A word with neither the terminator nor the byte is skipped.
+  - A word with the byte records its last copy.
+  - Only aligned words are read, never past the word that holds the terminator.
+- **`strspn`, `strcspn`, `strpbrk`:**
+  - The first 8 bytes are scanned the old way, because short spans are the common case and making the map costs about 90 instructions.
+  - After that, each byte is one lookup in a 256-bit map of the set, made on the stack.
+  - An empty set and a one-byte set are special-cased: `strcspn` with one byte is `__strchrnul`, called by its internal name because a program may define its own `strchrnul`; `strpbrk` with one byte is `strchr`.
+- **`memmem`:** it jumps to each copy of the first byte with `memchr`, then compares the rest with `memcmp`.
+- **Results are exactly the old ones** for every input, including high bytes and `strrchr` arguments outside 0-255.
+
+**Performance.** Emulator instructions on the same line (old -> new):
+
+| Call | Old | New |
+|---|---|---|
+| `strstr` found | 1833 | 302 |
+| `strstr` not found | 2679 | 423 |
+| `strstr` found early | 347 | 86 |
+| `strrchr` | 851 | 404 |
+| `strcspn`, 5-byte set | 1482 | 713 |
+| `strcspn`, 1-byte set | 1098 | 267 |
+| `strpbrk` | 1786 | 842 |
+| `memmem` not found | 892 | 404 |
+| `strspn`, span of 1 | 59 | 69 |
+
+A span of 1 costs 10 instructions more, because of the checks for the special cases.
+
+Pi 4, native RISC OS 5.31 (ns, old -> new):
+
+| Call | Old | New |
+|---|---|---|
+| `strstr` found | 799 | 97 |
+| `strstr` not found | 1163 | 117 |
+| `strrchr` | 298 | 105 |
+| `strcspn` | 447 | 206 |
+| `strpbrk` | 510 | 227 |
+| `memmem` | 190 | 117 |
+| `strspn`, short | 17 | 19 |
+
+**Verification.**
+- **Peer-reviewed:** no defects found. The review's own harness made about 67 million checks: every short case, guard pages on both sides, and out-of-range `strrchr` arguments.
+- **Host test `tests/host/search`** (10.4 million checks):
+  - It compares the new functions against the old ones from git, linked with UnixLib's own `strchr`, `memchr` and `memcmp`.
+  - Haystacks are random, up to 200 bytes, from small alphabets (so there are many near matches), at every alignment.
+  - Needles and sets are up to 47 bytes, often taken from the haystack.
+  - Each haystack is also tried ending at an inaccessible page.
+  - `strrchr` is called with 0, high bytes, 0x161, -1 and INT_MAX.
+- **Pi test `Search`** (`tests/riscos/srchtest.c`) runs the same comparison on the real processor (988,000 checks), and times old against new. It passed on the owner's Pi 4, natively, as did `Strings`.
 
 ### Q1. ARMEABISupport's fds with 1.05 and 1.07+: shared memory, shared files (`sys/mman-armeabi.c`, `unix/ul_close.c`, `ul_read.c`, `ul_write.c`, `ul_lseek.c`, `ul_isatty.c`, `ul_open.c`, `fstat.c`, `sync.c`, `truncate.c`, `fcntl.c`, `dup2.c`, `incl-local/internal/fd.h`, `swiparams.h`, `include/fcntl.h`, `swis.h`, `unixlib/buildoptions.h`, `signal/post.c`)
 
@@ -1313,6 +1746,19 @@ New Pi tests VFPPollTR and VFPPollTRThr (the Thumb build calling it) pass
 on a Pi 4 with native RISC OS 5.31 (5.0.3.8-rc1, 2026-11-11): own context
 300 of 300, another 0, none 0.
 
+### Z2. The main thread's VFP context before the heap goes (`unix/unix.c`, `sys/exec.c`, `pthread/pthinit.c`, `internal/unix.h`, `vscript`) - commit `65537e1`
+
+Other threads' VFP contexts are in the heap, and VFPSupport may save into
+an active context's memory at any time, so at exit and exec the running
+context could be written after the heap's dynamic area had gone.
+`__exit_status` and `execve` now make the main thread's context (on its
+stack) the active one before `__dynamic_area_exit`; SharedUnixLibrary's
+`sul_exit` still switches VFP off at the very end. Not "none", because the
+C code still to run is built for VFP. From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W18. A vfork child that exits
+switches to the parent's main context, which SharedUnixLibrary saves and
+the parent takes back (`sys/_vfork.s`). **Verification.** Peer-reviewed;
+in every UnixLib program the browser starts.
+
 ### R1. Inline SWI wrappers: every register and memory the SWI changes - commit `c98c781`
 
 **Problem.** UnixLib calls many SWIs through small inline functions that put
@@ -1454,6 +1900,13 @@ Socket reads, OS_File loads, OS_Args/OS_FSControl results, and `readlink`.
 See section 8.
 
 ---
+
+### R3. Start-up: an error from ARMEABISupport_StackOp is no stack (`sys/_syslib.s`) - commit `2b5f555`
+
+Start-up read the new stack's address from R2 without looking at the V
+flag, so an error left R2's input value as the "stack". Now an error is
+ERR_NO_STACK, as a zero address was. From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W19. **Verification.**
+Peer-reviewed.
 
 ### G1. Group and password lookups: `*result` and return values (`grp/getgrgid_r.c`, `grp/getgrnam_r.c`, `pwd/getpwuid_r.c`, `pwd/getpwnam_r.c`, `pwd/getlogin.c`, `termios/cuserid.c`)
 
@@ -2156,6 +2609,16 @@ error number (211 checks). `tools/make-release.sh` reads 0.04 from the
 help string. Not run on RISC OS separately (only the error number
 changed).
 
+### K13. Key nodes freed with thread switching held off at thread exit (`pthread/keydest.c`) - commit `360fe53`
+
+**Problem.** Found by riscos-unixlib-web (W46) while tracing a crash at thread exit in the web browser under RISC OS on Linux. `pthread_exit` calls `__pthread_key_calldestructors` with thread switching on, so that the destructors can block. But that function also freed each of the thread's key nodes with `free_unlocked` there: another thread inside `malloc` or `free` at the same moment could find the heap half-changed. Any program whose threads use `pthread_setspecific` (C++ `thread_local` with destructors, GLib, Mesa) and end while other threads allocate could have corrupted its heap.
+
+**Change.** Each node is taken off the thread's list and freed with switching held off, as `pthread_setspecific` and `pthread_key_delete` already do; its value and destructor are copied first, and the destructor is called with switching on, as before.
+
+**Not changed.** `PTHREAD_DESTRUCTOR_ITERATIONS` (50) still counts destructor calls rather than rounds over the keys, so a thread with more than 50 keys holding values doesn't get the rest destroyed (section 8).
+
+**Verification.** Peer-reviewed. New Pi test `KeyDest` (`tests/riscos/keydtest.c`): for about 10 s, short-lived threads each set 8 keys and end while 4 threads allocate and free blocks without stopping; every destructor must run once, every block keep its pattern, and the heap work for every size afterwards.
+
 ### O1. Threads and signals on RISC OS for Linux (`incl-local/internal/pvops.s` (new), `asm_dec.s`, `unix.h`, `common/global.c`, `pthread/_context.s`, `pthread/_yield.s`, `signal/_signal.s`, `sys/_getcpuarch.s`, `sys/_syslib.s`)
 
 **Problem.** Found and fixed by the ROL-Testbed project (2026-10-17),
@@ -2234,6 +2697,22 @@ paths.
   and signal tests (`Ticker`, `TickerEarly`, `TickerStartTask`,
   `ForkThreads`, `Sched`, `ExitJoin`, `EventFD`), check the native paths.
   Not yet run on RISC OS.
+
+### O2. Fatal signal reports: registers and the RISC OS error (`signal/post.c`) - commit `7afcaf6`
+
+EABI backtraces stop at the first function without a frame record (Thumb
+code, most -O2 code), so reports rarely said where a fault was.
+- SIGILL, SIGSEGV and SIGBUS: the registers the fault handler saved
+  (r0-r15, cpsr), labelled as not meaningful if the program raised the
+  signal itself (then they are an older save).
+- SIGEMT and SIGFPE: the RISC OS error's number, message and pc, as for
+  SIGOSERROR.
+- SIGEMT from a hardware exception RISC OS reported as an error: the
+  registers from RISC OS's exception dump area (OS_ChangeEnvironment 13),
+  and 64 bytes at each register that points at memory.
+
+From riscos-unixlib-web (the web browser's private copy of this library), where it has run in the WebKit port on the owner's Pi 4 since W12, W13 and W16. Only the text of a fatal report changes.
+**Verification.** Peer-reviewed. Pi test `Fault` shows it.
 
 ## 5. Files over 2GB (L1-L5)
 
@@ -2355,15 +2834,16 @@ file:
 
 ## 6. Version, build and symbols
 
-### V1. Version number (`configure.ac`, `doc/UnixLib/Help`) - commits `d0bff5c`, `de2f01e`, `f9a1d48`, and the 5.0.3, 5.0.3.1, 5.0.3.2, 5.0.3.3, 5.0.3.4, 5.0.3.5, 5.0.3.6, 5.0.3.7, 5.0.3.8, 5.0.3.9 and 5.0.3.10 release commits
+### V1. Version number (`configure.ac`, `doc/UnixLib/Help`) - commits `d0bff5c`, `de2f01e`, `f9a1d48`, and the 5.0.3, 5.0.3.1, 5.0.3.2, 5.0.3.3, 5.0.3.4, 5.0.3.5, 5.0.3.6, 5.0.3.7, 5.0.3.8, 5.0.3.9, 5.0.3.10 and 5.0.3.11 release commits
 
-`AC_INIT` and the Help file say **5.0.3.10**. Releases continue UnixLib's own
-numbering from GCCSDK's 5.0. The libtool `-version-info` is `9:2:4`:
+`AC_INIT` and the Help file say **5.0.3.11**. Releases continue UnixLib's own
+numbering from GCCSDK's 5.0. The libtool `-version-info` is `10:0:5`:
 interfaces have been added (6:0:1 for 5.0.3.1; `getservbyname_r` and
 friends for 5.0.3.2, 7:0:2; P6's thread attribute functions for 5.0.3.4,
 8:0:3; 5.0.3.5 to 5.0.3.7 changed code only, 8:3:3;
 `__pthread_vfp_reclaim` for 5.0.3.8, 9:0:4; 5.0.3.9 and 5.0.3.10 changed
-code only, 9:1:4 and 9:2:4) and none removed, so the shared library's major
+code only, 9:1:4 and 9:2:4; `mkdtemp` for 5.0.3.11, 10:0:5) and none
+removed, so the shared library's major
 version stays 5.
 
 ### D1. Unofficial fork (`doc/UnixLib/Help`, `configure.ac`; README and other docs)
@@ -2396,6 +2876,7 @@ Outside `libunixlib/`, the repository has its own build and test kit:
 
 ## 7. Withdrawn
 
+- **T7. The time of day without OS_Word 14 each time** (`time/clk_gettime.c`, `time/gettod.c`; commits `d015c5d`, `9f3d507`; withdrawn by `4b3c498` in 5.0.3.11-rc6). From riscos-unixlib-web W39: `gettimeofday` and `CLOCK_REALTIME` as the monotonic clock (T6) plus an offset from OS_Word 14 checked once a second, for microsecond resolution and cheaper reads under RISC OS on Linux. Taken out for compatibility: the time could disagree with `time ()` and file timestamps by a second near a second boundary, saw a change to the clock up to a second late, and on the Pi cost more per call natively (2.05 µs, against 0.50 µs for OS_Word 14 itself; under RISC OS on Linux 2.50 µs against 1.50 µs). `CLOCK_MONOTONIC` (T6) already gives microseconds to programs that time things. `gettimeofday` and `CLOCK_REALTIME` are exactly 5.0.3.10's. If a port needs a finer time of day, the safer design is OS_Word 14's seconds and centiseconds on every call plus only the fraction of a centisecond from the fine clock. Pi test `RealTime` (`rttest.c`) removed with it.
 - **SharedUnixLibrary "1.17"** (`fb74e2f`, 2026-09-27). It put the ticker
   routines into SUL behind a new SWI, `SharedUnixLibrary_Ticker`. It was
   undone the same day by `2b7f8f8`, and `module/sul.s` is GCCSDK's 1.16
@@ -2417,6 +2898,10 @@ Outside `libunixlib/`, the repository has its own build and test kit:
   SharedUnixLibrary), so nothing from it ships here until it is. The
   commits, their tests and their review notes stay in the history for
   reference.
+  **5.0.3.11-rc1 takes C1, I1, P3, P4, C2, C3 and C4 again** (section 2),
+  after they had run in the web browser's copy of this library on a Pi for
+  over two weeks. K11 and A4 (fork and vfork) stay out: nothing has tested
+  them. P5 stays out: 5.0.3.6's semaphores (P7) replaced it.
 
 ---
 

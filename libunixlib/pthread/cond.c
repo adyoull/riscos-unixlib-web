@@ -107,9 +107,21 @@ pthread_cond_timedwait (pthread_cond_t *cond, pthread_mutex_t *mutex,
 
   if (abstime != NULL)
     {
-      /* Nothing has been changed yet, so a deadline that has already
-         passed (or an invalid one) fails with the mutex still held.  */
+      /* An invalid deadline fails with nothing changed.  A deadline that
+         has already passed still lets go of the mutex for a moment, as
+         the old code and glibc do (2026, peer review): a caller polling
+         with a deadline of "now" (SDL_CondWaitTimeout (c, m, 0), say)
+         holds the mutex otherwise, and the thread that would change its
+         condition never gets it.  */
       int err = cond_deadline (cond->clock_id, abstime, &timeout);
+      if (err == ETIMEDOUT)
+        {
+          pthread_mutex_unlock (mutex);
+          if (__ul_global.pthread_system_running)
+            pthread_yield ();
+          pthread_mutex_lock (mutex);
+          return ETIMEDOUT;
+        }
       if (err)
         return err;
     }

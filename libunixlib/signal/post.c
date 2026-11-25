@@ -457,15 +457,18 @@ __write_backtrace (int signo)
       }
   }
 
-  /* Web (W12): the backtrace below can't say where a fault happened in
-     code without frame records (Thumb, JIT code), so show the registers
-     the SIGILL/SIGSEGV/SIGBUS handler saved (pc is 4 past an undefined ARM
-     instruction, 2 past a Thumb one; cpsr bit 5 set for Thumb).  */
-  if ((signo == SIGILL || signo == SIGSEGV || signo == SIGBUS)
+  /* 2026 (O2, from riscos-unixlib-web W12): the backtrace below can't
+     say where a fault happened in code without frame records (Thumb, JIT
+     code, most -O2 EABI code), so show the registers the SIGILL/SIGSEGV/
+     SIGBUS handler saved, as a signal handler's ucontext gets them (pc
+     is 4 past an undefined ARM instruction, 2 past a Thumb one; cpsr bit
+     5 set for Thumb).  */
+  if (__signal_have_saved_regs (signo)
       && __ul_global.pthread_callevery_rma != NULL)
     {
       const int *r = __ul_global.pthread_callevery_rma->callback_regs;
-      fputs ("Registers at the fault:\n", stderr);
+      fputs ("Registers saved at the fault (not meaningful if the program "
+	     "raised the signal itself):\n", stderr);
       for (int reg = 0; reg < 16; reg++)
 	fprintf (stderr, "  r%-2d %08x%s", reg, (unsigned int) r[reg],
 		 (reg & 3) == 3 ? "\n" : "");
@@ -719,7 +722,7 @@ death:
 	    __os_swi (Wimp_CommandWindow, regs);
 	  }
 
-	/* Web (W13): SIGEMT (a serious RISC OS error: a hardware exception
+	/* 2026 (O2, from riscos-unixlib-web W13): SIGEMT (a serious RISC OS error: a hardware exception
 	   such as an abort RISC OS reported as an error) and SIGFPE say
 	   which error too; its text gives the faulting address.  */
 	if ((signo == SIGOSERROR || signo == SIGEMT || signo == SIGFPE)
@@ -728,7 +731,7 @@ death:
 			  __ul_errbuf.errnum, __ul_errbuf.errmess,
 			  (int)(int *)__ul_errbuf.pc);
 
-	/* Web (W16): for a hardware exception that RISC OS reported as an
+	/* 2026 (O2, from riscos-unixlib-web W16): for a hardware exception that RISC OS reported as an
 	   error (an abort, an undefined instruction...), the registers at
 	   the exception, from RISC OS's exception dump area
 	   (OS_ChangeEnvironment 13, PRM 1-317).  */

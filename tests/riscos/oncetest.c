@@ -1,4 +1,4 @@
-/* oncetest: pthread_once (riscos-unixlib, 5.0.3.4-rc1; Rob Heaton's
+/* oncetest: pthread_once (riscos-unixlib P3: 5.0.3.4-rc1, again 5.0.3.11; Rob Heaton's
    riscos-gcc16 report 10).
 
    1. An init routine that waits for another thread which itself calls

@@ -1,5 +1,5 @@
-// finitest: the program's .fini_array runs at exit (riscos-unixlib,
-// 5.0.3.4-rc1; Rob Heaton's riscos-gcc16 report 22).
+// finitest: the program's .fini_array runs at exit (riscos-unixlib I1,
+// first 5.0.3.4-rc1, again 5.0.3.11; Rob Heaton's riscos-gcc16 report 22).
 //
 // Before, nothing called the .fini_array: a C function marked
 // __attribute__ ((destructor)) never ran.  Now, as in glibc, the exit order

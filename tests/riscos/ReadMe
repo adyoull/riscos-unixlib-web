@@ -34,6 +34,11 @@ MIDI        scale and chords through /dev/midi. Needs the MIDISynth
             either it says "Operation not supported by device": that's
             the expected result for now.
 
+Clock       (5.0.3.11, T6) the monotonic clock: 200000 reads never go
+            back, finer than a centisecond, keeps pace with
+            OS_ReadMonotonicTime over 3 s, nanosleep 20 ms. Each line must
+            say ok, then PASSED; please say what a read costs and which
+            way it reads (Linux's clock or the HAL counter).
 EABIExit    does ARMEABISupport still know the program when it exits?
             A Wimp task with two threads polls for 3 s, then
             Wimp_CloseDown and exit (as Reel quits). It logs, at each
@@ -49,12 +54,9 @@ EABIExit    does ARMEABISupport still know the program when it exits?
             After each, *ARMEABISupport_Info should list no App left by it.
 
 Once        pthread_once: an init routine that waits for another thread
-            in pthread_once (stopped with "Deadlocked" before 5.0.3.4-rc1),
+            in pthread_once (stopped with "Deadlocked" before 5.0.3.11, P3),
             three callers of one slow init routine, a cancelled init
             routine. Must print PASS
-RwLock      pthread_rwlock_init over memory that looks like a lock already
-            (said EBUSY before W11, and GLib aborted); the new lock then
-            takes two readers, then a writer. Must print PASS
 PageMove    a reproducer: claims the physical page at the program's own
             &8000, which RISC OS then replaces, and asks whether
             ARMEABISupport still finds the program. With ARMEABISupport
@@ -65,10 +67,11 @@ PageMove    a reproducer: claims the physical page at the program's own
 ExitJoin    a thread joined from an atexit() handler: must print PASS,
             no "Aborted" (Warzone 2100 aborted like this on quit)
 FsyncRO     fsync() on a read-only file: must print PASS
-TimedWait   pthread_cond_timedwait on CLOCK_REALTIME and CLOCK_MONOTONIC
-            (a 300 ms wait must take 300 ms), passed deadlines, a signal
-            before the deadline; sem_wait, sem_timedwait (was ENOSYS) and
-            20000 posts between two threads. Must print PASS (5.0.3.4-rc1)
+TimedWait   (5.0.3.11, P4) pthread_cond_timedwait on CLOCK_REALTIME and
+            CLOCK_MONOTONIC (a 300 ms wait must take 300 ms), passed
+            deadlines, a signal before the deadline; sem_wait,
+            sem_timedwait and 20000 posts between two threads; a thread
+            cancelled in sem_wait. Must print PASS.
 Ticker      two busy threads in a Wimp task for 20 s while other tasks run
             (have Alarm, a clock or Organizer running). Ends with an error
             box saying PASS: both threads counted more than 0 although the
@@ -133,7 +136,7 @@ ForkThreads fork() from a program with two busy threads (as ForkExec, with
             ("abort on data transfer") as fork returned in the parent.
 FiniArray   a C++ program: at exit the atexit() function, the static
             destructor and two __attribute__((destructor)) functions must
-            run in that order (prints ASFL and PASS; needs 5.0.3.4-rc1)
+            run in that order (prints ASFL and PASS; 5.0.3.11, I1)
 ForkWorker  fork() with a worker thread running: the child must not run
             the parent's thread (its join gives ESRCH), the parent's
             worker must carry on unharmed, and a change an atfork prepare
@@ -158,16 +161,32 @@ Fault       a SIGILL caught by a handler ("caught SIGILL: ok"), then an
             uncaught one: must print "Fatal signal received: Illegal
             instruction" and a backtrace, and end the program. Nothing else
             on the machine should be affected.
+KeyDest     (5.0.3.11, K13) for about 10 s, threads that set 8
+            thread-specific values each end while 4 other threads malloc
+            and free without stopping: every destructor runs once and the
+            heap stays intact. Must print PASS.
 LSeek       (5.0.3.9) lseek past the end of a file: a read there gives
             end of file and the file stays empty, a write fills the gap
             with zeros, SEEK_CUR and SEEK_END count from the right place,
             and stdio's fseek then fputc. Each line must say ok, then
             PASS. It uses <Wimp$ScrapDir>; to try another filing system,
             give a directory in Unix form, e.g. "LSeek /RAM::RamDisc0.$".
+RwLock      (5.0.3.11) pthread_rwlock_init over memory that looks like a
+            lock already (EBUSY before, and GLib aborted); the new lock
+            then takes two readers, then a writer. Must print PASS.
 Rename      rename() of files whose type isn't the one MimeMap gives
             their extension (a Text "rntest.xml" renamed to .xml.bak, as
             Claws Mail does): each line must say ok, then PASS. Run it in
             the desktop: without MimeMap it says it proves nothing.
+SockPair    (5.0.3.11) socketpair over loopback TCP (it never worked
+            before) and mkdtemp: messages both ways, 200 one-byte round
+            trips with the time taken, AF_UNIX, 50 pairs, a temporary
+            directory. Needs the Internet module. Each line must say ok,
+            then PASS; please say how long the round trips took.
+Procs       (5.0.3.11, C7) sysconf's processor count: 1, or what the
+            variable UnixLib$Processors says (3, 64, and 2 set as a
+            number; 0, 65, "abc" and "3abc" are ignored). Must print PASS
+            eight times.
 Sem         semaphores: sem_timedwait times out after about 200 ms while
             another thread runs, wakes when posted, and rejects a bad
             time; a thread waiting in sem_wait takes no processor time;
@@ -181,6 +200,26 @@ Shm         shared memory (shm_open, ftruncate, mmap twice, msync, dup,
             first line says which ARMEABISupport it found (1.05, or 1.07
             or later); it must work with either. Each line must say ok,
             then PASS. Please say which version it reported.
+FirstTouch  (5.0.3.11, M3, B2) memcpy, memmove, memset, mempcpy and bcopy
+            into and out of stack pages never touched before (in a
+            thread with a 4 MB stack) and new mmap memory; setjmp into
+            a fresh page; and bcopy copies the right way. Before rc8 it
+            could die (an abort, or "Unixlib detected that ARMEABISupport
+            could not handle an abort"). Must print PASS.
+Search      (5.0.3.11, C8) strstr, strrchr, strspn, strcspn, strpbrk
+            and memmem give exactly the old results for every alignment
+            and many near matches, then old and new are timed on a line
+            of text. Must print PASS; please say the times.
+Strings     (5.0.3.11, C5) strcmp, strncmp, memcmp, strchr, memchr,
+            strcasecmp and strncasecmp give exactly the old results for
+            every alignment, length and difference, then old and new are
+            timed on 64-byte strings. Must print PASS; please say the
+            times.
+Suspend     (5.0.3.11) pthread_suspend_thread really stops a thread: a
+            spinning thread's counter stays still while suspended, its
+            registers can be read, it runs again when resumed, and a
+            suspended waiter doesn't run when signalled until resumed.
+            Must print PASS.
 VFPPoll     floating point straight after Wimp_Poll (a probe for the
             Web Browser's "Illegal Instruction"): run from the desktop.
             It starts 50 short-lived UnixLib tasks (VFPChild) and polls,

@@ -1,5 +1,5 @@
 /* susptest: does pthread_suspend_thread really stop a thread?
-   (riscos-unixlib-web W3, 2026-10-21)
+   (riscos-unixlib P9, from riscos-unixlib-web W3, 2026-10-21)
 
    WebKit's garbage collector suspends every other thread, reads its
    registers and scans its stack.  UnixLib's pthread_suspend_thread set a

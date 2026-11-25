@@ -17,3 +17,6 @@ _Static_assert (_SC_NPROCESSORS_ONLN > _SC_2_LOCALEDEF
 		"the names after the alias don't reuse earlier values");
 _Static_assert (_SC_NPROCESSORS_ONLN != _SC_BC_DIM_MAX, "ONLN isn't BC_DIM_MAX");
 _Static_assert (_SC_PHYS_PAGES != _SC_BC_BASE_MAX, "PHYS_PAGES isn't BC_BASE_MAX");
+/* The numbers themselves are ABI now (programs built with this header). */
+_Static_assert (_SC_PHYS_PAGES == 27 && _SC_NPROCESSORS_ONLN == 28
+		&& _SC_NPROCESSORS_CONF == 29, "the 5.0.3.11 values");

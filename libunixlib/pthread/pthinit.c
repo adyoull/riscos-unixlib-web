@@ -14,13 +14,13 @@
 
 static struct __pthread_thread mainthread;
 #if !defined(__SOFTFP__) && defined(__VFP_FP__)
-/* 2026 (W18): the main thread's VFP context (on its stack, not in the
-   heap), kept here so that it can be found after the heap has gone.  */
+/* 2026 (Z2, from riscos-unixlib-web W18): the main thread's VFP context
+   (on its stack, not in the heap), kept here so that it can be found after the heap has gone.  */
 static int main_vfpcontext;
 #endif
 
-/* 2026 (W18): before the heap's dynamic area is removed (exit, exec).
-   Other threads' contexts are in the heap; VFPSupport may save into a
+/* 2026 (Z2, from riscos-unixlib-web W18): before the heap's dynamic area
+   is removed (exit, exec).  Other threads' contexts are in the heap; VFPSupport may save into a
    context's memory at any time while it's active (the PRMs: a context
    must be inactive before its memory is reused).  Not "no context" (0):
    the C code that still runs after this is built for VFP and may use it.

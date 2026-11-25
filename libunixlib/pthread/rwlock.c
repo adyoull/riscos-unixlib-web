@@ -12,7 +12,7 @@ pthread_rwlock_init (pthread_rwlock_t *rwlock, const pthread_rwlockattr_t *attr)
   if (rwlock == NULL)
     return EINVAL;
 
-  /* No EBUSY for a lock that looks initialised already: a new lock's
+  /* 2026 (P8, from riscos-unixlib-web W11): no EBUSY for a lock that looks initialised already: a new lock's
      memory (from malloc, say) may hold an old lock's words, and GLib
      aborts when its rwlock_init fails (POSIX leaves initialising a lock
      twice undefined, and EBUSY optional).  */

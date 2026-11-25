@@ -1,5 +1,5 @@
 /* rwtest: pthread_rwlock_init on memory that held another lock
-   (riscos-unixlib-web W11).
+   (riscos-unixlib P8, from riscos-unixlib-web W11).
 
    New memory that happens to look like a lock (here: the words of
    PTHREAD_RWLOCK_INITIALIZER, as memory freed with a lock in it that was

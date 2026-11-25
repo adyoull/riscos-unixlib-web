@@ -5,6 +5,43 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.11-rc8-web18 (unreleased, experimental, browser only)
+
+- **riscos-unixlib 5.0.3.11-rc8 merged** (main at 222a918: rc8 and its
+  corrected first-touch docs). Brings in, from upstream:
+  - **K13** in place of W46 (key destructors' nodes freed with thread
+    switching held off; upstream's `pthread/keydest.c` taken whole).
+  - **T6** (upstream's reviewed W32: the cheaper monotonic clock), with
+    upstream's `time/clk_gettime.c` and `time/gettod.c` taken whole.
+    **W39 dropped**: the time of day reads OS_Word 14 again, as upstream
+    does. W39 saved ~8 us a read when OS_Word 14 was slow under RISC OS on
+    Linux; with NativeSupport's SWI stubs it is 1.5 us there (0.5 us
+    native), no slower than W39's Linux call, and upstream's T7 (W39's
+    offset method) was withdrawn for agreeing badly with `time ()` near a
+    second boundary.
+  - **C5, C6, C8**: string compares and searches a word at a time; strtol
+    without a division; faster strstr, strrchr, strspn, strcspn, strpbrk,
+    memmem.
+  - **C7**: `UnixLib$Processors` can override sysconf's one processor
+    (unset: still one, as before).
+  - **M3, B2**: memcpy, memmove, mempcpy and setjmp touch fresh pages from
+    ARM code before 64-byte VFP transfers (ARMEABISupport's first-touch
+    handler only completes accesses up to 60 bytes); bcopy copies the
+    right way.
+  - The reviewed versions of web changes taken upstream in rc1/rc2: P3,
+    P4 (with review fixes: an already-passed deadline still lets go of the
+    mutex for a moment), C1-C4, I1, P8, P9, N3 (socketpair: a 5 s limit on
+    the accept, a check that the accepted connection is our own client,
+    and TCP_NODELAY), H3, O2, Z2, R3. `_SC_PHYS_PAGES` is capped at 2 GB.
+- Kept, web only: W1 and the rest of the W changes (urgent threads W45,
+  the profiler W27/W40/W43, own shared memory W31/W44, split images W22/W23,
+  thread stacks W30, VFP reclaim W25 and so on).
+- Conflicts: comments and version strings in most files (upstream's
+  wording taken); `clk_gettime.c`, `sysconf.c`, `cond.c`, `ul_socketpair.c`
+  and `post.c` take upstream's code; tests take upstream's reviewed
+  versions, with the web-only ones kept in `tests/check.sh` and
+  `tests/riscos/build.sh`.
+
 ## 5.0.3.10-web17 (unreleased, experimental, browser only)
 
 - **W46: key destructors' nodes freed safely** (`pthread/keydest.c`).
@@ -566,6 +603,81 @@ there). The web browser needs these fixes (processor count, pthread_once,
 timed condition waits, semaphores, .fini_array), so they are tried here,
 linked statically into the browser only. Not yet run on RISC OS. Only the
 version strings and the documents differ from 5.0.3.4-rc1.
+
+## 5.0.3.11-rc8 (2026-11-25, pre-release, tag v5.0.3.11-rc8)
+
+5.0.3.11-rc7 plus M3 and B2. libtool `-version-info` 10:0:5. rc7's `Search` and `Strings` passed on the owner's Pi 4 (native RISC OS 5.31).
+
+- **No more deaths when memcpy or setjmp is the first to touch a page (M3).**
+  - **The symptom:** a program could die with "Unixlib detected that ARMEABISupport could not handle an abort" (EMT trap), or an abort in SVC mode. riscos-mesa saw it in about 1 run in 8, at its first shader compile.
+  - **The cause:** ARMEABISupport (1.07+) maps stack pages on first touch, but can complete at most 60 bytes of the access that touched the page. memcpy of 64 bytes or more, and setjmp, store 64 bytes at once.
+  - **The fix:** both now touch such pages with an ordinary load first.
+  - Pi test `FirstTouch`.
+- **`bcopy` copies the right way (B2).** In the EABI build it was another name for memcpy, so it copied from its second argument to its first.
+
+## 5.0.3.11-rc7 (2026-11-25, pre-release, tag v5.0.3.11-rc7)
+
+5.0.3.11-rc6 plus C8. libtool `-version-info` 10:0:5. rc6's `Clock`, `TimedWait` and `SockPair` passed on the owner's Pi 4 (native RISC OS 5.31).
+
+- **Faster string searches (C8).**
+  - `strstr` jumps from one copy of the needle's first byte to the next, instead of measuring the haystack and comparing at every byte: 6 to 10 times faster on a line of text. On the Pi 4, a search that finds nothing went from 1163 to 117 ns.
+  - `strrchr` works a word at a time.
+  - `strspn`, `strcspn` and `strpbrk` look each byte up in a map of the set once past the first 8 bytes.
+  - `memmem` jumps from one copy of the first byte to the next.
+  - Exactly the same results.
+  - Pi test `Search`.
+
+## 5.0.3.11-rc6 (2026-11-25, pre-release, tag v5.0.3.11-rc6)
+
+5.0.3.11-rc5 without T7. libtool `-version-info` 10:0:5. rc5's `Procs` passed on the owner's Pi 4 (native RISC OS 5.31).
+
+- **T7 withdrawn: `gettimeofday` and `clock_gettime (CLOCK_REALTIME)` read RISC OS's clock (OS_Word 14) on every call again,** as in 5.0.3.10 (centisecond resolution). rc3's version could disagree with `time ()` and file timestamps near a second boundary, saw a change to the clock up to a second late, and cost more per call. `CLOCK_MONOTONIC` keeps its microsecond resolution (T6). Pi test `RealTime` removed.
+
+## 5.0.3.11-rc5 (2026-11-25, pre-release, tag v5.0.3.11-rc5)
+
+5.0.3.11-rc4 plus C7. libtool `-version-info` 10:0:5. rc4 passed on the owner's Pi 4 (native RISC OS 5.31).
+
+- **`UnixLib$Processors` (C7).** `sysconf`'s processor count stays 1, but a port that needs another answer (one that starts "processors - 1" worker threads, say) can set `UnixLib$Processors` (1 to 64) in its `!Run`. Pi test `Procs`.
+
+## 5.0.3.11-rc4 (2026-11-25, pre-release, tag v5.0.3.11-rc4)
+
+5.0.3.11-rc3 plus C5 and C6. libtool `-version-info` 10:0:5. rc3 passed on the owner's Pi 4 under RISC OS on Linux.
+
+- **Faster string compares and searches (C5).** `strcmp`, `strncmp`, `memcmp`, `strchr` and `memchr` work a word at a time, and `strcasecmp`/`strncasecmp` skip equal bytes and words without converting case: 2-4 times fewer instructions on longer strings (`strcmp` of 64 equal bytes 393 -> 163, `strcasecmp` 724 -> 164). Exactly the same results. Pi test `Strings`.
+- **Faster `strtol`, `strtoul`, `strtoll`, `strtoull` and `atoi` in base 10 (C6):** no division to work out the overflow limits (`strtol ("123456")` 373 -> 196 instructions). Exactly the same results.
+
+## 5.0.3.11-rc3 (2026-11-25, pre-release, tag v5.0.3.11-rc3)
+
+5.0.3.11-rc2 plus T6, T7 and K13. libtool `-version-info` 10:0:5. rc2 passed on the owner's Pi 4 (native RISC OS 5.31) and on RISC OS on Linux 1.0.0058 in QEMU.
+
+- **A cheaper monotonic clock (T6).** `clock_gettime (CLOCK_MONOTONIC)`, `nanosleep` and the timed waits read the clock with one call to Linux's own clock under RISC OS on Linux (nanosecond resolution), and natively without the 64-bit divisions (1.7 µs a read on a Pi 4, was 3.9 µs). Pi test `Clock`.
+- **A finer time of day (T7).** `gettimeofday` and `clock_gettime (CLOCK_REALTIME)` have the monotonic clock's resolution (was a centisecond) and no longer read OS_Word 14 every time; RISC OS's clock is checked once a second. Pi test `RealTime`.
+- **Thread exit and the heap (K13).** A thread ending with thread-specific values set freed their records with thread switching on, so another thread in `malloc` or `free` at that moment could corrupt the heap. Found by the web browser. Pi test `KeyDest`.
+
+## 5.0.3.11-rc2 (2026-11-22, pre-release, tag v5.0.3.11-rc2)
+
+5.0.3.11-rc1 plus seven fixes first taken in 5.0.3.4-rc1 and withdrawn with it before they ran on RISC OS. They have run since 6 November in the web browser's copy of this library on a Pi 4, and were reviewed a third time against everything added since October. libtool `-version-info` 10:0:5. rc1's own changes passed on the owner's Pi 4 (native RISC OS 5.31) and on RISC OS on Linux 1.0.0058 in QEMU.
+
+- **The DDEUtils prefix (C1):** with `*Prefix` set, UnixLib programs no longer hang at start-up.
+- **Destructor functions run at exit (I1):** a program's `.fini_array` (C `__attribute__((destructor))`, libgcov's exit hook) now runs, after the atexit functions and C++ static destructors, as on other systems. Pi test `FiniArray`.
+- **`pthread_once` (P3)** no longer holds one lock for every init routine, so `std::async` and similar no longer deadlock. Pi test `Once`.
+- **`pthread_cond_timedwait` (P4):** deadlines on time (they ran up to a second late, or were wrong for CLOCK_MONOTONIC), safe across the clock's wrap, and a signal just before the deadline is no longer lost. An expired deadline still lets go of the mutex for a moment. Pi test `TimedWait`.
+- **`sysconf` (C2):** `_SC_NPROCESSORS_ONLN` gives 1 (it gave 2048), `_SC_NPROCESSORS_CONF` is new, and `_SC_PHYS_PAGES` gives the RAM's pages (capped at 2 GB). Programs built with the old header keep the old answers.
+- **`scanf` (C3):** `ll`, `hh`, `j`, `q`, `z`, `t` and `%Lf` store the right sizes.
+- **`fread`/`fwrite` (C4)** continue correctly after a short transfer.
+
+## 5.0.3.11-rc1 (2026-11-22, pre-release, tag v5.0.3.11-rc1)
+
+5.0.3.10 plus seven fixes from riscos-unixlib-web, the web browser's private copy of this library, where they have run in the WebKit port on a Pi 4 for weeks. Not yet run on RISC OS as part of this library. libtool `-version-info` 10:0:5 (one new function).
+
+- **`pthread_rwlock_init` no longer says EBUSY (P8)** for memory that held another lock; GLib aborted. Pi test `RwLock`.
+- **`pthread_suspend_thread` really stops the thread (P9).** The scheduler ran suspended threads anyway. Pi test `Suspend`.
+- **`mkdtemp` (H3),** from POSIX.1-2008.
+- **`socketpair` works (N3).** It never did on RISC OS's Internet stack. It makes a loopback TCP pair, also for AF_UNIX. Pi test `SockPair`.
+- **Fatal signal reports say more (O2):** the registers at a SIGILL, SIGSEGV or SIGBUS, and the RISC OS error (and the registers from RISC OS's exception dump) for SIGEMT and SIGFPE.
+- **VFP at exit and exec (Z2):** the main thread's context is made active before the heap, which holds other threads' contexts, is removed.
+- **Start-up (R3):** an error from ARMEABISupport's stack allocation is treated as no stack.
+
 ## 5.0.3.10 (2026-11-14, tag v5.0.3.10)
 
 The same code as 5.0.3.10-rc1: 5.0.3.9 plus Q4. libtool `-version-info`

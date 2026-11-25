@@ -1,4 +1,4 @@
-| pthread_rwlock_init over memory that looks like a lock (EBUSY before W11,
+| pthread_rwlock_init over memory that looks like a lock (EBUSY before P8,
 | and GLib aborted); the lock then works
 Set UST$Dir <Obey$Dir>
 WimpSlot -min 8000K
