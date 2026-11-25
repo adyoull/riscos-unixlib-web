@@ -7,6 +7,15 @@ How to release: docs/MAINTAINING.md.
 
 ## 5.0.3.10-web17 (unreleased, experimental, browser only)
 
+- **W46: key destructors' nodes freed safely** (`pthread/keydest.c`).
+  `pthread_exit` runs the thread-specific destructors with thread
+  switching on (they may block), and `__pthread_key_calldestructors`
+  then freed each key's node with `free_unlocked`, which expects the
+  caller to keep other threads out of malloc: a thread switch into
+  another thread's malloc there could damage the heap. Switching is now
+  off round that free, as `key.c` does. Found looking at a crash on RISC
+  OS for Linux as WebKit's GL threads ended (EGL's own destructor runs
+  there); not yet known to be its cause.
 - **W45: urgent threads** (`pthread/context.c`, `pthread/np.c`).
   `pthread_set_urgent_np (thread, 1)` makes a thread the first choice at
   every context switch (each centisecond) whenever it can run, including

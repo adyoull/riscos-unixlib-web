@@ -25,6 +25,12 @@ __pthread_key_calldestructors (void)
           tries++;
           key->destructor (key->value.nonconst);
         }
+      /* W46: free_unlocked expects the caller to keep other threads out
+         of malloc; pthread_exit calls this with thread switching on (the
+         destructors may switch), so it is turned off for the free, as
+         key.c does round malloc_unlocked and free_unlocked.  */
+      __pthread_disable_ints ();
       free_unlocked (__ul_global.malloc_state, key);
+      __pthread_enable_ints ();
     }
 }

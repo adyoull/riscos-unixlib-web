@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..8964a3a6 100644
+index e887b17a..b34ba1c4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -622,6 +622,7 @@ netlib_src = \
@@ -95,7 +95,15 @@ index e887b17a..8964a3a6 100644
  endif
  sys_src += \
  	sys/errlist.c
-@@ -1220,6 +1234,7 @@ unix_src = \
+@@ -1202,6 +1216,7 @@ unix_src = \
+ 	unix/ul_isatty.c \
+ 	unix/ispipe.c \
+ 	unix/ul_lseek.c \
++	unix/pread.c \
+ 	unix/lstat.c \
+ 	unix/mkdir.c \
+ 	unix/nice.c \
+@@ -1220,6 +1235,7 @@ unix_src = \
  	unix/ul_select.c \
  	unix/ul_setenv.c \
  	unix/stat.c \
@@ -103,7 +111,7 @@ index e887b17a..8964a3a6 100644
  	unix/statfs.c \
  	unix/sync.c \
  	unix/sysconf.c \
-@@ -1469,6 +1484,7 @@ nobase_noinst_HEADERS = \
+@@ -1469,6 +1485,7 @@ nobase_noinst_HEADERS = \
  	incl-local/internal/sigstate.h \
  	incl-local/internal/swiparams.h \
  	incl-local/internal/symlinks.h \
@@ -111,7 +119,7 @@ index e887b17a..8964a3a6 100644
  	incl-local/internal/tty.h \
  	incl-local/internal/unix.h \
  	incl-local/locale.h \
-@@ -1499,7 +1515,20 @@ libunixlib_la_SOURCES = $(assert_src) $(common_src) $(crypt_src) $(ctype_src) \
+@@ -1499,7 +1516,20 @@ libunixlib_la_SOURCES = $(assert_src) $(common_src) $(crypt_src) $(ctype_src) \
  	$(stdio_src) $(stdlib_src) $(string_src) $(sys_src) \
  	$(termios_src) $(time_src) $(unistd_src) $(unix_src) $(wchar_src)
  
@@ -133,7 +141,7 @@ index e887b17a..8964a3a6 100644
  
  libm_la_SOURCES = libm-support/libm.c
  
-@@ -1553,7 +1582,7 @@ gcrt0.o: crt/gcrt0.s
+@@ -1553,7 +1583,7 @@ gcrt0.o: crt/gcrt0.s
  # SUL module ----------------
  
  # Build the SharedUnixLibrary module
@@ -142,7 +150,7 @@ index e887b17a..8964a3a6 100644
  
  sul.o: module/sul.s
  	$(CCASCOMPILE) -o sul.o -c `test -f 'module/sul.s' || echo '$(srcdir)/'`module/sul.s
-@@ -1564,6 +1593,14 @@ sul.o: module/sul.s
+@@ -1564,6 +1594,14 @@ sul.o: module/sul.s
  sul$(EXEEXT): sul.o
  	$(STRIP) -O binary -o sul$(EXEEXT) sul.o
  
@@ -519,7 +527,7 @@ index 7f01c57f..e03ed770 100644
  
  	.text
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
-index e45417ee..8374c9f8 100644
+index e45417ee..43c046c0 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 @@ -38,8 +38,9 @@ __BEGIN_DECLS
@@ -533,9 +541,15 @@ index e45417ee..8374c9f8 100644
  
  /* Call a device function, ensuring we don't refer to an invalid device */
  #define dev_funcall(type, func, args) __funcall ((*(__dev[(type) < NDEV ? (type) : DEV_NULL].func)), args)
-@@ -74,9 +75,15 @@ extern int __fsclose (struct __unixlib_fd *__fd);
+@@ -73,10 +74,21 @@ extern void *__fsopen (struct __unixlib_fd *__fd, const char *__fname, int __mod
+ extern int __fsclose (struct __unixlib_fd *__fd);
  extern int __fsread (struct __unixlib_fd *__fd, void *__data, int __nbyte);
  extern int __fswrite (struct __unixlib_fd *__fd, const void *__data, int __nbyte);
++/* 2026 (W41): pread/pwrite on a RISC OS file (unix/pread.c).  */
++extern __ssize_t __fspread (struct __unixlib_fd *__fd, void *__data,
++			  size_t __nbyte, unsigned long long __off);
++extern __ssize_t __fspwrite (struct __unixlib_fd *__fd, const void *__data,
++			   size_t __nbyte, unsigned long long __off);
  extern __off_t __fslseek (struct __unixlib_fd *__fd, __off_t __lpos, int __whence);
 +/* 2026: lseek64 for RISC OS files, positions 0 to 4GB-1.  */
 +extern __off64_t __fslseek64 (struct __unixlib_fd *__fd, __off64_t __lpos,
@@ -549,7 +563,7 @@ index e45417ee..8374c9f8 100644
  
  /* /dev/tty, /dev/console, /dev/rs423, /dev/ttyS0 support */
  extern void *__ttyopen (struct __unixlib_fd *__fd, const char *file, int __mode);
-@@ -126,6 +133,12 @@ extern int __dspwrite (struct __unixlib_fd *__fd, const void *__data, int __nbyt
+@@ -126,6 +138,12 @@ extern int __dspwrite (struct __unixlib_fd *__fd, const void *__data, int __nbyt
  extern __off_t __dsplseek (struct __unixlib_fd *__fd, __off_t __lpos, int __whence);
  extern int __dspioctl (struct __unixlib_fd *__fd, unsigned long __request, void *__arg);
  
@@ -1404,24 +1418,27 @@ index 9f578713..9f703aa5 100644
  extern unsigned int __get_cpu_arch (void);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61e..de398dab 100644
+index eed3e61e..6a1e0eec 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-@@ -102,6 +102,13 @@ struct __pthread_thread
+@@ -101,6 +101,16 @@ struct __pthread_thread
+ 
    /* Is the thread suspended.  */
    unsigned int suspended : 1;
- 
++  /* W45: chosen first at a context switch when it can run (a thread that
++     must keep time: a video decoder).  */
++  unsigned int urgent : 1;
++
 +  /* 2026: in a fork () child, a thread other than the one that forked:
 +     it doesn't exist there (POSIX).  It is off the child's thread list,
 +     so it never runs, and joining it gives ESRCH unless it had already
 +     finished (sys/vfork.c, pthread/join.c).  Same word as the flags
 +     above, so the layout is unchanged.  */
 +  unsigned int fork_gone : 1;
-+
+ 
    __sigset_t blocked; /* Signal mask for this thread. */
    __sigset_t pending; /* Pending signals for this thread */
-   pthread_cond_t sigwait_cond;
-@@ -180,8 +187,43 @@ struct __pthread_callevery_block
+@@ -180,8 +190,43 @@ struct __pthread_callevery_block
    volatile int pthread_callback_semaphore; /* Prevent a callback being set
      whilst servicing another callback.  */
    char filter_name[20];
@@ -1465,7 +1482,7 @@ index eed3e61e..de398dab 100644
  extern pthread_t __pthread_thread_list; /* Linked list of all threads */
  
  /* Called once early in program initialisation */
-@@ -216,6 +258,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
+@@ -216,6 +261,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
  
@@ -2182,10 +2199,46 @@ index 95184b40..2ed19333 100644
  
  /* Set file access permissions for file to mode.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/unistd.h b/gcc4/recipe/files/gcc/libunixlib/include/unistd.h
-index be382ba9..19137f51 100644
+index be382ba9..d9905145 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/unistd.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/unistd.h
-@@ -343,10 +343,23 @@ enum
+@@ -175,6 +175,35 @@ extern __off64_t lseek64 (int __fd, __off64_t __offset, int __whence)
+ /* Close the file descriptor fd.  This is a cancellation point.  */
+ extern int close (int __fd);
+ 
++/* 2026 (riscos-unixlib-web W41): read or write NBYTES at OFFSET without
++   moving the file position.  RISC OS files only (else ESPIPE).  These are
++   cancellation points.  */
++#if defined __USE_UNIX98 || defined __USE_XOPEN2K8
++# ifndef __USE_FILE_OFFSET64
++extern __ssize_t pread (int __fd, void *__buf, size_t __nbytes,
++			__off_t __offset) __wur;
++extern __ssize_t pwrite (int __fd, const void *__buf, size_t __n,
++			 __off_t __offset) __wur;
++# else
++#  ifdef __REDIRECT
++extern __ssize_t __REDIRECT (pread, (int __fd, void *__buf, size_t __nbytes,
++				     __off64_t __offset), pread64) __wur;
++extern __ssize_t __REDIRECT (pwrite, (int __fd, const void *__buf,
++				      size_t __nbytes, __off64_t __offset),
++			     pwrite64) __wur;
++#  else
++#   define pread pread64
++#   define pwrite pwrite64
++#  endif
++# endif
++# ifdef __USE_LARGEFILE64
++extern __ssize_t pread64 (int __fd, void *__buf, size_t __nbytes,
++			  __off64_t __offset) __wur;
++extern __ssize_t pwrite64 (int __fd, const void *__buf, size_t __n,
++			   __off64_t __offset) __wur;
++# endif
++#endif
++
+ /* Read nbytes into buf from fd.  This is a cancellation point.  */
+ extern __ssize_t read (int __fd, void *__buf, size_t __nbytes)
+      __nonnull ((2)) __wur;
+@@ -343,10 +372,23 @@ enum
      _SC_2_SW_DEV,
      _SC_2_LOCALEDEF,
  
@@ -2211,7 +2264,7 @@ index be382ba9..19137f51 100644
  
  /* Get the value of the system variable NAME.  */
  extern long int sysconf (int __name) __THROW __attribute__ ((__const__));
-@@ -608,11 +621,39 @@ extern void sync (void) __THROW;
+@@ -608,11 +650,39 @@ extern void sync (void) __THROW;
     This function is a cancellation point.  */
  extern int fsync (int __fd);
  
@@ -3897,20 +3950,21 @@ index dc805261..957bc570 100644
  
    return pthread_mutex_lock (mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-index 43431904..e4dd1c0a 100644
+index 43431904..0db8811b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-@@ -3,6 +3,9 @@
+@@ -3,6 +3,10 @@
     Copyright (c) 2002-2010 UnixLib Developers.  */
  
  #include <stdlib.h>
 +#include <unistd.h>
 +#include <string.h>
 +#include <stdio.h>
++#include <unixlib/local.h>
  #include <errno.h>
  #include <time.h>
  #include <pthread.h>
-@@ -57,7 +60,7 @@ __pthread_cleanup_idle (pthread_t node)
+@@ -57,7 +61,7 @@ __pthread_cleanup_idle (pthread_t node)
  #if __UNIXLIB_CHUNKED_STACK
        __free_stack_chain (node->stack);
  #else
@@ -3919,7 +3973,7 @@ index 43431904..e4dd1c0a 100644
  #endif
        node->stack = NULL;
      }
-@@ -74,6 +77,153 @@ __pthread_cleanup_idle (pthread_t node)
+@@ -74,6 +78,160 @@ __pthread_cleanup_idle (pthread_t node)
  #endif
  }
  
@@ -3984,8 +4038,12 @@ index 43431904..e4dd1c0a 100644
 +void
 +__pthread_prof_init (void)
 +{
-+  const char *name = getenv ("UnixLib$Profile");
-+  if (name == NULL || name[0] == '\0' || strlen (name) > sizeof (prof_name) - 16)
++  /* W43: from RISC OS itself: this runs before UnixLib has made the
++     program's environment (unix.c), when getenv finds nothing, so no
++     profile was ever started.  */
++  char buf[sizeof (prof_name) - 16];
++  const char *name = __getenv_from_os ("UnixLib$Profile", buf, sizeof (buf), NULL);
++  if (name == NULL || name[0] == '\0' || strlen (name) >= sizeof (buf) - 1)
 +    return;
 +  struct prof_entry *t = calloc (PROF_SIZE, sizeof (struct prof_entry));
 +  if (t == NULL)
@@ -3995,7 +4053,10 @@ index 43431904..e4dd1c0a 100644
 +  prof_table = t;
 +  prof_ring_tail = __pthread_prof_ring.head;
 +  __pthread_prof_ring.enabled = 1;
-+  atexit (prof_write);
++  /* W43: however the program ends: WebKit's processes leave by _exit,
++     which doesn't run atexit's functions, so they wrote no profile.  */
++  if (__unixlib_at_any_exit (prof_write) != 0)
++    atexit (prof_write);
 +}
 +
 +static void
@@ -4073,7 +4134,7 @@ index 43431904..e4dd1c0a 100644
  /* Round robin scheduler.
     Occurs under a callback from the call_every interrupt.  */
  void
-@@ -89,6 +239,19 @@ __pthread_context_switch (void)
+@@ -89,6 +247,56 @@ __pthread_context_switch (void)
    __pthread_running_thread->thread_errno = errno;
  #endif
  
@@ -4090,10 +4151,47 @@ index 43431904..e4dd1c0a 100644
 +      __pthread_ticker_recheck ();
 +  }
 +
++  /* W45: an urgent thread that can run is chosen first, unless it is the
++     one that has just had its turn (then the round robin, so that it
++     can't keep the others out).  */
++  if (!__pthread_running_thread->urgent)
++    {
++      pthread_t t;
++
++      for (t = __pthread_thread_list; t != NULL; t = t->next)
++	{
++	  if (!t->urgent || t->suspended || t == __pthread_running_thread)
++	    continue;
++	  if (t->state == STATE_COND_TIMED_WAIT && t->cond != NULL
++	      && (int) ((unsigned long) clock ()
++			- (unsigned long) t->condtimeout) > 0)
++	    {
++	      t->state = STATE_RUNNING;
++	      if (t->cond->waiting == t)
++		t->cond->waiting = t->nextwait;
++	      else
++		{
++		  pthread_t w = t->cond->waiting;
++
++		  while (w && w->nextwait && w->nextwait != t)
++		    w = w->nextwait;
++		  if (w && w->nextwait)
++		    w->nextwait = w->nextwait->nextwait;
++		}
++	      t->cond = NULL;
++	    }
++	  if (t->state == STATE_RUNNING)
++	    {
++	      __pthread_running_thread = t;
++	      goto chosen;
++	    }
++	}
++    }
++
    pthread_t next = __pthread_running_thread->next;
  
    /* Loop around the list looking for a thread that is running.  */
-@@ -130,6 +293,10 @@ __pthread_context_switch (void)
+@@ -130,6 +338,10 @@ __pthread_context_switch (void)
            next = __pthread_running_thread->next;
          }
  
@@ -4104,7 +4202,7 @@ index 43431904..e4dd1c0a 100644
        if (__pthread_running_thread->suspended)
  	continue;
  
-@@ -137,9 +304,13 @@ __pthread_context_switch (void)
+@@ -137,9 +349,13 @@ __pthread_context_switch (void)
          {
            /* Check that the condition variable wait has not timed out */
            iter = 0; /* Prevent deadlock error ocurring if we are waiting */
@@ -4120,7 +4218,7 @@ index 43431904..e4dd1c0a 100644
                __pthread_running_thread->state = STATE_RUNNING;
  
                /* Remove this thread from the list of threads waiting on the
-@@ -157,6 +328,9 @@ __pthread_context_switch (void)
+@@ -157,6 +373,9 @@ __pthread_context_switch (void)
                    if (thread->nextwait)
                      thread->nextwait = thread->nextwait->nextwait;
                  }
@@ -4130,7 +4228,7 @@ index 43431904..e4dd1c0a 100644
              }
          }
  #ifdef PTHREAD_DEBUG_CONTEXT
-@@ -165,7 +339,8 @@ __pthread_context_switch (void)
+@@ -165,8 +384,10 @@ __pthread_context_switch (void)
  #endif
  
      }
@@ -4138,8 +4236,10 @@ index 43431904..e4dd1c0a 100644
 +  while (__pthread_running_thread->state < STATE_RUNNING
 +	 || __pthread_running_thread->suspended);
  
++chosen:
  #if ! __UNIXLIB_ERRNO_THREADED
    /* For a thread-based 'errno' we don't need this.  */
+   errno = __pthread_running_thread->thread_errno;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/create.c b/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
 index 1315ba7c..b3f63bff 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
@@ -4272,8 +4372,25 @@ index 0efb1a8f..886a6cf8 100644
      {
  #ifdef PTHREAD_DEBUG
        __os_print ("-- pthread_join: Target thread does not exist\r\n");
+diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c b/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
+index 54bb6bff..71d6a5a8 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
++++ b/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
+@@ -25,6 +25,12 @@ __pthread_key_calldestructors (void)
+           tries++;
+           key->destructor (key->value.nonconst);
+         }
++      /* W46: free_unlocked expects the caller to keep other threads out
++         of malloc; pthread_exit calls this with thread switching on (the
++         destructors may switch), so it is turned off for the free, as
++         key.c does round malloc_unlocked and free_unlocked.  */
++      __pthread_disable_ints ();
+       free_unlocked (__ul_global.malloc_state, key);
++      __pthread_enable_ints ();
+     }
+ }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
-index 37f75aa7..5281651b 100644
+index 37f75aa7..7fa5d110 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 @@ -12,6 +12,12 @@
@@ -4289,7 +4406,7 @@ index 37f75aa7..5281651b 100644
  
  /* #define DEBUG_PTHREAD */
  #ifdef DEBUG_PTHREAD
-@@ -71,11 +77,16 @@ __pthread_new_node (pthread_t node)
+@@ -71,11 +77,17 @@ __pthread_new_node (pthread_t node)
    node->keys = NULL;
    node->cleanupfns = NULL;
    node->state = STATE_RUNNING;
@@ -4303,10 +4420,11 @@ index 37f75aa7..5281651b 100644
    node->detachstate = PTHREAD_CREATE_JOINABLE;
    node->suspended = 0;
 +  node->fork_gone = 0;
++  node->urgent = 0;		/* W45 */
    node->joined = NULL;
    node->ret = NULL;
    node->mutex = NULL;
-@@ -137,19 +148,26 @@ __pthread_new_stack (pthread_t thread)
+@@ -137,19 +149,26 @@ __pthread_new_stack (pthread_t thread)
      }
  
    sprintf(stack_name + strlen (stack_name), ":pthr:%X", thread);
@@ -4342,7 +4460,7 @@ index 37f75aa7..5281651b 100644
    return stack;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/np.c b/gcc4/recipe/files/gcc/libunixlib/pthread/np.c
-index b7d600ea..43285820 100644
+index b7d600ea..a51987d0 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/np.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/np.c
 @@ -44,15 +44,13 @@ pthread_getattr_np(pthread_t thread,
@@ -4368,6 +4486,30 @@ index b7d600ea..43285820 100644
  #endif
  
    return 0;
+@@ -117,6 +115,23 @@ pthread_suspend_thread(pthread_t thread)
+   return 0;
+ }
+ 
++/* W45: an urgent thread is switched to at the next context switch (within
++   a centisecond) whenever it can run, ahead of the round robin, so that a
++   thread that sleeps until something is due (a video's next picture)
++   wakes on time however many other threads are busy.  It must sleep (a
++   timed wait) most of the time: while it can run it is chosen at every
++   other switch.  Not portable.  */
++int
++pthread_set_urgent_np (pthread_t thread, int urgent)
++{
++  if (!thread)
++    return EINVAL;
++
++  thread->urgent = urgent ? 1 : 0;
++
++  return 0;
++}
++
+ int
+ pthread_resume_thread(pthread_t thread)
+ {
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/once.c b/gcc4/recipe/files/gcc/libunixlib/pthread/once.c
 index 3c9205e7..57666d7a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/once.c
@@ -8648,10 +8790,37 @@ index 7bb9f46c..d41061e9 100644
  			}
  			nread += p - buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-index 46a40ba1..4376cc8f 100644
+index 46a40ba1..491fe3b4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-@@ -1300,6 +1300,15 @@ void     public_mSTATs(void);
+@@ -52,6 +52,11 @@
+ /* Support multiple threads.  */
+ #define USE_MALLOC_LOCK 1
+ 
++#ifdef __ARM_EABI__
++/* W42: 1 if mmap is served from UnixLib's own area (sys/mman-pmp.c) */
++extern int __pmp_available (void);
++#endif
++
+ /*
+   This is a version (aka dlmalloc) of malloc/free/realloc written by
+   Doug Lea and released to the public domain.  Use, modify, and
+@@ -1281,6 +1286,14 @@ void     public_mSTATs(void);
+ 
+ #define M_MMAP_THRESHOLD      -3
+ 
++/* W42: 64 KB, not 256 KB: a long-running program (a web browser's
++   JavaScript heap) frees many blocks of 64-256 KB, and only mapped
++   blocks go back to RISC OS.  A mapping is whole pages, so at most
++   4 KB of the 64 KB is wasted.  */
++#if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_THRESHOLD)
++#define DEFAULT_MMAP_THRESHOLD (64 * 1024)
++#endif
++
+ #ifndef DEFAULT_MMAP_THRESHOLD
+ #define DEFAULT_MMAP_THRESHOLD (256 * 1024)
+ #endif
+@@ -1300,6 +1313,21 @@ void     public_mSTATs(void);
  
  #define M_MMAP_MAX             -4
  
@@ -8661,13 +8830,19 @@ index 46a40ba1..4376cc8f 100644
 +   Large blocks now come from the normal heap (the <prog>$Heap dynamic
 +   area), which UnixLib removes when the program exits.  */
 +#if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_MAX)
-+#define DEFAULT_MMAP_MAX       (0)
++/* W42: -1 = decide at the first large request: when UnixLib's own mmap
++   area is in use (sys/mman-pmp.c, W29), whose pages are given back by
++   munmap and which is removed when the program exits, large blocks are
++   mapped (and so given back to RISC OS when freed: the heap's dynamic
++   areas never shrink); with ARMEABISupport's mmap (*Set UnixLib$MMap
++   armeabi) they stay in the heap, as above.  */
++#define DEFAULT_MMAP_MAX       (-1)
 +#endif
 +
  #ifndef DEFAULT_MMAP_MAX
  #if HAVE_MMAP
  #define DEFAULT_MMAP_MAX       (65536)
-@@ -2406,6 +2415,8 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2406,6 +2434,8 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    CHUNK_SIZE_T    sum;            /* for updating stats */
  
    size_t          pagemask  = av->pagesize - 1;
@@ -8676,7 +8851,21 @@ index 46a40ba1..4376cc8f 100644
  
    /*
      If there is space available in fastbins, consolidate and retry
-@@ -2528,6 +2539,12 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2431,6 +2461,13 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+     rather than expanding top.
+   */
+ 
++#if defined(__ARM_EABI__)
++  /* W42: see DEFAULT_MMAP_MAX */
++  if (av->n_mmaps_max < 0
++      && (CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold))
++    av->n_mmaps_max = __pmp_available () ? 65536 : 0;
++#endif
++
+   if ((CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold) &&
+       (av->n_mmaps < av->n_mmaps_max)) {
+ 
+@@ -2528,6 +2565,12 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    if (contiguous(av))
      size -= old_size;
  
@@ -8689,7 +8878,7 @@ index 46a40ba1..4376cc8f 100644
    /*
      Round to a multiple of page size.
      If MORECORE is not contiguous, this ensures that we only call it
-@@ -2544,8 +2561,20 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2544,8 +2587,20 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
      below even if we cannot call MORECORE.
    */
  
@@ -8711,7 +8900,7 @@ index 46a40ba1..4376cc8f 100644
  
    /*
      If have mmap, try using it as a backup when MORECORE fails or
-@@ -2557,7 +2586,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2557,7 +2612,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    */
  
  #if HAVE_MMAP
@@ -8724,7 +8913,7 @@ index 46a40ba1..4376cc8f 100644
  
      /* Cannot merge with old top, so add its size back in */
      if (contiguous(av))
-@@ -2768,6 +2801,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2768,6 +2827,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
        }
      }
  
@@ -11194,10 +11383,10 @@ index 14d4f3ee..96cc60f5 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 00000000..2bd957cf
+index 00000000..b793357f
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,711 @@
+@@ -0,0 +1,723 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area (W29).
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -11461,6 +11650,18 @@ index 00000000..2bd957cf
 +    }
 +  pmp_state = 1;
 +  return 1;
++}
++
++/* W42: for malloc (stdlib/alloc.c): 1 if anonymous mmap is served from
++   this program's own area, so that large blocks can be mapped there and
++   given back when freed.  */
++int
++__pmp_available (void)
++{
++  __pthread_disable_ints ();
++  int ok = pmp_open ();
++  __pthread_enable_ints ();
++  return ok;
 +}
 +
 +/* The area that holds [ADDR, ADDR+LEN), or NULL.  */
@@ -11960,10 +12161,10 @@ index 00000000..c1d8f1f3
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
 new file mode 100644
-index 00000000..b5dc2ca4
+index 00000000..c1272a17
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
-@@ -0,0 +1,660 @@
+@@ -0,0 +1,681 @@
 +/* Shared memory between programs in one area of UnixLib's own
 +   (riscos-unixlib-web W31).
 +   Copyright (c) 2026 UnixLib Developers.
@@ -11991,9 +12192,12 @@ index 00000000..b5dc2ca4
 +   table below); mmap of it returns the object's address in the area.
 +
 +   *Set UnixLib$Shm armeabi before a program starts gives the old way
-+   (ARMEABISupport's); so does an area that can't be made or is full.  */
++   (ARMEABISupport's); so does an area that can't be made or is full.
++   An object not found here is looked for there too (W44), as one made
++   when the table was full is there.  */
 +
 +#include <errno.h>
++#include <stdio.h>
 +#include <fcntl.h>
 +#include <stdlib.h>
 +#include <string.h>
@@ -12011,11 +12215,15 @@ index 00000000..b5dc2ca4
 +
 +#define PAGE 4096u
 +#define BATCH 64
-+#define AREA_NAME "UnixLib shared memory"
++/* W44: version 2, a table of 2048 objects (160 filled up with a busy web
++   page: then new objects were ARMEABISupport's, which other programs,
++   looking here, couldn't open).  A new name, so that programs of either
++   version each find their own.  */
++#define AREA_NAME "UnixLib shared memory 2"
 +#define MAGIC 0x48534C55u	/* "ULSH" */
-+#define VERSION 1
-+#define OBJECTS 160
-+#define HEAD_PAGES 4		/* the head and the object table */
++#define VERSION 2
++#define OBJECTS 2048
++#define HEAD_PAGES 37		/* the head and the object table */
 +#define MAP_PAGE HEAD_PAGES	/* the page-use bitmap */
 +#define FIRST_DATA (MAP_PAGE + 1)
 +#define AREA_MB 64
@@ -12041,6 +12249,8 @@ index 00000000..b5dc2ca4
 +  int ap;			/* access privilege for read/write pages */
 +  struct shm_object objects[OBJECTS];
 +};
++_Static_assert (sizeof (struct shm_head) <= HEAD_PAGES * PAGE,
++		"the head doesn't fit in HEAD_PAGES");
 +
 +static int state;		/* 0 not tried, 1 in use, -1 not to be used */
 +static struct shm_head *head;
@@ -12338,7 +12548,11 @@ index 00000000..b5dc2ca4
 +  if (object >= 0 && (oflag & O_CREAT) && (oflag & O_EXCL))
 +    result = __set_errno (EEXIST);
 +  else if (object < 0 && !(oflag & O_CREAT))
-+    result = __set_errno (ENOENT);
++    {
++      /* W44: perhaps ARMEABISupport's (made while the table was full) */
++      __pthread_enable_ints ();
++      return -2;
++    }
 +  else
 +    {
 +      if (object < 0)
@@ -12346,6 +12560,14 @@ index 00000000..b5dc2ca4
 +	  if (spare < 0)
 +	    {
 +	      __pthread_enable_ints ();
++	      static int said;
++	      if (!said)
++		{
++		  said = 1;
++		  fprintf (stderr, "UnixLib: the shared memory table is full "
++			   "(%d objects): ARMEABISupport's from now on\n",
++			   OBJECTS);
++		}
 +	      return -2;	/* full: ARMEABISupport's */
 +	    }
 +	  object = spare;
@@ -13323,7 +13545,7 @@ index b08fb6d7..8b8c45b6 100644
  		    : "r14", "cc", "memory");
    *termp = term;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..ad9dd590 100644
+index de312db6..f8f67eb9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -13,6 +13,7 @@
@@ -13563,7 +13785,89 @@ index de312db6..ad9dd590 100644
    if ((err = SWI_OS_GBPB_WriteBytes ((int) file_desc->devicehandle->handle,
  				     data, nbyte, &not_written)) != NULL)
      return __ul_seterr (err, EOPSYS);
-@@ -446,18 +621,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -438,6 +613,81 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+   return nbyte - not_written;
+ }
+ 
++/* 2026 (W41): pread and pwrite (unix/pread.c).  OS_GBPB 3 and 1 read or
++   write at a given position but leave the file pointer after the bytes
++   moved, so it is read first and put back; the thread switcher is held
++   off meanwhile, so another thread's read, write or lseek on the same
++   descriptor can't come in between (the position a thread sees is never
++   moved by a pread).  A position remembered past the extent (W28) isn't
++   touched.  OFF is checked by the caller.  */
++ssize_t
++__fspread (struct __unixlib_fd *file_desc, void *data, size_t nbyte,
++	   unsigned long long off)
++{
++  int handle = (int) file_desc->devicehandle->handle;
++  const _kernel_oserror *err;
++  __off_t ptr, extent;
++  unsigned left = 0;
++  ssize_t done = 0;
++
++  if (file_desc->dflag & FILE_ISDIR)
++    return __set_errno (EISDIR);
++#ifdef __ARM_EABI__
++  if (nbyte > 0)
++    touch_stack_pages (data, nbyte);
++#endif
++  __pthread_disable_ints ();
++  if ((err = SWI_OS_Args_GetFilePtr (handle, &ptr)) == NULL
++      && (err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL
++      && off < (unsigned long) extent)
++    {
++      unsigned long count = (unsigned long) extent - (unsigned long) off;
++      if (count > nbyte)
++	count = nbyte;
++      err = _swix (OS_GBPB, _INR (0, 4) | _OUT (3), 3, handle, data,
++		   (unsigned) count, (unsigned) off, &left);
++      if (!err)
++	done = (ssize_t) (count - left);
++      const _kernel_oserror *err2 = SWI_OS_Args_SetFilePtr (handle, ptr);
++      if (!err)
++	err = err2;
++    }
++  __pthread_enable_ints ();
++  if (err)
++    return __ul_seterr (err, EOPSYS);
++  return done;
++}
++
++ssize_t
++__fspwrite (struct __unixlib_fd *file_desc, const void *data, size_t nbyte,
++	    unsigned long long off)
++{
++  int handle = (int) file_desc->devicehandle->handle;
++  const _kernel_oserror *err;
++  __off_t ptr;
++  unsigned left = 0;
++  ssize_t done = 0;
++
++  if (file_desc->dflag & FILE_ISDIR)
++    return __set_errno (EISDIR);
++  __pthread_disable_ints ();
++  if ((err = SWI_OS_Args_GetFilePtr (handle, &ptr)) == NULL)
++    {
++      /* Past the extent RISC OS fills the gap with zeros, as POSIX does.  */
++      err = _swix (OS_GBPB, _INR (0, 4) | _OUT (3), 1, handle, data,
++		   (unsigned) nbyte, (unsigned) off, &left);
++      if (!err)
++	done = (ssize_t) (nbyte - left);
++      const _kernel_oserror *err2 = SWI_OS_Args_SetFilePtr (handle, ptr);
++      if (!err)
++	err = err2;
++    }
++  __pthread_enable_ints ();
++  if (err)
++    return __ul_seterr (err, EOPSYS);
++  return done;
++}
++
+ __off_t
+ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+ {
+@@ -446,18 +696,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
  
    const _kernel_oserror *err;
    int handle = (int) file_desc->devicehandle->handle;
@@ -13588,7 +13892,7 @@ index de312db6..ad9dd590 100644
  	}
      }
    else if (whence == SEEK_END)
-@@ -466,7 +642,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -466,7 +717,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
        if ((err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL)
  	{
  	  lpos += extent;
@@ -13597,7 +13901,7 @@ index de312db6..ad9dd590 100644
  	}
      }
    else
-@@ -475,6 +651,48 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -475,6 +726,48 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
    return !err ? lpos : __ul_seterr (err, EOPSYS);
  }
  
@@ -13984,6 +14288,102 @@ index a5c32c76..9c1d1c58 100644
 -  return lstat (filename, (struct stat *)buf);
 +  return lstat (filename, buf);
  }
+diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/pread.c b/gcc4/recipe/files/gcc/libunixlib/unix/pread.c
+new file mode 100644
+index 00000000..355e35c8
+--- /dev/null
++++ b/gcc4/recipe/files/gcc/libunixlib/unix/pread.c
+@@ -0,0 +1,90 @@
++/* pread (), pwrite (), pread64 (), pwrite64 ()
++   Copyright (c) 2026 UnixLib Developers.  */
++
++/* 2026 (W41, riscos-unixlib-web): read or write at a given offset without
++   moving the descriptor's file position, atomically with respect to the
++   program's other threads (unix/dev.c, __fspread).  Only for RISC OS
++   files: pipes, sockets and other devices give ESPIPE, as POSIX asks.
++   Before, programs had to lseek, read and lseek back (Skia's file streams
++   in the web browser), which another thread could move in between.  */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++#include <internal/dev.h>
++#include <internal/unix.h>
++#include <internal/fd.h>
++
++static struct __unixlib_fd *
++pfile (int fd, int mode_wanted)
++{
++  if (BADF (fd))
++    {
++      (void) __set_errno (EBADF);
++      return NULL;
++    }
++  struct __unixlib_fd *file_desc = getfd (fd);
++  int mode = file_desc->fflag & O_ACCMODE;
++  if (mode == mode_wanted)
++    {
++      (void) __set_errno (EBADF);	/* opened write-only / read-only */
++      return NULL;
++    }
++  if (file_desc->devicehandle->type != DEV_RISCOS)
++    {
++      (void) __set_errno (ESPIPE);
++      return NULL;
++    }
++  return file_desc;
++}
++
++ssize_t
++pread64 (int fd, void *buf, size_t nbytes, __off64_t offset)
++{
++  PTHREAD_UNSAFE_CANCELLATION
++
++  struct __unixlib_fd *file_desc = pfile (fd, O_WRONLY);
++  if (file_desc == NULL)
++    return -1;
++  if (offset < 0)
++    return __set_errno (EINVAL);
++  if (nbytes == 0)
++    return 0;
++  if ((unsigned long long) offset > 0xffffffffull)
++    return 0;			/* RISC OS files end before 4 GB */
++  __u->usage.ru_inblock++;
++  return __fspread (file_desc, buf, nbytes, (unsigned long long) offset);
++}
++
++ssize_t
++pwrite64 (int fd, const void *buf, size_t nbytes, __off64_t offset)
++{
++  PTHREAD_UNSAFE_CANCELLATION
++
++  struct __unixlib_fd *file_desc = pfile (fd, O_RDONLY);
++  if (file_desc == NULL)
++    return -1;
++  if (offset < 0)
++    return __set_errno (EINVAL);
++  if (nbytes == 0)
++    return 0;
++  if ((unsigned long long) offset + nbytes > 0xffffffffull)
++    return __set_errno (EFBIG);
++  __u->usage.ru_oublock++;
++  return __fspwrite (file_desc, buf, nbytes, (unsigned long long) offset);
++}
++
++ssize_t
++pread (int fd, void *buf, size_t nbytes, __off_t offset)
++{
++  return pread64 (fd, buf, nbytes, (__off64_t) offset);
++}
++
++ssize_t
++pwrite (int fd, const void *buf, size_t nbytes, __off_t offset)
++{
++  return pwrite64 (fd, buf, nbytes, (__off64_t) offset);
++}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c b/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c
 index 8a9b733e..026219f1 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c
