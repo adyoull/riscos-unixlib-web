@@ -234,6 +234,12 @@ class Machine:
             self.reg(UC_ARM_REG_R4, 0x80)
             self.reg(UC_ARM_REG_R5, a.max)
             self.reg(UC_ARM_REG_R8, NAMES)
+        elif num == 0x23 or (num == 0x1E and r[0] == 6):
+            # riscos-unixlib-web W42: malloc asks for UnixLib$MMap
+            # (OS_ReadVarVal) and claims a little RMA for its own mmap
+            # area (OS_Module 6). Refused here: it then uses the heap's
+            # dynamic areas as upstream does, which is what this tests.
+            self.fail_swi()
         else:
             self.unexpected.append((num, r[0]))
             self.fail_swi()
