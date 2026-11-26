@@ -287,7 +287,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..652210de 100644
+index 53fe31ce..a281e382 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -295,17 +295,17 @@ index 53fe31ce..652210de 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.11-rc8-web18, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.11-rc10-web19, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..b5fe7d36 100644
+index 7775d561..52ffb811 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.11-rc8-web18
++                         UnixLib 5.0.3.11-rc10-web19
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -696,7 +696,7 @@ index 776bd647..bc52b0d4 100644
  /* Macro for checking file descriptor validity.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/firsttouch.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/firsttouch.s
 new file mode 100644
-index 00000000..4989d1ed
+index 00000000..f9e6e6a3
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/firsttouch.s
 @@ -0,0 +1,47 @@
@@ -705,7 +705,7 @@ index 00000000..4989d1ed
 +@
 +@ ARMEABISupport maps stack pages in when they are first touched (and
 +@ mmap pages given back with madvise MADV_DONTNEED/MADV_FREE; ordinary
-+@ mmap memory, and so malloc's, is mapped when it is allocated).  With 1.07 and later on a kernel with AbortTrap, it
++@ mmap memory, and malloc's heap, are mapped when they are allocated).  With 1.07 and later on a kernel with AbortTrap, it
 +@ completes the access that touched the page by copying the data itself,
 +@ but its copy handles at most 60 bytes (15 words).  memcpy moves 64
 +@ bytes at a time with VLDM/VSTM, and setjmp stores d8-d15 (64 bytes),
@@ -1548,7 +1548,7 @@ index 00000000..3aec8d6e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61e..6a1e0eec 100644
+index eed3e61e..c21904e8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -101,6 +101,16 @@ struct __pthread_thread
@@ -1568,7 +1568,20 @@ index eed3e61e..6a1e0eec 100644
  
    __sigset_t blocked; /* Signal mask for this thread. */
    __sigset_t pending; /* Pending signals for this thread */
-@@ -180,8 +190,43 @@ struct __pthread_callevery_block
+@@ -108,6 +118,12 @@ struct __pthread_thread
+ 
+   /* Human readable name of thread.  */
+   char name[PTHREAD_MAX_NAMELEN_NP];
++
++  /* 2026 (P11): the node of this thread's key list that
++     pthread_getspecific found last, or NULL.  Only this thread changes
++     its key list, so it reads it without holding switching off.  Added
++     at the end: nothing in assembler refers to it.  */
++  struct __pthread_key *key_cache;
+ };
+ 
+ extern pthread_t __pthread_running_thread; /* Currently running thread */
+@@ -180,8 +196,43 @@ struct __pthread_callevery_block
    volatile int pthread_callback_semaphore; /* Prevent a callback being set
      whilst servicing another callback.  */
    char filter_name[20];
@@ -1612,7 +1625,7 @@ index eed3e61e..6a1e0eec 100644
  extern pthread_t __pthread_thread_list; /* Linked list of all threads */
  
  /* Called once early in program initialisation */
-@@ -216,6 +261,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
+@@ -216,6 +267,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
  
@@ -2104,20 +2117,14 @@ index 74baee83..842e6fe8 100644
  __END_DECLS
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h b/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h
-index 4d0b7441..dc2221bd 100644
+index 4d0b7441..d0c8d45c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h
-@@ -152,6 +152,23 @@ extern int __REDIRECT (mkstemp, (char *__template), mkstemp64)
+@@ -152,6 +152,17 @@ extern int __REDIRECT (mkstemp, (char *__template), mkstemp64)
  # ifdef __USE_LARGEFILE64
  extern int mkstemp64 (char *__template) __nonnull ((1)) __wur;
  # endif
 +
-+/* Create a unique temporary directory from TEMPLATE, whose last six
-+   characters must be "XXXXXX"; they are replaced with a string that makes
-+   the name unique.  The directory is made with mode 0700.  Returns
-+   TEMPLATE, or a null pointer on error (errno set).  (2026,
-+   riscos-unixlib-web W5.)  */
-+extern char *mkdtemp (char *__template) __THROW __nonnull ((1)) __wur;
 +#endif
 +
 +#if defined __USE_MISC || defined __USE_XOPEN_EXTENDED \
@@ -3939,10 +3946,33 @@ index 00000000..c3f238c1
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c b/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c
-index d2c4bf2e..0ed22183 100644
+index d2c4bf2e..4e9f7128 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c
-@@ -51,7 +51,32 @@ pthread_cancel (pthread_t thread)
+@@ -7,6 +7,22 @@
+ #include <internal/os.h>
+ #include <pthread.h>
+ 
++/* 2026 (P12): libgcc's emutls.o (behind __thread and C++ thread_local)
++   reaches these through weak references, and uses them once
++   pthread_cancel is linked (its test for "threads are in use").  In a
++   static link, a program with pthread_cancel but without pthread_once
++   had emutls call address 0: its key was never made, and it read
++   another key's value.  Linking pthread_cancel now brings them all.  */
++void *const __pthread_emutls_needs[] __attribute__ ((used)) =
++{
++  (void *) pthread_once,
++  (void *) pthread_key_create,
++  (void *) pthread_getspecific,
++  (void *) pthread_setspecific,
++  (void *) pthread_mutex_lock,
++  (void *) pthread_mutex_unlock
++};
++
+ 
+ /* Set the cancelability state of the current thread */
+ int
+@@ -51,7 +67,32 @@ pthread_cancel (pthread_t thread)
    if (__pthread_invalid (thread))
      return ESRCH;
  
@@ -4423,10 +4453,27 @@ index 43431904..6e21205e 100644
    /* For a thread-based 'errno' we don't need this.  */
    errno = __pthread_running_thread->thread_errno;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/create.c b/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
-index 1315ba7c..b3f63bff 100644
+index 1315ba7c..957cf105 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
-@@ -82,7 +82,7 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
+@@ -18,6 +18,16 @@
+ #include <sys/debug.h>
+ #endif
+ 
++/* 2026 (P12): GCC's emulated TLS (libgcc emutls.o, behind every __thread
++   and C++ thread_local variable) treats a program as threaded when
++   pthread_cancel is linked into it (a weak reference).  In a static
++   link, a program that never called pthread_cancel didn't get it, so
++   emutls kept one copy of each such variable for all threads.  A program
++   that creates threads now always has pthread_cancel, and with it the
++   other functions emutls needs (see pthread/cancel.c).  */
++void *const __pthread_cancel_for_emutls __attribute__ ((used))
++  = (void *) pthread_cancel;
++
+ /* __pthread_create is the first thing called when a new thread
+    is switched to.  */
+ static void
+@@ -82,7 +92,7 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
          __free_stack_chain (thread->stack);
  #else
        if (thread->stack != 0)
@@ -4435,7 +4482,7 @@ index 1315ba7c..b3f63bff 100644
  #endif
  
        if (thread->saved_context != NULL)
-@@ -117,10 +117,11 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
+@@ -117,10 +127,11 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
    thread->saved_context->r[13] = (int)((char *)thread->stack
  				       + thread->stack_size);
  #else
@@ -4554,11 +4601,60 @@ index 0efb1a8f..886a6cf8 100644
      {
  #ifdef PTHREAD_DEBUG
        __os_print ("-- pthread_join: Target thread does not exist\r\n");
+diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/key.c b/gcc4/recipe/files/gcc/libunixlib/pthread/key.c
+index 598bf3d5..fcf56188 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/pthread/key.c
++++ b/gcc4/recipe/files/gcc/libunixlib/pthread/key.c
+@@ -141,25 +141,30 @@ pthread_setspecific (pthread_key_t key, const void *value)
+ }
+ 
+ /* Read value associated with given key for the current thread.
+-   Returns NULL if no value has been set for this thread yet.  */
++   Returns NULL if no value has been set for this thread yet.
++
++   2026 (P11): every C++ thread_local and __thread variable comes here
++   (GCC's emulated TLS keeps them all under one key), so the node found
++   last is remembered and tried first.  A thread's key list is changed
++   only by that thread (pthread_setspecific adds to its front, and
++   __pthread_key_calldestructors takes nodes off as it exits, forgetting
++   the remembered one), so it is read here without holding thread
++   switching off: a switch can't change it under us.  */
+ void *
+ pthread_getspecific (pthread_key_t key)
+ {
+-  struct __pthread_key *keylist;
++  pthread_t self = __pthread_running_thread;
++  struct __pthread_key *keylist = self->key_cache;
+ 
+-  __pthread_disable_ints ();
+-  keylist = __pthread_running_thread->keys;
+-  while (keylist != NULL)
+-    {
+-      if (keylist->keyid == key)
+-        {
+-          __pthread_enable_ints ();
+-          return keylist->value.nonconst;
+-        }
++  if (keylist != NULL && keylist->keyid == key)
++    return keylist->value.nonconst;
+ 
+-      keylist = keylist->next;
+-    }
++  for (keylist = self->keys; keylist != NULL; keylist = keylist->next)
++    if (keylist->keyid == key)
++      {
++	self->key_cache = keylist;
++	return keylist->value.nonconst;
++      }
+ 
+-  __pthread_enable_ints ();
+   return NULL;
+ }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c b/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
-index 54bb6bff..d9db1b02 100644
+index 54bb6bff..51eabca5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
-@@ -17,14 +17,36 @@ __pthread_key_calldestructors (void)
+@@ -17,14 +17,38 @@ __pthread_key_calldestructors (void)
    struct __pthread_key *key;
    int tries = 0;
  
@@ -4582,6 +4678,8 @@ index 54bb6bff..d9db1b02 100644
 +      if (key != NULL)
 +	{
 +	  __pthread_running_thread->keys = key->next;
++	  /* P11: pthread_getspecific mustn't find a freed node.  */
++	  __pthread_running_thread->key_cache = NULL;
 +	  value = key->value.nonconst;
 +	  destructor = key->destructor;
 +	  free_unlocked (__ul_global.malloc_state, key);
@@ -4600,8 +4698,87 @@ index 54bb6bff..d9db1b02 100644
 -      free_unlocked (__ul_global.malloc_state, key);
      }
  }
+diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c
+index b83909de..68fa2744 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c
++++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c
+@@ -5,6 +5,28 @@
+ #include <errno.h>
+ #include <pthread.h>
+ 
++#include <internal/unix.h>
++
++/* 2026 (P10): __pthread_disable_ints and __pthread_enable_ints
++   (pthread/_ints.s) in line, for the fast paths below: the same
++   operations on the same word (an exclusive increment, a plain
++   decrement), with compiler barriers so that nothing between them is
++   moved outside.  */
++static inline void
++hold_switching (void)
++{
++  __atomic_fetch_add (&__ul_global.pthread_callevery_rma->pthread_worksemaphore,
++		      1, __ATOMIC_RELAXED);
++  __asm__ volatile ("" ::: "memory");
++}
++
++static inline void
++release_switching (void)
++{
++  __asm__ volatile ("" ::: "memory");
++  __ul_global.pthread_callevery_rma->pthread_worksemaphore--;
++}
++
+ /* Initialise a mutex object with the specified attributes */
+ int
+ pthread_mutex_init (pthread_mutex_t *mutex, const pthread_mutexattr_t *attr)
+@@ -67,6 +89,20 @@ pthread_mutex_lock (pthread_mutex_t *mutex)
+   if (mutex == NULL || mutex->type != LOCK_MUTEX)
+     return EINVAL;
+ 
++  /* 2026 (P10): the common case, a free mutex, without the general code
++     (lock.c): with switching held off, take it as __pthread_lock_acquire
++     does.  Anything else (held by this thread or another) goes the old
++     way, which looks at the mutex again.  */
++  hold_switching ();
++  if (mutex->owner == NULL)
++    {
++      mutex->owner = __pthread_running_thread;
++      mutex->count++;
++      release_switching ();
++      return 0;
++    }
++  release_switching ();
++
+   return __pthread_lock_lock (mutex, LOCK_MUTEX, 0);
+ }
+ 
+@@ -74,5 +110,24 @@ pthread_mutex_lock (pthread_mutex_t *mutex)
+ int
+ pthread_mutex_unlock (pthread_mutex_t *mutex)
+ {
++  /* 2026 (P10): the common case, a mutex this thread holds once with
++     nobody waiting for it, without the general code: with switching held
++     off, give it up as __pthread_lock_unlock does (there is nobody to
++     wake, and so no yield).  Anything else goes the old way.  */
++  if (mutex != NULL)
++    {
++      hold_switching ();
++      if (mutex->type == LOCK_MUTEX
++	  && mutex->owner == __pthread_running_thread
++	  && mutex->count == 1 && mutex->waiting == NULL)
++	{
++	  mutex->count = 0;
++	  mutex->owner = NULL;
++	  release_switching ();
++	  return 0;
++	}
++      release_switching ();
++    }
++
+   return __pthread_lock_unlock (mutex,1);
+ }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
-index 37f75aa7..7fa5d110 100644
+index 37f75aa7..9a06f30a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 @@ -12,6 +12,12 @@
@@ -4617,8 +4794,11 @@ index 37f75aa7..7fa5d110 100644
  
  /* #define DEBUG_PTHREAD */
  #ifdef DEBUG_PTHREAD
-@@ -71,11 +77,17 @@ __pthread_new_node (pthread_t node)
+@@ -69,13 +75,20 @@ __pthread_new_node (pthread_t node)
+   node->next = NULL;
+   node->stack = NULL;
    node->keys = NULL;
++  node->key_cache = NULL;
    node->cleanupfns = NULL;
    node->state = STATE_RUNNING;
 +  /* 2026: these were left uninitialised, so pthread_getschedparam
@@ -4635,7 +4815,7 @@ index 37f75aa7..7fa5d110 100644
    node->joined = NULL;
    node->ret = NULL;
    node->mutex = NULL;
-@@ -137,19 +149,26 @@ __pthread_new_stack (pthread_t thread)
+@@ -137,19 +150,26 @@ __pthread_new_stack (pthread_t thread)
      }
  
    sprintf(stack_name + strlen (stack_name), ":pthr:%X", thread);
@@ -10000,6 +10180,71 @@ index 9422b841..204368c2 100644
 +      p1++, p2++, n--;
 +    }
 +  return 0;
+ }
+diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c b/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c
+index faac5272..6a6ffe67 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c
++++ b/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c
+@@ -3,19 +3,52 @@
+  */
+ 
+ #include <string.h>
++#include <internal/wordstr.h>
+ 
++/* 2026 (C9): a word at a time while both strings have the same alignment
++   and the word holds no terminator, then a byte at a time; the padding
++   after the terminator is one memset.  Exactly the old results.  A
++   source word is read only when at least 4 of the N bytes are left and
++   it is aligned, so nothing is read outside the N bytes, nor past the
++   aligned word that holds the terminator.  */
+ char *
+ strncpy (char *s, const char *s2, size_t n)
+ {
+-  char *s1 = s;
++  unsigned char *d = (unsigned char *) s;
++  const unsigned char *p = (const unsigned char *) s2;
+ 
+-  while (n--)
+-    if (!(*s1++ = *s2++))
+-      {
+-	while (n--)
+-	  *s1++ = 0;
+-	return s;
+-      }
++  if (__UL_SAMEALIGN (d, p))
++    {
++      while (n != 0 && !__UL_ALIGNED (p))
++	{
++	  n--;
++	  if ((*d++ = *p++) == 0)
++	    goto pad;
++	}
++      __ul_word_t *wd = (__ul_word_t *) d;
++      const __ul_word_t *ws = (const __ul_word_t *) p;
++      while (n >= 4)
++	{
++	  unsigned int v = *ws;
++	  if (__UL_HASZERO (v))
++	    break;
++	  *wd++ = v;
++	  ws++;
++	  n -= 4;
++	}
++      d = (unsigned char *) wd;
++      p = (const unsigned char *) ws;
++    }
+ 
++  while (n != 0)
++    {
++      n--;
++      if ((*d++ = *p++) == 0)
++	goto pad;
++    }
++  return s;
++
++pad:
++  memset (d, 0, n);
+   return s;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strnicmp.c b/gcc4/recipe/files/gcc/libunixlib/string/strnicmp.c
 index cc4440dd..d6842f70 100644
@@ -16049,10 +16294,19 @@ index 7f47f19a..d88e7977 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
-index 606421fd..7b5409de 100644
+index 606421fd..6dd0dbfe 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/vscript
 +++ b/gcc4/recipe/files/gcc/libunixlib/vscript
-@@ -16,12 +16,19 @@ VERSION {
+@@ -5,6 +5,8 @@ VERSION {
+     that an entry is not generated for them in the PLT. */
+ 
+     local:
++     __pthread_cancel_for_emutls;
++     __pthread_emutls_needs;
+      __addenv;
+      __addenv_to_env;
+      __alloc_file_descriptor;
+@@ -16,12 +18,19 @@ VERSION {
       __close;
       __custom*;
       __dsp*;
@@ -16072,7 +16326,7 @@ index 606421fd..7b5409de 100644
       __fd_to_name;
       __fork_pre;
       __fork_post;
-@@ -126,6 +133,11 @@ VERSION {
+@@ -126,6 +135,11 @@ VERSION {
       _vsnprintf;
  
       __pthread_prog_init;
@@ -16084,7 +16338,7 @@ index 606421fd..7b5409de 100644
       __pthread_init;
       __pthread_fatal_error;
       __pthread_new_node;
-@@ -137,6 +149,9 @@ VERSION {
+@@ -137,6 +151,9 @@ VERSION {
       __pthread_atfork_callparentchild;
       __pthread_new_stack;
       __pthread_context_switch;
