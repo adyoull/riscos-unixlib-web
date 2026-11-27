@@ -161,6 +161,13 @@ Fault       a SIGILL caught by a handler ("caught SIGILL: ok"), then an
             uncaught one: must print "Fatal signal received: Illegal
             instruction" and a backtrace, and end the program. Nothing else
             on the machine should be affected.
+Stop        (web, W47) Alt+Break's Stop on a busy program. StopTest
+            takes the machine for up to 30 s without polling the Wimp,
+            while its threads use the heap and stdio and one holds a lock
+            for ever. Press Alt+Break while the desktop is stuck and choose
+            Stop: the desktop must come back at once, StopTest must be gone
+            from the Task Manager, and the file stopout must say PASS (FAIL
+            if its atexit function ran; NOT TESTED if no Alt+Break came).
 KeyDest     (5.0.3.11, K13) for about 10 s, threads that set 8
             thread-specific values each end while 4 other threads malloc
             and free without stopping: every destructor runs once and the

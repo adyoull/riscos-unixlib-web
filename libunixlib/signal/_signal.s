@@ -1051,8 +1051,9 @@ __h_exit:
 	@ TaskManager implementation).
 	BL	__setup_signalhandler_stack
 
-	MOV	a1, #EXIT_FAILURE
-	B	exit
+	@ W47: ended as SIGKILL would (unix/unix.c): no atexit functions,
+	@ static destructors or stdio flush. This used to be exit (EXIT_FAILURE).
+	B	__unixlib_exit_handler
 	DECLARE_FUNCTION __h_exit
 
 @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

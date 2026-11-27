@@ -5,6 +5,32 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.12-web21 (unreleased, experimental, browser only)
+
+- **W47: Alt+Break's Stop ends the program as SIGKILL would**
+  (`signal/_signal.s` `__h_exit`, `unix/unix.c`
+  `__unixlib_exit_handler`, `unix/dev.c`).
+  - **The problem:** the Wimp's Watchdog (Alt+Break, then Stop, for the
+    current task) calls OS_Exit from a callback (Wimp `s/Watchdog`), so
+    UnixLib's exit handler runs with whichever thread was running stopped
+    at any point: in malloc, holding a stream's lock, half way through
+    changing an object. The handler called `exit (EXIT_FAILURE)`: the
+    atexit functions, the C++ static destructors and the stdio flush ran
+    on the 4 KB signal handler stack (nothing checks it), while the other
+    threads were still switched to. Strada (WebKit) then hung with the
+    desktop, and Reel showed "Stack frame has gone out of bounds".
+  - **Now:** thread switching stops first (the ticker and its filters),
+    then `__exit_status` with SIGKILL's wait status: the at-any-exit
+    functions, PThreadTicker's detach, the descriptors closed (so other
+    tasks see their sockets' connections end), the dynamic areas and the
+    handlers. No atexit functions, destructors or stdio flush, as with
+    SIGKILL on Unix. An unlinked file's name isn't made while stopping (it
+    needs the heap): the file is left, as after a crash.
+  - **Not covered:** Stop after "Next Task" closes another task down with
+    `Wimp_CloseDown`, which never enters its exit handler, so nothing of
+    UnixLib's runs for it.
+  - **Pi test:** `Stop` (StopTest, `tests/riscos/stoptest.c`).
+
 ## 5.0.3.12-web20 (unreleased, experimental, browser only)
 
 - **riscos-unixlib 5.0.3.12 merged** (main at aa89d93: the 5.0.3.11

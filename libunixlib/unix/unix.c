@@ -16,6 +16,7 @@
 #include <fpu_control.h>
 #include <sys/param.h>
 #include <sys/wait.h>
+#include <signal.h>
 
 #include <unixlib/local.h>
 #include <internal/fd.h>
@@ -412,6 +413,39 @@ void
 _exit (int status)
 {
   __exit_status (__W_EXITCODE (status & 0xff, 0));
+}
+
+/* W47: the exit handler's (__h_exit) way out.  OS_Exit reaches UnixLib's
+   exit handler only when something other than UnixLib's own exit calls it
+   (that puts the parent's handlers back first): in practice the Wimp's
+   Watchdog, when Alt+Break's "Stop" is chosen for the current task.  It
+   calls OS_Exit from a callback, so whichever of the program's threads was
+   running is stopped at any point: inside malloc, holding a stream's lock,
+   half way through changing an object.  This used to call exit
+   (EXIT_FAILURE): the atexit functions, the C++ static destructors and
+   the stdio flush ran from there, on the 4 KB signal handler stack (which
+   nothing checks), with the other threads still being switched to.  A big
+   C++ program (a web browser) then hung, with the desktop, or crashed
+   (Reel: "Stack frame has gone out of bounds").  Now it ends as SIGKILL
+   would on Unix: thread switching stops first, so the running thread is
+   the only one left; then only the releases __exit_status makes (each of
+   them short, and none waiting on a lock another thread could hold): the
+   at-any-exit functions, the ticker and its filters, the descriptors
+   (sockets closed, so other tasks see the end of their connections), the
+   dynamic areas and the handlers.  A UnixLib parent sees SIGKILL.  */
+int __unixlib_stopped attribute_hidden;
+
+void
+__unixlib_exit_handler (void)
+{
+  __unixlib_stopped = 1;
+
+  /* No more thread switches.  __pthread_prog_fini then skips this, and
+     still detaches from PThreadTicker and frees the RMA block.  */
+  __pthread_stop_ticker ();
+  __ul_global.pthread_system_running = 0;
+
+  __exit_status (__W_EXITCODE (0, SIGKILL));
 }
 
 /* W35: functions to call however the program ends (see

@@ -311,7 +311,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..542a4579 100644
+index 53fe31ce..a94e3121 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -319,7 +319,7 @@ index 53fe31ce..542a4579 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.12-web20, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.12-web21, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -348,12 +348,12 @@ index a16a82f4..af58de6f 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..464fa11e 100644
+index 7775d561..bc687034 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.12-web20
++                         UnixLib 5.0.3.12-web21
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -1485,7 +1485,7 @@ index 00000000..4363ea24
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f578713..827ec998 100644
+index 9f578713..53380d00 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1572,13 +1572,20 @@ index 9f578713..827ec998 100644
  extern void __munmap_all (void);	/* Deallocate all mappings.  */
  
  /* Stop the interval timers.  */
-@@ -427,8 +462,19 @@ extern void __unixinit (void);
+@@ -427,8 +462,26 @@ extern void __unixinit (void);
  extern void __free_process (struct __sul_process *process)
  	__nonnull ((1));
  
 +/* 2026: end the process with a wait status (<sys/wait.h> encoding);
 +   _exit takes a plain exit code.  */
 +extern void __exit_status (int __status) __attribute__ ((__noreturn__));
++
++/* riscos-unixlib-web W47: the program is being stopped from outside
++   (OS_Exit with UnixLib's exit handler in place: the Wimp's Alt+Break
++   Stop).  Ends it as SIGKILL would; __unixlib_stopped is then 1, for the
++   releases on the way out that would otherwise use the heap.  */
++extern void __unixlib_exit_handler (void) __attribute__ ((__noreturn__));
++extern int __unixlib_stopped attribute_hidden;
 +
 +#ifdef __ARM_EABI__
 +/* 2026: register the program's .fini_array to run at exit (I1;
@@ -6660,7 +6667,7 @@ index 00000000..09a1e5a6
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
-index 2109ed1b..f1174a0a 100644
+index 2109ed1b..b3261e61 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 @@ -13,6 +13,78 @@
@@ -7042,7 +7049,19 @@ index 2109ed1b..f1174a0a 100644
  .L11:
  	WORD	__ul_global
  	DECLARE_FUNCTION __setup_signalhandler_stack
-@@ -908,8 +1094,7 @@ __h_sigalrm:
+@@ -865,8 +1051,9 @@ __h_exit:
+ 	@ TaskManager implementation).
+ 	BL	__setup_signalhandler_stack
+ 
+-	MOV	a1, #EXIT_FAILURE
+-	B	exit
++	@ W47: ended as SIGKILL would (unix/unix.c): no atexit functions,
++	@ static destructors or stdio flush. This used to be exit (EXIT_FAILURE).
++	B	__unixlib_exit_handler
+ 	DECLARE_FUNCTION __h_exit
+ 
+ @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+@@ -908,8 +1095,7 @@ __h_sigalrm:
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
  	@ Calculate delay in csecs between successive calls
@@ -7052,7 +7071,7 @@ index 2109ed1b..f1174a0a 100644
  	ADD	a1, a1, #1
  	@ Function to call
  	ADR	a2, __h_sigalrm_init
-@@ -939,6 +1124,7 @@ __h_sigalrm_init:
+@@ -939,6 +1125,7 @@ __h_sigalrm_init:
  
  #if PIC
  	.data
@@ -7060,7 +7079,7 @@ index 2109ed1b..f1174a0a 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-@@ -977,8 +1163,7 @@ __h_sigvtalrm:
+@@ -977,8 +1164,7 @@ __h_sigvtalrm:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -7070,7 +7089,7 @@ index 2109ed1b..f1174a0a 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigvtalrm_init
  	MOV	a3, ip
-@@ -1006,6 +1191,7 @@ __h_sigvtalrm_init:
+@@ -1006,6 +1192,7 @@ __h_sigvtalrm_init:
  
  #if PIC
  	.data
@@ -7078,7 +7097,7 @@ index 2109ed1b..f1174a0a 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-@@ -1045,8 +1231,7 @@ __h_sigprof:
+@@ -1045,8 +1232,7 @@ __h_sigprof:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -7088,7 +7107,7 @@ index 2109ed1b..f1174a0a 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigprof_init
  	MOV	a3, ip
-@@ -1074,6 +1259,7 @@ __h_sigprof_init:
+@@ -1074,6 +1260,7 @@ __h_sigprof_init:
  
  #if PIC
  	.data
@@ -7096,7 +7115,7 @@ index 2109ed1b..f1174a0a 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-@@ -1083,6 +1269,7 @@ __h_sigprof_sema:
+@@ -1083,6 +1270,7 @@ __h_sigprof_sema:
  	DECLARE_OBJECT __h_sigprof_sema
  
  	.data
@@ -14944,7 +14963,7 @@ index b08fb6d7..8b8c45b6 100644
  		    : "r14", "cc", "memory");
    *termp = term;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..f8f67eb9 100644
+index de312db6..9a716062 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -13,6 +13,7 @@
@@ -15114,7 +15133,19 @@ index de312db6..f8f67eb9 100644
    /* If we got the RISC OS file handle from OS, we don't close it.  */
    if (file_desc->dflag & FILE_HANDLE_FROM_OS)
      return 0;
-@@ -390,6 +516,43 @@ __fsclose (struct __unixlib_fd *file_desc)
+@@ -367,7 +493,10 @@ __fsclose (struct __unixlib_fd *file_desc)
+     return __ul_seterr (err, EOPSYS);
+ 
+   char *buffer;
+-  if (file_desc->fflag & O_UNLINKED)
++  /* W47: not while the program is being stopped from outside: the
++     name is made in the heap, whose lock a stopped thread may hold (the
++     file is then left, as after a crash).  */
++  if ((file_desc->fflag & O_UNLINKED) && !__unixlib_stopped)
+     buffer = __canonicalise_handle (fhandle);
+   else
+     buffer = NULL;
+@@ -390,6 +519,43 @@ __fsclose (struct __unixlib_fd *file_desc)
    return (!err) ? 0 : __ul_seterr (err, EOPSYS);
  }
  
@@ -15158,7 +15189,7 @@ index de312db6..f8f67eb9 100644
  int
  __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
  {
-@@ -414,6 +577,14 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
+@@ -414,6 +580,14 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
      {
        const _kernel_oserror *err;
        unsigned not_read;
@@ -15173,7 +15204,7 @@ index de312db6..f8f67eb9 100644
        if ((err = SWI_OS_GBPB_ReadBytes ((int) file_desc->devicehandle->handle,
  					data, nbyte, &not_read)) != NULL)
  	return __ul_seterr (err, EOPSYS);
-@@ -431,6 +602,10 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+@@ -431,6 +605,10 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
  #endif
    const _kernel_oserror *err;
    unsigned not_written;
@@ -15184,7 +15215,7 @@ index de312db6..f8f67eb9 100644
    if ((err = SWI_OS_GBPB_WriteBytes ((int) file_desc->devicehandle->handle,
  				     data, nbyte, &not_written)) != NULL)
      return __ul_seterr (err, EOPSYS);
-@@ -438,6 +613,81 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+@@ -438,6 +616,81 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
    return nbyte - not_written;
  }
  
@@ -15266,7 +15297,7 @@ index de312db6..f8f67eb9 100644
  __off_t
  __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
  {
-@@ -446,18 +696,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -446,18 +699,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
  
    const _kernel_oserror *err;
    int handle = (int) file_desc->devicehandle->handle;
@@ -15291,7 +15322,7 @@ index de312db6..f8f67eb9 100644
  	}
      }
    else if (whence == SEEK_END)
-@@ -466,7 +717,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -466,7 +720,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
        if ((err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL)
  	{
  	  lpos += extent;
@@ -15300,7 +15331,7 @@ index de312db6..f8f67eb9 100644
  	}
      }
    else
-@@ -475,6 +726,48 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -475,6 +729,48 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
    return !err ? lpos : __ul_seterr (err, EOPSYS);
  }
  
@@ -16236,10 +16267,18 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..d88e7977 100644
+index 7f47f19a..98d412ab 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-@@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
+@@ -16,6 +16,7 @@
+ #include <fpu_control.h>
+ #include <sys/param.h>
+ #include <sys/wait.h>
++#include <signal.h>
+ 
+ #include <unixlib/local.h>
+ #include <internal/fd.h>
+@@ -47,6 +48,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
  
  /* Only called externally from here - see comment below */
  extern void __dsp_exit(void);
@@ -16247,7 +16286,7 @@ index 7f47f19a..d88e7977 100644
  
  static struct proc ___u;
  struct proc *__u = &___u;	/* current process */
-@@ -168,12 +169,50 @@ __free_process (struct __sul_process *process)
+@@ -168,12 +170,50 @@ __free_process (struct __sul_process *process)
  
     No calls to 'brk', 'sbrk' or 'malloc' should occur before calling
     this function.  */
@@ -16298,7 +16337,7 @@ index 7f47f19a..d88e7977 100644
  #ifdef DEBUG
    debug_printf ("-- __unixinit: new process\n");
  #endif
-@@ -355,18 +394,59 @@ _Exit (int status)
+@@ -355,18 +395,92 @@ _Exit (int status)
       delete tmpfile() temporary files.  */
    __stdioexit ();
  
@@ -16325,13 +16364,46 @@ index 7f47f19a..d88e7977 100644
 +  __exit_status (__W_EXITCODE (status & 0xff, 0));
 +}
 +
++/* W47: the exit handler's (__h_exit) way out.  OS_Exit reaches UnixLib's
++   exit handler only when something other than UnixLib's own exit calls it
++   (that puts the parent's handlers back first): in practice the Wimp's
++   Watchdog, when Alt+Break's "Stop" is chosen for the current task.  It
++   calls OS_Exit from a callback, so whichever of the program's threads was
++   running is stopped at any point: inside malloc, holding a stream's lock,
++   half way through changing an object.  This used to call exit
++   (EXIT_FAILURE): the atexit functions, the C++ static destructors and
++   the stdio flush ran from there, on the 4 KB signal handler stack (which
++   nothing checks), with the other threads still being switched to.  A big
++   C++ program (a web browser) then hung, with the desktop, or crashed
++   (Reel: "Stack frame has gone out of bounds").  Now it ends as SIGKILL
++   would on Unix: thread switching stops first, so the running thread is
++   the only one left; then only the releases __exit_status makes (each of
++   them short, and none waiting on a lock another thread could hold): the
++   at-any-exit functions, the ticker and its filters, the descriptors
++   (sockets closed, so other tasks see the end of their connections), the
++   dynamic areas and the handlers.  A UnixLib parent sees SIGKILL.  */
++int __unixlib_stopped attribute_hidden;
++
++void
++__unixlib_exit_handler (void)
++{
++  __unixlib_stopped = 1;
++
++  /* No more thread switches.  __pthread_prog_fini then skips this, and
++     still detaches from PThreadTicker and frees the RMA block.  */
++  __pthread_stop_ticker ();
++  __ul_global.pthread_system_running = 0;
+ 
+-  _exit (__W_EXITCODE (status, 0));
++  __exit_status (__W_EXITCODE (0, SIGKILL));
++}
++
 +/* W35: functions to call however the program ends (see
 +   <unixlib/local.h>).  */
 +#define AT_ANY_EXIT_MAX 8
 +static void (*at_any_exit[AT_ANY_EXIT_MAX]) (void);
 +static int at_any_exit_count;
- 
--  _exit (__W_EXITCODE (status, 0));
++
 +int
 +__unixlib_at_any_exit (void (*fn) (void))
 +{
@@ -16364,7 +16436,7 @@ index 7f47f19a..d88e7977 100644
  {
    struct ul_global *gbl = &__ul_global;
    struct __sul_process *sulproc = gbl->sulproc;
-@@ -381,11 +461,15 @@ _exit (int return_code)
+@@ -381,11 +495,15 @@ _exit (int return_code)
    /* Interval timers must be stopped.  */
    __stop_itimers ();
  
@@ -16380,7 +16452,7 @@ index 7f47f19a..d88e7977 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +507,10 @@ _exit (int return_code)
+@@ -423,6 +541,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -16391,7 +16463,7 @@ index 7f47f19a..d88e7977 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -434,6 +522,9 @@ _exit (int return_code)
+@@ -434,6 +556,9 @@ _exit (int return_code)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
  
    __free_process (sulproc);
@@ -16401,7 +16473,7 @@ index 7f47f19a..d88e7977 100644
    __dynamic_area_exit ();
    __env_riscos ();
  
-@@ -441,6 +532,15 @@ _exit (int return_code)
+@@ -441,6 +566,15 @@ _exit (int return_code)
    debug_printf ("-- __exit(): Calling sul_exit with return code=%d\n", status);
  #endif
  
