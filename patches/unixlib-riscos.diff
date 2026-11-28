@@ -11024,10 +11024,10 @@ index 0d6ed94c..4e5fb4f4 100644
  	SUB	sp, sp, #2*4
  	ADD	a2, sp, #4	@ Space for __ul_global.sulproc->sul_fork
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-index bce2b558..081d3a4d 100644
+index bce2b558..3eff247a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-@@ -59,6 +59,206 @@
+@@ -59,6 +59,210 @@
  
  #define align(x) ((x + 3) & ~3)
  
@@ -11225,16 +11225,20 @@ index bce2b558..081d3a4d 100644
 +{
 +  int i;
 +
++  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
++  __unixlib_exit_trace ("heap areas", heap_area_count);
 +  for (i = 0; i < heap_area_count; i++)
 +    if (heap_areas[i].num != __ul_global.dynamic_num)
 +      _swix (OS_DynamicArea, _INR(0,1), 1, heap_areas[i].num);
 +  heap_area_count = 0;
++  __unixlib_exit_trace ("heap areas removed; main area next",
++			__ul_global.dynamic_num);
 +}
 +
  /* brk function for dynamic areas.  */
  static int
  brk_da (unsigned int addr)
-@@ -89,35 +289,80 @@ brk_da (unsigned int addr)
+@@ -89,35 +293,80 @@ brk_da (unsigned int addr)
        return __set_errno (EINVAL);
      }
  
@@ -11330,7 +11334,7 @@ index bce2b558..081d3a4d 100644
      }
  
    /* At this point, we know that we can always satisfy a request to
-@@ -139,8 +384,14 @@ brk_da (unsigned int addr)
+@@ -139,8 +388,14 @@ brk_da (unsigned int addr)
        mem->dabreak = addr;
  
        /* See if we can give some memory back to the system by
@@ -11347,7 +11351,7 @@ index bce2b558..081d3a4d 100644
  
        /* Align size down to multiple of 32K, thereby sticking to the
  	 rule that we provide a small buffer space to reduce the number
-@@ -319,6 +570,50 @@ sbrk (intptr_t delta)
+@@ -319,6 +574,50 @@ sbrk (intptr_t delta)
      }
  }
  
@@ -11398,7 +11402,7 @@ index bce2b558..081d3a4d 100644
  /* sbrk for internal UnixLib callers (i.e. malloc) that are aware that
     space allocated may not be contiguous.  No need to be thread safe
     as the internal callers should already have ensured that context switching
-@@ -363,8 +658,42 @@ __internal_sbrk (int incr)
+@@ -363,8 +662,42 @@ __internal_sbrk (int incr)
        /* Dynamic areas are in use.  */
        unsigned int oldbrk = mem->dabreak;
  
@@ -11509,7 +11513,7 @@ index cdee4d5a..88118115 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..96cc60f5 100644
+index 14d4f3ee..d73e637d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 @@ -5,30 +5,72 @@
@@ -11585,7 +11589,7 @@ index 14d4f3ee..96cc60f5 100644
  void
  __init_coredump (const char *dir)
  {
-@@ -87,7 +129,11 @@ __unixlib_write_coredump (const char *dir)
+@@ -87,7 +129,15 @@ __unixlib_write_coredump (const char *dir)
  void
  __munmap_all (void)
  {
@@ -11593,12 +11597,16 @@ index 14d4f3ee..96cc60f5 100644
 +  /* ARMEABISupport's mappings are handled by ARMEABISupport; UnixLib's
 +     own area (W29) goes here, and this program's part in the shared one
 +     (W31).  */
++  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
++  __unixlib_exit_trace ("munmap_all: shm_own_exit", 0);
 +  __unixlib_shm_own_exit ();
++  __unixlib_exit_trace ("munmap_all: pmp_mmap_exit", 0);
 +  __pmp_mmap_exit ();
++  __unixlib_exit_trace ("munmap_all done", 0);
  }
  
  /* Map addresses starting near ADDR and extending for LEN bytes.  from
-@@ -100,6 +146,149 @@ __munmap_all (void)
+@@ -100,6 +150,149 @@ __munmap_all (void)
     deallocates any previous mapping for the affected region.  */
  void *
  mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
@@ -11748,7 +11756,7 @@ index 14d4f3ee..96cc60f5 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -111,37 +300,192 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -111,37 +304,192 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (flags & MAP_COPY)
      return (void *) __set_errno (ENOSYS);
  
@@ -11948,7 +11956,7 @@ index 14d4f3ee..96cc60f5 100644
  
    while (count < mapped_size)
      {
-@@ -150,8 +494,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +498,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
        if (size < 0)
  	{
  	  int save_errno = errno;
@@ -11960,7 +11968,7 @@ index 14d4f3ee..96cc60f5 100644
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +505,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +509,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -11969,7 +11977,7 @@ index 14d4f3ee..96cc60f5 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,16 +515,47 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,16 +519,47 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -12020,7 +12028,7 @@ index 14d4f3ee..96cc60f5 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,18 +577,20 @@ munmap (void * addr, size_t len)
+@@ -200,18 +581,20 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -12046,7 +12054,7 @@ index 14d4f3ee..96cc60f5 100644
  	}
      }
  
-@@ -225,15 +604,22 @@ munmap (void * addr, size_t len)
+@@ -225,15 +608,22 @@ munmap (void * addr, size_t len)
  /* Change the memory protection of the region starting at ADDR and
     extending LEN bytes to PROT.  Returns 0 if successful, -1 for errors
     (and sets errno).  */
@@ -12072,7 +12080,7 @@ index 14d4f3ee..96cc60f5 100644
  
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-@@ -250,21 +636,34 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -250,21 +640,34 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -12108,7 +12116,7 @@ index 14d4f3ee..96cc60f5 100644
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUTR(0,5),
  				     ARMEABISUPPORT_MMAPOP_GET_INFO,
  				     addr,
-@@ -282,9 +681,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -282,9 +685,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -12119,7 +12127,7 @@ index 14d4f3ee..96cc60f5 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,24 +691,49 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,24 +695,49 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -12174,7 +12182,7 @@ index 14d4f3ee..96cc60f5 100644
    int fd;
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
-@@ -334,9 +756,15 @@ madvise (void * addr, size_t len, int advice)
+@@ -334,9 +760,15 @@ madvise (void * addr, size_t len, int advice)
     from ADDR.  The return value is the actual mapping address chosen or
     (void *) -1 for errors (in which case `errno' is set).  */
  
@@ -12192,7 +12200,7 @@ index 14d4f3ee..96cc60f5 100644
    _kernel_oserror *err;
    void *result;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,4)|_OUT(0), ARMEABISUPPORT_MMAPOP_MREMAP,
-@@ -349,17 +777,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,17 +781,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -12423,7 +12431,7 @@ index 14d4f3ee..96cc60f5 100644
  }
  
  int shm_unlink(const char *name)
-@@ -368,6 +1008,9 @@ int shm_unlink(const char *name)
+@@ -368,6 +1012,9 @@ int shm_unlink(const char *name)
      return ENAMETOOLONG;
    _kernel_oserror *err;
  
@@ -12433,7 +12441,7 @@ index 14d4f3ee..96cc60f5 100644
    err = _swix (ARMEABISupport_ShmOp, _INR(0,1), ARMEABISUPPORT_SHMOP_UNLINK,
  					        name);
  
-@@ -403,6 +1046,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +1050,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -12443,7 +12451,7 @@ index 14d4f3ee..96cc60f5 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +1056,599 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +1060,599 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }
@@ -13045,10 +13053,10 @@ index 14d4f3ee..96cc60f5 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 00000000..b793357f
+index 00000000..b172efd5
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,723 @@
+@@ -0,0 +1,730 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area (W29).
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -13373,6 +13381,7 @@ index 00000000..b793357f
 +  int left = n;
 +  while (left > 0)
 +    {
++      int *was = at;
 +      _kernel_oserror *e = _swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3),
 +				  reason, a->area, at, left, &at, &left);
 +      if (e)
@@ -13382,7 +13391,9 @@ index 00000000..b793357f
 +		    at[2], e->errmess);
 +	  return 0;
 +	}
-+      if (left && at == (int *) list)
++      /* W47c: no progress on this call (not only the first) ends it; it
++	 looped for ever before.  */
++      if (left && at == was)
 +	return 0;
 +    }
 +  return 1;
@@ -13759,10 +13770,14 @@ index 00000000..b793357f
 +     2 MB in a few runs of a test claiming 340 MB).  */
 +  for (int i = 0; i < pmp_count; i++)
 +    {
++      extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
 +      struct pmp *a = &pmps[i];
++      __unixlib_exit_trace ("pmp release, pages", (int) a->pages);
 +      pmp_release (a, 0, a->pages, PG_FREE);
++      __unixlib_exit_trace ("pmp shrink, phys_max", (int) a->phys_max);
 +      if (a->phys_max)
 +	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
++      __unixlib_exit_trace ("pmp remove area", a->area);
 +      _swix (OS_DynamicArea, _INR (0, 1), 1, a->area);
 +      _swix (OS_Module, _INR (0, 2), 7, 0, a->kind);
 +      a->kind = a->prot = NULL;
@@ -13823,10 +13838,10 @@ index 00000000..c1d8f1f3
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
 new file mode 100644
-index 00000000..c1272a17
+index 00000000..651573d2
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
-@@ -0,0 +1,681 @@
+@@ -0,0 +1,690 @@
 +/* Shared memory between programs in one area of UnixLib's own
 +   (riscos-unixlib-web W31).
 +   Copyright (c) 2026 UnixLib Developers.
@@ -13943,10 +13958,14 @@ index 00000000..c1272a17
 +  int left = n;
 +  while (left > 0)
 +    {
++      int *was = at;
 +      if (_swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3), reason,
 +		 head->area, at, left, &at, &left))
 +	return 0;
-+      if (left && at == (int *) list)
++      /* W47c: no progress on this call, not only on the first: a call that
++	 did some pages and then none looped here for ever (at exit after
++	 Alt+Break, the desktop stuck).  */
++      if (left && at == was)
 +	return 0;
 +    }
 +  return 1;
@@ -14458,6 +14477,8 @@ index 00000000..c1272a17
 +	mapped[i]--;
 +	object_unref (i);
 +      }
++  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
++  __unixlib_exit_trace ("shm unrefs done, users", head->users);
 +  if (--head->users <= 0)
 +    {
 +      int area = head->area;
@@ -14468,8 +14489,12 @@ index 00000000..c1272a17
 +	 with 21), shrink the pool to nothing (23), then remove the area:
 +	 removing a PMP that still had pages didn't give them back on RISC
 +	 OS on Linux.  The bitmap is copied first: it's in the area.  */
++      /* W47c: a static copy, not malloc: after Alt+Break's Stop a thread
++	 may have been stopped part-way through malloc, and the heap can't be
++	 trusted.  The area is AREA_MB, so the bitmap fits.  */
++      static unsigned char map_copy[(AREA_MB * 1024u * 1024u / PAGE + 7) / 8];
 +      size_t map_bytes = (pages + 7) / 8;
-+      unsigned char *map = malloc (map_bytes);
++      unsigned char *map = map_bytes <= sizeof (map_copy) ? map_copy : NULL;
 +      if (map)
 +	{
 +	  memcpy (map, page_map, map_bytes);
@@ -14495,7 +14520,6 @@ index 00000000..c1272a17
 +		  run = 0;
 +		}
 +	    }
-+	  free (map);
 +	  if (phys_max)
 +	    _swix (OS_DynamicArea, _INR (0, 2), 23, area, -(int) phys_max);
 +	}
@@ -16339,7 +16363,7 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..a97306f2 100644
+index 7f47f19a..ee66b605 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -16,6 +16,7 @@
@@ -16431,7 +16455,7 @@ index 7f47f19a..a97306f2 100644
  #ifdef DEBUG
    debug_printf ("-- __unixinit: new process\n");
  #endif
-@@ -355,18 +401,171 @@ _Exit (int status)
+@@ -355,18 +401,179 @@ _Exit (int status)
       delete tmpfile() temporary files.  */
    __stdioexit ();
  
@@ -16443,8 +16467,7 @@ index 7f47f19a..a97306f2 100644
 +     exit (128) reported success.  What RISC OS itself is given (where
 +     128-255 mean a death by signal) is limited in __exit_status.  */
 +  status = status & 0xff;
- 
--  _exit (__W_EXITCODE (status, 0));
++
 +  __exit_status (__W_EXITCODE (status, 0));
 +}
 +
@@ -16478,7 +16501,8 @@ index 7f47f19a..a97306f2 100644
 +    *p++ = tmp[--n];
 +  return p;
 +}
-+
+ 
+-  _exit (__W_EXITCODE (status, 0));
 +static char *
 +trace_str (char *p, const char *s, char *end)
 +{
@@ -16506,8 +16530,16 @@ index 7f47f19a..a97306f2 100644
 +  p = trace_str (p, " task &", end);
 +  p = trace_num (p, (unsigned) __ul_global.taskhandle, 16);
 +  p = trace_str (p, " ", end);
-+  if (__u != NULL && __u->argc > 2)
-+    p = trace_str (p, __u->argv[2], end);
++  /* The name is copied on the first call: argv is in the heap, and the
++     last lines come after the heap's dynamic area has gone (reading it
++     there faulted, and the exit never ended).  */
++  static char name[64];
++  if (!name[0] && __u != NULL && __u->argc > 2 && __u->argv[2] != NULL)
++    {
++      char *n = trace_str (name, __u->argv[2], name + sizeof (name) - 1);
++      *n = '\0';
++    }
++  p = trace_str (p, name, end);
 +  p = trace_str (p, ": ", end);
 +  p = trace_str (p, what, end);
 +  p = trace_str (p, " ", end);
@@ -16609,7 +16641,7 @@ index 7f47f19a..a97306f2 100644
  {
    struct ul_global *gbl = &__ul_global;
    struct __sul_process *sulproc = gbl->sulproc;
-@@ -378,14 +577,24 @@ _exit (int return_code)
+@@ -378,14 +585,24 @@ _exit (int return_code)
    gmon_machine_cleanup ();
  #endif
  
@@ -16634,7 +16666,7 @@ index 7f47f19a..a97306f2 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +632,10 @@ _exit (int return_code)
+@@ -423,6 +640,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -16645,7 +16677,7 @@ index 7f47f19a..a97306f2 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -432,15 +645,33 @@ _exit (int return_code)
+@@ -432,15 +653,33 @@ _exit (int return_code)
    /* Re-enable Escape (in case SIGINT handler fired in ttyicanon) */
    if (!gbl->escape_disabled)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
