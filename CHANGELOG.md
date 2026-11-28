@@ -35,6 +35,16 @@ How to release: docs/MAINTAINING.md.
     runs on the main thread's stack (below its VFP context's space), not
     the 4 KB signal handler stack. StopTest now uses VFP in its threads and
     on its way out.
+  - **W47c (after the Pi):** with VFP right, the network task got through
+    its 29 descriptors and then hung handing back its memory. Two causes
+    on that path are mended: the page lists for `OS_DynamicArea` 21/22
+    (shared memory and the mapping pools) looped for ever when a call did
+    some pages and the next did none (only no progress on the first call
+    ended it); and the shared memory area's last user copied the page map
+    with `malloc`, which a stop part-way through `malloc` in another
+    thread can leave unusable (now a static copy: the area is 64 MB, so
+    the map is 2 KB). StopTest now has a thread making and dropping shared
+    memory and anonymous mappings.
   - **Not covered:** Stop after "Next Task" closes another task down with
     `Wimp_CloseDown`, which never enters its exit handler, so nothing of
     UnixLib's runs for it.

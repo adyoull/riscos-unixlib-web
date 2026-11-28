@@ -253,10 +253,14 @@ __dynamic_area_extra_exit (void)
 {
   int i;
 
+  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
+  __unixlib_exit_trace ("heap areas", heap_area_count);
   for (i = 0; i < heap_area_count; i++)
     if (heap_areas[i].num != __ul_global.dynamic_num)
       _swix (OS_DynamicArea, _INR(0,1), 1, heap_areas[i].num);
   heap_area_count = 0;
+  __unixlib_exit_trace ("heap areas removed; main area next",
+			__ul_global.dynamic_num);
 }
 
 /* brk function for dynamic areas.  */

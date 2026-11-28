@@ -322,6 +322,7 @@ pmp_list (struct pmp *a, int reason, unsigned (*list)[3], unsigned n)
   int left = n;
   while (left > 0)
     {
+      int *was = at;
       _kernel_oserror *e = _swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3),
 				  reason, a->area, at, left, &at, &left);
       if (e)
@@ -331,7 +332,9 @@ pmp_list (struct pmp *a, int reason, unsigned (*list)[3], unsigned n)
 		    at[2], e->errmess);
 	  return 0;
 	}
-      if (left && at == (int *) list)
+      /* W47c: no progress on this call (not only the first) ends it; it
+	 looped for ever before.  */
+      if (left && at == was)
 	return 0;
     }
   return 1;
@@ -708,10 +711,14 @@ __pmp_mmap_exit (void)
      2 MB in a few runs of a test claiming 340 MB).  */
   for (int i = 0; i < pmp_count; i++)
     {
+      extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
       struct pmp *a = &pmps[i];
+      __unixlib_exit_trace ("pmp release, pages", (int) a->pages);
       pmp_release (a, 0, a->pages, PG_FREE);
+      __unixlib_exit_trace ("pmp shrink, phys_max", (int) a->phys_max);
       if (a->phys_max)
 	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
+      __unixlib_exit_trace ("pmp remove area", a->area);
       _swix (OS_DynamicArea, _INR (0, 1), 1, a->area);
       _swix (OS_Module, _INR (0, 2), 7, 0, a->kind);
       a->kind = a->prot = NULL;

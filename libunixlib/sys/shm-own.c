@@ -114,10 +114,14 @@ page_list (int reason, unsigned (*list)[3], unsigned n)
   int left = n;
   while (left > 0)
     {
+      int *was = at;
       if (_swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3), reason,
 		 head->area, at, left, &at, &left))
 	return 0;
-      if (left && at == (int *) list)
+      /* W47c: no progress on this call, not only on the first: a call that
+	 did some pages and then none looped here for ever (at exit after
+	 Alt+Break, the desktop stuck).  */
+      if (left && at == was)
 	return 0;
     }
   return 1;
@@ -629,6 +633,8 @@ __unixlib_shm_own_exit (void)
 	mapped[i]--;
 	object_unref (i);
       }
+  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
+  __unixlib_exit_trace ("shm unrefs done, users", head->users);
   if (--head->users <= 0)
     {
       int area = head->area;
@@ -639,8 +645,12 @@ __unixlib_shm_own_exit (void)
 	 with 21), shrink the pool to nothing (23), then remove the area:
 	 removing a PMP that still had pages didn't give them back on RISC
 	 OS on Linux.  The bitmap is copied first: it's in the area.  */
+      /* W47c: a static copy, not malloc: after Alt+Break's Stop a thread
+	 may have been stopped part-way through malloc, and the heap can't be
+	 trusted.  The area is AREA_MB, so the bitmap fits.  */
+      static unsigned char map_copy[(AREA_MB * 1024u * 1024u / PAGE + 7) / 8];
       size_t map_bytes = (pages + 7) / 8;
-      unsigned char *map = malloc (map_bytes);
+      unsigned char *map = map_bytes <= sizeof (map_copy) ? map_copy : NULL;
       if (map)
 	{
 	  memcpy (map, page_map, map_bytes);
@@ -666,7 +676,6 @@ __unixlib_shm_own_exit (void)
 		  run = 0;
 		}
 	    }
-	  free (map);
 	  if (phys_max)
 	    _swix (OS_DynamicArea, _INR (0, 2), 23, area, -(int) phys_max);
 	}

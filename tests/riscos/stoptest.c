@@ -12,7 +12,8 @@
 
    The program is a Wimp task ("StopTest") that takes the machine for up
    to 30 s without polling the Wimp, while 3 threads use the heap and a
-   stdio stream without stopping and a fourth holds a mutex for ever.  Its
+   stdio stream without stopping, a fourth makes and drops shared memory
+   and anonymous mappings (W47c), and a fifth holds a mutex for ever.  Its
    atexit function needs 16 KB of stack (more than the signal handler
    stack) and takes the mutex.  Press Alt+Break while the desktop is
    stuck, and choose Stop.  The desktop must come back at once, StopTest
@@ -25,6 +26,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <kernel.h>
 #include <swis.h>
 #include <unixlib/local.h>
@@ -124,6 +128,53 @@ stdio_worker (void *arg)
   return NULL;
 }
 
+/* W47c: shared memory and anonymous mappings, made and dropped without
+   stopping, as a web browser's do: at a stop, UnixLib's exit hands back
+   the pages of its shared memory area and of its mapping pools.  */
+static void *
+map_worker (void *arg)
+{
+  char name[32];
+  (void) arg;
+  snprintf (name, sizeof (name), "/stoptest-%d", (int) getpid ());
+  void *keep = mmap (NULL, 4 << 20, PROT_READ | PROT_WRITE,
+		     MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (keep != MAP_FAILED)
+    memset (keep, 0x11, 4 << 20);
+  for (unsigned n = 0;; n++)
+    {
+      size_t len = (size_t) (1 + n % 64) * 4096;
+      int fd = shm_open (name, O_RDWR | O_CREAT, 0600);
+      if (fd >= 0)
+	{
+	  if (ftruncate (fd, (off_t) len) == 0)
+	    {
+	      void *p = mmap (NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED,
+			      fd, 0);
+	      if (p != MAP_FAILED)
+		{
+		  memset (p, (int) n, len);
+		  if (n % 3)
+		    munmap (p, len);	/* else left mapped */
+		}
+	    }
+	  if (n % 5)
+	    close (fd);		/* else left open */
+	  shm_unlink (name);
+	}
+      void *a = mmap (NULL, len * 4, PROT_READ | PROT_WRITE,
+		      MAP_PRIVATE | MAP_ANON, -1, 0);
+      if (a != MAP_FAILED)
+	{
+	  ((char *) a)[0] = 1;
+	  ((char *) a)[len * 4 - 1] = 2;
+	  if (n % 7)
+	    munmap (a, len * 4);
+	}
+    }
+  return NULL;
+}
+
 static void *
 holder (void *arg)
 {
@@ -170,6 +221,7 @@ main (void)
   for (int i = 0; i < 3; i++)
     pthread_create (&t, NULL, heap_worker, (void *) (i + 1));
   pthread_create (&t, NULL, stdio_worker, NULL);
+  pthread_create (&t, NULL, map_worker, NULL);
   pthread_create (&t, NULL, holder, NULL);
 
   /* A few polls, so the desktop is drawn; then no more until the end.  */

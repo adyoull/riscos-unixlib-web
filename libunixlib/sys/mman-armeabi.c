@@ -132,8 +132,12 @@ __munmap_all (void)
   /* ARMEABISupport's mappings are handled by ARMEABISupport; UnixLib's
      own area (W29) goes here, and this program's part in the shared one
      (W31).  */
+  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
+  __unixlib_exit_trace ("munmap_all: shm_own_exit", 0);
   __unixlib_shm_own_exit ();
+  __unixlib_exit_trace ("munmap_all: pmp_mmap_exit", 0);
   __pmp_mmap_exit ();
+  __unixlib_exit_trace ("munmap_all done", 0);
 }
 
 /* Map addresses starting near ADDR and extending for LEN bytes.  from
