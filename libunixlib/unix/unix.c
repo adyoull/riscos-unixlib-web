@@ -468,8 +468,16 @@ __unixlib_exit_trace (const char *what, int value)
   p = trace_str (p, " task &", end);
   p = trace_num (p, (unsigned) __ul_global.taskhandle, 16);
   p = trace_str (p, " ", end);
-  if (__u != NULL && __u->argc > 2)
-    p = trace_str (p, __u->argv[2], end);
+  /* The name is copied on the first call: argv is in the heap, and the
+     last lines come after the heap's dynamic area has gone (reading it
+     there faulted, and the exit never ended).  */
+  static char name[64];
+  if (!name[0] && __u != NULL && __u->argc > 2 && __u->argv[2] != NULL)
+    {
+      char *n = trace_str (name, __u->argv[2], name + sizeof (name) - 1);
+      *n = '\0';
+    }
+  p = trace_str (p, name, end);
   p = trace_str (p, ": ", end);
   p = trace_str (p, what, end);
   p = trace_str (p, " ", end);

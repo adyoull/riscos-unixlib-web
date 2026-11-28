@@ -45,6 +45,11 @@ How to release: docs/MAINTAINING.md.
     thread can leave unusable (now a static copy: the area is 64 MB, so
     the map is 2 KB). StopTest now has a thread making and dropping shared
     memory and anonymous mappings.
+  - **W47d (Strada 0.0.0.99 on the Pi):** the main task's Stop went right
+    through; the network task, ending normally when it lost the main
+    task, then stuck just after removing its heap area. The temporary
+    exit trace read the program's name from argv, which is in that area:
+    the trace now copies the name on its first line.
   - **Not covered:** Stop after "Next Task" closes another task down with
     `Wimp_CloseDown`, which never enters its exit handler, so nothing of
     UnixLib's runs for it.
