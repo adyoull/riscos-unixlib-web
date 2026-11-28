@@ -100,6 +100,8 @@ __hexstrtochar (const char *nptr)
   return result;
 }
 
+void __unixlib_exit_trace (const char *what, int value);
+
 /* Free any remaining memory and file descriptors associated with a process */
 void
 __free_process (struct __sul_process *process)
@@ -116,7 +118,11 @@ __free_process (struct __sul_process *process)
 
 	  file_desc = (struct __unixlib_fd *)((char *)(process->file_descriptors) + i * process->fdsize);
 	  if (file_desc->devicehandle)
-	    __close (file_desc);
+	    {
+	      __unixlib_exit_trace ("close fd", (int) i);
+	      __unixlib_exit_trace ("  type", file_desc->devicehandle->type);
+	      __close (file_desc);
+	    }
 	}
 
       sulproc->sul_free (sulproc->pid, process->file_descriptors);
@@ -415,6 +421,76 @@ _exit (int status)
   __exit_status (__W_EXITCODE (status & 0xff, 0));
 }
 
+/* TEMPORARY DIAGNOSTIC (Strada 0.0.0.95, not for release): with the
+   system variable UnixLib$ExitTrace set to a file name, each exit step of
+   each program is added to that file, opened and closed each time (file
+   SWIs and a static buffer only), so a crash leaves what was done.  */
+static char *
+trace_num (char *p, unsigned int v, int base)
+{
+  char tmp[12];
+  int n = 0;
+  do
+    {
+      tmp[n++] = "0123456789abcdef"[v % base];
+      v /= base;
+    }
+  while (v && n < 12);
+  while (n)
+    *p++ = tmp[--n];
+  return p;
+}
+
+static char *
+trace_str (char *p, const char *s, char *end)
+{
+  while (s && *s && p < end)
+    *p++ = *s++;
+  return p;
+}
+
+void
+__unixlib_exit_trace (const char *what, int value)
+{
+  static char file[256], line[200];
+  static int step;
+  int fh = 0, len = 0, ext, t = 0;
+  char *p = line, *end = line + sizeof (line) - 2;
+
+  if (_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$ExitTrace", file,
+	     sizeof (file) - 1, 0, 0, &len) || len <= 0)
+    return;
+  file[len] = '\0';
+  _swix (OS_ReadMonotonicTime, _OUT(0), &t);
+  p = trace_num (p, (unsigned) t, 10);
+  p = trace_str (p, " #", end);
+  p = trace_num (p, (unsigned) ++step, 10);
+  p = trace_str (p, " task &", end);
+  p = trace_num (p, (unsigned) __ul_global.taskhandle, 16);
+  p = trace_str (p, " ", end);
+  if (__u != NULL && __u->argc > 2)
+    p = trace_str (p, __u->argv[2], end);
+  p = trace_str (p, ": ", end);
+  p = trace_str (p, what, end);
+  p = trace_str (p, " ", end);
+  if (value < 0)
+    {
+      p = trace_str (p, "-", end);
+      value = -value;
+    }
+  p = trace_num (p, (unsigned) value, 10);
+  *p++ = '\n';
+  len = p - line;
+  if (_swix (OS_Find, _INR(0,1) | _OUT(0), 0xC7, file, &fh) || fh == 0)
+    if (_swix (OS_Find, _INR(0,1) | _OUT(0), 0x83, file, &fh) || fh == 0)
+      return;
+  if (!_swix (OS_Args, _INR(0,1) | _OUT(2), 2, fh, &ext))
+    _swix (OS_Args, _INR(0,2), 1, fh, ext);
+  _swix (OS_GBPB, _INR(0,3), 2, fh, line, len);
+  _swix (OS_Find, _INR(0,1), 0, fh);
+}
+#define exit_trace __unixlib_exit_trace
+
 /* W47: the exit handler's (__h_exit) way out.  OS_Exit reaches UnixLib's
    exit handler only when something other than UnixLib's own exit calls it
    (that puts the parent's handlers back first): in practice the Wimp's
@@ -440,10 +516,19 @@ __unixlib_exit_handler (void)
 {
   __unixlib_stopped = 1;
 
+  /* The main thread's VFP context, before any VFP instruction: after the
+     Watchdog's error box the task's context isn't the active one, and the
+     first VFP instruction on the way out (a 64-bit store in __fsclose)
+     was an undefined instruction: SIGILL, then an exit within the exit,
+     for ever (Strada's network task).  */
+  __pthread_vfp_main_context ();
+  exit_trace ("stopped from outside (Alt+Break)", 0);
+
   /* No more thread switches.  __pthread_prog_fini then skips this, and
      still detaches from PThreadTicker and frees the RMA block.  */
   __pthread_stop_ticker ();
   __ul_global.pthread_system_running = 0;
+  exit_trace ("ticker stopped", 0);
 
   __exit_status (__W_EXITCODE (0, SIGKILL));
 }
@@ -492,18 +577,24 @@ __exit_status (int return_code)
   gmon_machine_cleanup ();
 #endif
 
+  exit_trace ("__exit_status", return_code);
   /* Interval timers must be stopped.  */
   __stop_itimers ();
+  exit_trace ("itimers done", 0);
 
   /* W35: before anything goes (the heap is still there).  */
   run_at_any_exit ();
+  exit_trace ("at-any-exit done", 0);
 
   /* pthread timers must be stopped */
   __pthread_prog_fini ();
+  exit_trace ("pthread fini done", 0);
 
   /* De-register with DigitalRenderer in case of an exception */
   __dsp_exit();
-  __midi_exit();	/* 2026: notes off, if this program used /dev/midi */
+  exit_trace ("dsp done", 0);
+  __midi_exit();
+  exit_trace ("midi done", 0);	/* 2026: notes off, if this program used /dev/midi */
 
   /* Convert the 16-bit return code into an 8-bit equivalent
      for compatibility with RISC OS.
@@ -554,13 +645,19 @@ __exit_status (int return_code)
   /* Re-enable Escape (in case SIGINT handler fired in ttyicanon) */
   if (!gbl->escape_disabled)
     SWI_OS_Byte (229, 0, 0, NULL, NULL);
+  exit_trace ("escape done", 0);
 
+  exit_trace ("free_process", 0);
   __free_process (sulproc);
+  exit_trace ("free_process done", 0);
   /* 2026 (Z2, from riscos-unixlib-web W18): the running thread's VFP
      context may be in the heap.  */
   __pthread_vfp_main_context ();
+  exit_trace ("vfp done", 0);
   __dynamic_area_exit ();
+  exit_trace ("dynamic areas done", 0);
   __env_riscos ();
+  exit_trace ("handlers restored; to sul_exit", __ul_split ());
 
 #ifdef DEBUG
   debug_printf ("-- __exit(): Calling sul_exit with return code=%d\n", status);

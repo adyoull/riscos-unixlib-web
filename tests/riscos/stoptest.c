@@ -54,6 +54,15 @@ write_result (const char *text)
 static void
 at_any_exit (void)
 {
+  /* VFP on the way out (W47: the stopped task's VFP context wasn't the
+     active one, and this was an undefined instruction).  */
+  volatile double d = 1.5;
+  d = d * 3.0 + 0.25;
+  if (d != 4.75)
+    {
+      write_result ("FAIL: VFP sum wrong on the way out\n");
+      return;
+    }
   if (timed_out)
     write_result ("NOT TESTED: no Alt+Break came in 30 s; StopTest ended"
 		  " by itself\n");
@@ -86,6 +95,8 @@ heap_worker (void *arg)
 
   for (;;)
     {
+      static volatile double f;
+      f = f * 0.5 + (double) seed;	/* each thread's VFP context in use */
       seed = seed * 1103515245u + 12345u;
       size_t n = 16 + (seed >> 16) % 20000;
       unsigned char *p = malloc (n);

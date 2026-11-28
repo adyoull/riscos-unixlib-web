@@ -159,6 +159,8 @@ __pthread_prog_init (void)
 }
 
 /* Called once, at program finalisation.  */
+void __unixlib_exit_trace (const char *what, int value);
+
 void attribute_hidden
 __pthread_prog_fini (void)
 {
@@ -182,7 +184,9 @@ __pthread_prog_fini (void)
     }
 
   /* 2026: before the ticker is stopped (UnixLib$TickerStats).  */
+  __unixlib_exit_trace ("  fini: stats", gbl->pthread_system_running);
   __pthread_ticker_write_stats ();
+  __unixlib_exit_trace ("  fini: stats done", 0);
 
   /* pthread timers must be stopped */
   if (gbl->pthread_system_running)
@@ -190,7 +194,9 @@ __pthread_prog_fini (void)
       __pthread_stop_ticker ();
       gbl->pthread_system_running = 0;
     }
+  __unixlib_exit_trace ("  fini: ticker stopped", 0);
   __pthread_ticker_fini ();
+  __unixlib_exit_trace ("  fini: detached", 0);
 
   /* Free the RMA block that was allocated in __pthread_prog_init */
   int regs[10];
@@ -198,4 +204,5 @@ __pthread_prog_fini (void)
   regs[0] = 7;
   regs[2] = (int) gbl->pthread_callevery_rma;
   __os_swi (OS_Module, regs);
+  __unixlib_exit_trace ("  fini: RMA freed", 0);
 }

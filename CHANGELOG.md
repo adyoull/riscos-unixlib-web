@@ -26,6 +26,15 @@ How to release: docs/MAINTAINING.md.
     handlers. No atexit functions, destructors or stdio flush, as with
     SIGKILL on Unix. An unlinked file's name isn't made while stopping (it
     needs the heap): the file is left, as after a crash.
+  - **W47b (after the Pi):** Strada's network task still hung after Stop.
+    A trace (UnixLib$ExitTrace, temporary) showed why: after the Watchdog's
+    error box the task's VFP context isn't the active one, so the first VFP
+    instruction on the way out (a 64-bit store in `__fsclose`) was an
+    undefined instruction: SIGILL, then an exit inside the exit, for ever.
+    The stop path now makes the main thread's VFP context active first, and
+    runs on the main thread's stack (below its VFP context's space), not
+    the 4 KB signal handler stack. StopTest now uses VFP in its threads and
+    on its way out.
   - **Not covered:** Stop after "Next Task" closes another task down with
     `Wimp_CloseDown`, which never enters its exit handler, so nothing of
     UnixLib's runs for it.
