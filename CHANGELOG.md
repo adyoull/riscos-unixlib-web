@@ -50,6 +50,11 @@ How to release: docs/MAINTAINING.md.
     task, then stuck just after removing its heap area. The temporary
     exit trace read the program's name from argv, which is in that area:
     the trace now copies the name on its first line.
+  - **W48 (29 Nov):** `mallopt` (declared, never defined in UnixLib's
+    dlmalloc) is back: M_MXFAST, M_TRIM_THRESHOLD, M_TOP_PAD,
+    M_MMAP_THRESHOLD, M_MMAP_MAX. Strada raises the mmap and trim
+    thresholds with it, so that memory freed every frame stays in its heap
+    instead of going back to RISC OS a page at a time.
   - **Not covered:** Stop after "Next Task" closes another task down with
     `Wimp_CloseDown`, which never enters its exit handler, so nothing of
     UnixLib's runs for it.
