@@ -669,6 +669,8 @@ pthread_src = \
 	pthread/lock.c \
 	pthread/mutex.c \
 	pthread/mutexattr.c \
+	pthread/mwc.c \
+	pthread/mwcrun.c \
 	pthread/newnode.c \
 	pthread/ownstack.c \
 	pthread/np.c \
@@ -958,6 +960,7 @@ stdlib_src = \
 	stdlib/drand48.c \
 	stdlib/erand48.c \
 	stdlib/errno.c \
+	stdlib/errno_location.c \
 	stdlib/jrand48.c \
 	stdlib/labs.c \
 	stdlib/lcong48.c \
@@ -1016,7 +1019,9 @@ if ARM_EABI
 string_src += \
 	string/_memcpymove-v7l.s \
 	string/_memset-v7l.s \
-	string/_strlen-v7l.s
+	string/_strlen-v7l.s \
+	string/_neonscan-v7l.s \
+	string/neon.c
 else
 string_src += \
 	string/_memcpy.s \
@@ -1529,7 +1534,7 @@ unixlib_asm_deps = $(top_srcdir)/incl-local/internal/asm_dec.s \
 unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 $(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 
-libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 10:1:5 -Wl,--version-script -Wl,$(top_srcdir)/vscript
+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 12:0:7 -Wl,--version-script -Wl,$(top_srcdir)/vscript
 
 libm_la_SOURCES = libm-support/libm.c
 

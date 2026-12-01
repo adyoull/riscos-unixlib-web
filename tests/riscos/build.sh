@@ -11,7 +11,7 @@ PATH=$GCCSDK_ENV/bin:$PATH
 L=../../build/work/build/.libs
 O=out/UnixLibTests
 rm -rf out; mkdir -p $O
-for p in pmptest fmaptest bigmaptest heapfulltest mmclean stacktest ownshmtest clocktest rttest dsptest miditest nosound ejtest fsrotest tickertest schedtest lfstest heaptest daprobe fxtest eabxtest pmovtest efdtest fwtest dsstest preempttest itimertest faulttest renametest semtest shmtest vhtest oncetest twtest susptest rwtest vfppolltest lseektest preadtest sockpairtest keydtest strtest proctest srchtest ftouchtest locktest stoptest; do
+for p in pmptest fmaptest bigmaptest heapfulltest mmclean stacktest ownshmtest clocktest rttest dsptest miditest nosound ejtest fsrotest tickertest schedtest lfstest heaptest daprobe fxtest eabxtest pmovtest efdtest fwtest dsstest preempttest itimertest faulttest renametest semtest shmtest vhtest oncetest twtest susptest rwtest vfppolltest lseektest preadtest sockpairtest keydtest strtest proctest srchtest ftouchtest locktest stoptest scantest ftprobe errnotest mwctest mstktest mwcruntest; do
   flags=
   [ $p = lfstest ] && flags=-D_FILE_OFFSET_BITS=64
   arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection $flags -isystem ../../libunixlib/include -L$L $p.c -o out/$p.elf -lm

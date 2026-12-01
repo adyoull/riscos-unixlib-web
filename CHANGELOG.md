@@ -5,6 +5,22 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc9-web22 (unreleased, experimental, browser only; branch mwc)
+
+- **riscos-unixlib 5.0.3.13-rc9 merged** (P1–P18, including P17's
+  threads on the worker cores through MWC and P18's per-program opt-in,
+  `pthread_mwc_default_np`, `pthread_attr_setmwc_np`).
+  - **Thread stacks:** our own allocator (W30) is kept. An MWC thread
+    gets P16's mmap stack, which here comes from our own area (W29:
+    mapped when made; the guard page has no memory behind it). If that
+    fails, P15 commits the ordinary stack: `__ul_commit_stack` now takes
+    its bounds from `__unixlib_stack_bounds`, so it works for our stacks
+    and for an ARMEABISupport fallback one.
+  - **The scheduler:** P17's big lock is taken (if free) before W45's
+    urgent pick, which also times out condition waits, and that pick only
+    runs with the lock; it's let go on both paths.
+  - **vfork:** P16's mmap-stack bounds first, then our stack table.
+
 ## 5.0.3.12-web21 (unreleased, experimental, browser only)
 
 - **W47: Alt+Break's Stop ends the program as SIGKILL would**
@@ -71,6 +87,99 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc9 (2026-12-01, pre-release, tag v5.0.3.13-rc9)
+
+5.0.3.13-rc8 plus P18 and U2. libtool `-version-info` 12:0:7 (one new function). On the owner's Pi 4 with MWC 0.04 loaded: `MWCRun`, `MWCModes` (now with `optin`), `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **`pthread_mwc_default_np (1)`** (new): a program asks for all its threads to run on other cores, without the global `UnixLib$MWC` (P18).
+- **`pthread_attr_setmwc_np (attr, 0)` now wins:** that thread stays on the program's own core even when the program or `UnixLib$MWC` asked for every thread (P18).
+- **MWC 0.04's monitor** gets aux threads' names and their creators (P18).
+- **Fixed:** the command line is copied at start-up. It could change before UnixLib read it, giving "Cannot open @ for I/O redirection" (U2).
+
+## 5.0.3.13-rc8 (2026-12-01, pre-release, tag v5.0.3.13-rc8)
+
+5.0.3.13-rc7 plus P17. libtool `-version-info` 11:0:6. On the owner's Pi 4 with MWC 0.02 loaded: `MWCRun` and `MWCModes` (new), `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Gate 5: a thread asked for MWC now runs on another core (P17).** Ask with `pthread_attr_setmwc_np`, or `UnixLib$MWC=1`. It needs MWC 0.02 or later; without it, every thread runs on the program's own core as before.
+  - **What works there:** mutexes, condition variables, semaphores, join and detach, `errno`, keys and `__thread`, malloc, stdio and files, the clock and sleeping.
+  - **Exit, exec, `system ()` and faults** are handled on the program's own core.
+  - **Measured:** 3 threads ran ×1.9 faster on the workers.
+  - **Programs that don't ask are unchanged.**
+- **Fixed:** a program whose main thread called `pthread_exit` could fail to exit when another thread ended it (it switched to the main thread's destroyed VFP context).
+- New Pi tests `MWCRun` and `MWCModes`; `MWCStack` updated.
+
+## 5.0.3.13-rc7 (2026-12-01, pre-release, tag v5.0.3.13-rc7)
+
+5.0.3.13-rc6 plus P16. libtool `-version-info` 11:0:6. On the owner's Pi 4 with MWC 0.01 loaded: `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **A thread asked for MWC gets an `mmap` stack, mapped when it's made, with a `PROT_NONE` guard page (P16).** This replaces rc6's page-by-page commit.
+  - **Faster:** `pthread_create` takes 0.12 ms instead of 0.59 ms on a Pi 4.
+  - **Out of memory:** it now gives EAGAIN instead of a data abort.
+  - **Still on one core:** threads still all run on the program's own core.
+  - **Programs that don't ask are unchanged.**
+- **Found:** two ARMEABISupport 1.08 `mmap` bugs, for Lee Noar. A protection fault in an `mmap` block crashes it unless the Reporter module is loaded, and a MAP that fails for memory leaks a dynamic area.
+
+## 5.0.3.13-rc6 (2026-12-01, pre-release, tag v5.0.3.13-rc6)
+
+5.0.3.13-rc5 plus P15. libtool `-version-info` 11:0:6. On the owner's Pi 4 with MWC 0.01 loaded: `MWCStack` (new), `MWCAsk`, `ErrnoLoc`, `LockKeys` and `Preempt` pass.
+
+- **A thread asked for MWC gets its whole stack mapped when it is created (P15),** ready to run on another core. That is MWC's rule: every page must already be mapped.
+  - **Threads still all run on the program's own core.**
+  - **Programs that don't ask are unchanged.**
+  - **Cost, for threads that ask:** the stack (1 MB by default) is in RAM from the start, and `pthread_create` takes about 0.6 ms longer on a Pi 4.
+- New Pi test `MWCStack`.
+
+## 5.0.3.13-rc5 (2026-12-01, pre-release, tag v5.0.3.13-rc5)
+
+5.0.3.13-rc4 plus P14. libtool `-version-info` 11:0:6 (5.0.3.13's new interfaces). On the owner's Pi 4 with MWC 0.01 loaded: `MWCAsk` (new), `ErrnoLoc`, `LockKeys` and `Preempt` pass.
+
+- **Programs can ask for threads to run on other cores under MWC (P14).** This is the Multicore project's module.
+  - **How to ask:** `pthread_attr_setmwc_np (&attr, 1)` for one thread, or the system variable `UnixLib$MWC` set to 1 for every thread.
+  - **Without MWC loaded,** both are ignored.
+  - **In this release nothing uses the answer yet:** every thread still runs on the program's own core.
+- New `make check` item and Pi test `MWCAsk`.
+
+## 5.0.3.13-rc4 (2026-12-01, pre-release, tag v5.0.3.13-rc4)
+
+5.0.3.13-rc3 plus P13. libtool `-version-info` 11:0:6 (a new interface). On the owner's Pi 4 (native RISC OS, ARMEABISupport 1.08): `ErrnoLoc` (new), `LockKeys`, `Clock`, `Strings`, `FirstTouch`, `Scan` and `Preempt` pass.
+
+- **`errno` goes through `__errno_location ()`, as in glibc (P13).**
+  - **Why:** preparation for MWC, which will run threads on the Pi's other cores. Nothing changes on a single core: it is still the one global `errno`, saved and restored per thread by the switcher.
+  - **Compatibility:** programs and libraries built with older headers keep working (they use the global).
+  - **Source changes, as with glibc:** `int errno = 0;`, a file-scope `&errno` initializer, a struct member called `errno` and `::errno` no longer compile; `extern int errno;` and `#undef errno` still do.
+- **`pthread_self` goes through a new identity helper**, ready for MWC's per-thread register. It's unchanged until MWC is found.
+- New `make check` item and Pi test `ErrnoLoc`.
+
+## 5.0.3.13-rc3 (2026-11-30, pre-release, tag v5.0.3.13-rc3)
+
+5.0.3.13-rc2 plus H4: headers only, the library is unchanged. libtool `-version-info` 10:2:5.
+
+- **`long double` maths functions are declared (H4).** The library has always had `fabsl`, `sqrtl`, `powl`, `csqrtl` and the rest (aliases of the `double` ones), but `<math.h>` and `<complex.h>` hid them. Eigen and other C99/C++ code can now call them. `HUGE_VALL` is defined.
+- **`WCHAR_MIN` and `WCHAR_MAX` are right:** 0 and 0xffffffff, since `wchar_t` is unsigned on ARM. They were -2^31 and 2^31-1, which broke Boost.
+- **`fileno` isn't a macro in C++**, so `::fileno (f)` compiles (spdlog).
+- **Reported by** the SolveSpace and CuraEngine ports. A port with its own `static long double fabsl` work-round must drop it (or define `NO_LONG_DOUBLE`).
+- On the owner's Pi 4 (native RISC OS 5.30), a C and a C++ test program built with the new headers pass.
+
+## 5.0.3.13-rc2 (2026-11-26, pre-release, tag v5.0.3.13-rc2)
+
+5.0.3.13-rc1 plus C10, C11 and T9. libtool `-version-info` 10:2:5. On the owner's Pi 4 (native RISC OS 5.31): `Scan`, `FirstTouch`, `Clock`, `Strings`, `Search` and `LockKeys` pass.
+
+- **Small copies are faster (C10).** `memcpy` and `memmove` of up to 32 bytes skip the general code: a 16-byte `memcpy` takes 7 ns instead of 39 on a Pi 4. Most copies are small (struct copies, GLib, string and buffer code), so every port gains a little.
+- **`memchr` and `memcmp` on long blocks use NEON when the processor has it (C11).** 1000-byte `memchr` 497 → 217 ns, `memcmp` 1139 → 282 ns. Without NEON, and for short blocks, the code is as before.
+- **`clock_getres (CLOCK_MONOTONIC)` gives the real resolution (T9).** 1000 ns on a Pi 4 (it said 10 ms). Reported by 0 A.D. `CLOCK_REALTIME` stays 10 ms.
+- **Found on the Pi while testing:** the first build of C10 killed `FirstTouch`. A 16-byte NEON store running from a page into a stack page ARMEABISupport hadn't mapped yet can't be completed. C10 and C11 now load a byte of each page from ARM code first, as M3 does.
+- **New Pi test `TouchRead` (information only):** the first load from a fresh stack page gets 0 from ARMEABISupport 1.08, though the page keeps its old contents. Noted for ARMEABISupport.
+- **README:** porting notes on `-D_FILE_OFFSET_BITS=64` for files over 2 GB, and on the clocks' resolution.
+
+## 5.0.3.13-rc1 (2026-11-26, pre-release, tag v5.0.3.13-rc1)
+
+5.0.3.12 plus T8. libtool `-version-info` 10:2:5. On the owner's Pi 4 (native RISC OS 5.31), `Clock`, `TimedWait` and `LockKeys` pass.
+
+- **`clock_gettime(CLOCK_MONOTONIC)` costs two SWIs instead of three for most reads, natively (T8).** Suggested by the web browser, where it was 2-4% of the web task's time.
+  - **Cost:** a read takes 1.1 us instead of 1.6 on a Pi 4.
+  - **When it still takes three:** about 1 read in 16, when the hardware counter has just reloaded, and always in a TaskWindow.
+  - **Affects:** GLib's main loop, timed waits, `nanosleep` and `usleep` all read this clock.
+  - Pi test `Clock` has a new check.
 
 ## 5.0.3.12 (2026-11-26, tag v5.0.3.12)
 

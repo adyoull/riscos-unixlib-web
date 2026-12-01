@@ -12,6 +12,9 @@
 #include <kernel.h>
 #include <swis.h>
 #include <internal/swiparams.h>
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+#  include <internal/mwc.h>
+#endif
 
 /* <http://linux.die.net/man/3/pthread_getattr_np>
  * 
@@ -41,6 +44,20 @@ pthread_getattr_np(pthread_t thread,
   if (!thread || !attr)
     return EINVAL;
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P16): a thread for another core's mmap stack: the guard page
+     is the lowest.  Both read once, so a clean-up in between can't mix
+     them (review).  */
+  void *mstack = *(void *volatile *) &thread->mmap_stack;
+  size_t mlen = *(volatile size_t *) &thread->mmap_len;
+  if (mstack != NULL && mlen > 0x1000)
+    {
+      attr->stackaddr = (char *) mstack + 0x1000;
+      attr->stacksize = mlen - 0x1000;
+      attr->guardsize = 0x1000;
+      return 0;
+    }
+#endif
   if (!thread->stack)
     return ESRCH;
 
@@ -74,6 +91,9 @@ pthread_setname_np (pthread_t thread,
     return ERANGE;
 
   strcpy (thread->name, name);
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  __ul_mwc_set_name (thread);	/* (P18: for MWC's monitor) */
+#endif
 
   return 0;
 }
@@ -109,6 +129,11 @@ pthread_suspend_thread(pthread_t thread)
 {
   if (!thread || thread == __pthread_running_thread)
     return EINVAL;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P17): not for a thread on another core (MWC runs it).  */
+  if (thread->mwc_aux)
+    return ENOTSUP;
+#endif
 
   thread->suspended = 1;
 
@@ -148,6 +173,11 @@ pthread_get_thread_registers(pthread_t thread, mcontext_t *buffer)
 {
   if (!thread || !buffer)
     return EINVAL;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P17): MWC keeps the registers of a thread on another core.  */
+  if (thread->saved_context == NULL)
+    return ENOTSUP;
+#endif
 
   memcpy (buffer->gregs, thread->saved_context->r, sizeof(gregset_t));
   /* FIXME: Do we need to copy the FP/VFP regs as well?  */

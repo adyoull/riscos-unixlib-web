@@ -12,6 +12,8 @@
 #include <internal/os.h>
 #include <internal/unix.h>
 #include <internal/swiparams.h>
+#include <internal/mwc.h>
+#include <internal/identity.h>
 
 #ifdef PTHREAD_DEBUG
 #define DEBUG
@@ -49,6 +51,52 @@ __pthread_create (pthread_t thread)
   pthread_exit (ret);  /* This never returns */
 }
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+/* 2026 (P17): an aux thread (on another core under MWC).  0 made,
+   EAGAIN, or -1: make an ordinary thread instead.  */
+static int
+create_aux (pthread_t *threadin, const pthread_attr_t *attr,
+	    void * (*start_routine) (void *), void *arg)
+{
+  __ul_mwc_reap ();
+
+  __pthread_disable_ints ();
+  pthread_t thread = __pthread_new_node (NULL);
+  if (thread != NULL)
+    {
+      /* MWC keeps an aux thread's registers (VFP included).  */
+      free_unlocked (__ul_global.malloc_state, thread->saved_context);
+      thread->saved_context = NULL;
+    }
+  __pthread_enable_ints ();
+  if (thread == NULL)
+    return EAGAIN;
+
+  thread->stack_size = attr ? attr->stacksize : PTHREAD_DEFAULT_MAX_STACK_SIZE;
+  if (attr != NULL)
+    thread->detachstate = attr->detachstate & PTHREAD_CREATE_DETACHED;
+  thread->start_routine = start_routine;
+  thread->arg = arg;
+  thread->magic = PTHREAD_MAGIC;
+
+  int r = __ul_mwc_start_thread (thread);
+  if (r != 0)
+    {
+      __pthread_disable_ints ();
+      thread->magic = 0;
+      free_unlocked (__ul_global.malloc_state, thread);
+      __pthread_enable_ints ();
+      return r;
+    }
+  *threadin = thread;
+  return 0;
+}
+#endif
+
+static int create_core0 (pthread_t *threadin, const pthread_attr_t *attr,
+			 void * (*start_routine) (void *), void *arg,
+			 int mwc);
+
 int
 pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
 		void * (*start_routine) (void *), void *arg)
@@ -61,6 +109,46 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
   struct ul_global *gbl = &__ul_global;
   if (! gbl->pthread_system_running)
     gbl->pthread_system_running = 1;
+
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P14, P17): a thread asked for MWC runs on another core.  One
+     made from an aux thread always does (this core's set-up can't be done
+     from there).  If MWC can't take it, from this core an ordinary thread
+     is made instead.  */
+  int mwc;
+  if (__ul_mwc_on && __ul_mwc_thread () != NULL)
+    return create_aux (threadin, attr, start_routine, arg);
+  mwc = __pthread_mwc_wanted (attr) && !__ul_mwc_parked ();
+  if (mwc && __ul_mwc_activate ())
+    {
+      int r = create_aux (threadin, attr, start_routine, arg);
+      if (r >= 0)
+	return r;
+    }
+  /* Not on another core after all: no commit needed (P15).  */
+  mwc = 0;
+#else
+  int mwc = 0;
+#endif
+  return create_core0 (threadin, attr, start_routine, arg, mwc);
+}
+
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+int
+__pthread_create_core0 (pthread_t *threadin, const pthread_attr_t *attr,
+			void * (*start_routine) (void *), void *arg)
+{
+  if (! __ul_global.pthread_system_running)
+    __ul_global.pthread_system_running = 1;
+  return create_core0 (threadin, attr, start_routine, arg, 0);
+}
+#endif
+
+static int
+create_core0 (pthread_t *threadin, const pthread_attr_t *attr,
+	      void * (*start_routine) (void *), void *arg, int mwc)
+{
+  struct ul_global *gbl = &__ul_global;
 
   __pthread_disable_ints ();
 
@@ -83,9 +171,25 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
   thread->stack_size = attr ? attr->stacksize : PTHREAD_DEFAULT_MAX_STACK_SIZE;
 #endif
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P16): a thread for another core gets a stack that is mapped
+     when it's made (mmap), so running out of memory gives EAGAIN here.
+     If its guard page can't be made, an ordinary stack, committed below
+     (P15).  */
+  int mmap_ok = mwc ? __ul_mwc_new_stack (thread) : -1;
+  if (mmap_ok < 0)
+    thread->stack = __pthread_new_stack (thread);
+#else
   thread->stack = __pthread_new_stack (thread);
+#endif
 
-  if (thread->saved_context == NULL || thread->stack == NULL)
+  if (thread->saved_context == NULL
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+      || (thread->stack == NULL && thread->mmap_stack == NULL)
+#else
+      || thread->stack == NULL
+#endif
+      )
     {
 #if __UNIXLIB_CHUNKED_STACK
       if (thread->stack != NULL)
@@ -93,6 +197,9 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
 #else
       if (thread->stack != 0)
 	__unixlib_stack_free (thread->stack);
+#  if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+      __ul_mwc_free_stack (thread);
+#  endif
 #endif
 
       if (thread->saved_context != NULL)
@@ -108,7 +215,7 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
     }
 
   if (attr != NULL)
-    thread->detachstate = attr->detachstate;
+    thread->detachstate = attr->detachstate & PTHREAD_CREATE_DETACHED;
 
   __pthread_init_save_area (thread->saved_context);
 
@@ -127,11 +234,28 @@ pthread_create (pthread_t *threadin, const pthread_attr_t *attr,
   thread->saved_context->r[13] = (int)((char *)thread->stack
 				       + thread->stack_size);
 #else
+#  if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  if (thread->mmap_stack != NULL)
+    /* 2026 (P16): the top of the mmap stack; it's all mapped already.  */
+    thread->saved_context->r[13] = (int) ((char *) thread->mmap_stack
+					  + thread->mmap_len);
+  else
+#  endif
   {
     unsigned base, top;
     __unixlib_stack_bounds (thread->stack, &base, &top);
     thread->saved_context->r[13] = (int) top;
   }
+#  if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P15): a thread for another core whose stack came from the
+     ordinary allocator (P16's guard page couldn't be made) gets its whole
+     stack mapped now, before anything can run it (MWC's rule: every page
+     an aux thread touches must already be mapped).  web22: an own-area
+     stack (W30) is mapped already; an ARMEABISupport one (the fallback)
+     is touched here.  */
+  if (mwc && thread->mmap_stack == NULL)
+    (void) __ul_commit_stack (thread->stack);
+#  endif
 #endif
 
   /* Set the frame pointer to zero.  During stack backtraces, a frame

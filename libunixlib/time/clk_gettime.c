@@ -18,6 +18,9 @@
    (T6, below: Linux's clock under RISC OS on Linux, and no divisions.)  */
 #include <stdint.h>
 #include <swis.h>
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+#  include <internal/mwc.h>
+#endif
 
 #ifndef __TARGET_SCL__
 #  include <pthread.h>
@@ -63,6 +66,7 @@
 
 static int hr_state;			/* 0 = unknown, 1 = HAL, 2 = Linux, -1 = centiseconds */
 static unsigned int hr_period;
+static unsigned int hr_margin;		/* T8: hr_period / 16 */
 static uint64_t hr_scale;		/* ns per counter tick, << 16 */
 static unsigned int hr_last_sec, hr_last_nsec;
 
@@ -113,23 +117,44 @@ hr_init (void)
   if (linux_now (&sec, &nsec))
     return hr_state = 2;
 
-  hr_state = -1;
+  /* (T9 review: hr_state is only set once the answer is known, so another
+     thread can't see a provisional -1.)  */
   if (_swix (OS_Hardware, _INR(8,9)|_OUT(0), 0, HAL_CounterRate, &rate) != NULL
       || _swix (OS_Hardware, _INR(8,9)|_OUT(0), 0, HAL_CounterPeriod, &period) != NULL)
-    return hr_state;
+    return hr_state = -1;
 
   /* The counter must reload once per centisecond.  */
   if (rate < 10000 || period == 0
       || period < rate / 100 - rate / 10000 - 1
       || period > rate / 100 + rate / 10000 + 1)
-    return hr_state;
+    return hr_state = -1;
 
   hr_period = period;
+  hr_margin = period / 16;
   /* ticks * hr_scale >> 16 = ns: 10^7 ns in a period of ticks (the
      counter's own period, so a whole period is exactly 1 cs). ticks is at
      most the period, so the product is at most 10^7 << 16, < 2^40.  */
   hr_scale = (10000000ull << 16) / period;
+  __asm__ volatile ("" ::: "memory");	/* the values before the state */
   return hr_state = 1;
+}
+
+/* 2026 (T9): CLOCK_MONOTONIC's resolution in nanoseconds, for
+   clock_getres: 1 under RISC OS on Linux, one HAL counter tick natively
+   (rounded up: 1000 for a 1 MHz counter), 10 ms in the centisecond
+   fallback.  */
+long int
+__ul_monotonic_res_ns (void)
+{
+  switch (hr_init ())
+    {
+    case 2:
+      return 1;
+    case 1:
+      return (long int) ((10000000u + hr_period - 1) / hr_period);
+    default:
+      return 10000000;
+    }
 }
 
 /* The monotonic time as seconds and nanoseconds, never going backwards.  */
@@ -137,6 +162,19 @@ static void
 monotonic_now (unsigned int *sec_out, unsigned int *nsec_out)
 {
   unsigned int cs1, cs2, cnt = 0, sec, nsec;
+
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P17): on another core, the counter mapped to this clock when
+     the first such thread was made (no SWI, and none of the shared
+     state below).  */
+  uint64_t ns;
+  if (__ul_mwc_on && __ul_mwc_monotonic_ns (&ns))
+    {
+      *sec_out = (unsigned int) (ns / 1000000000u);
+      *nsec_out = (unsigned int) (ns % 1000000000u);
+      return;
+    }
+#endif
 
   switch (hr_init ())
     {
@@ -158,6 +196,25 @@ monotonic_now (unsigned int *sec_out, unsigned int *nsec_out)
       nsec = (cs1 % 100) * 10000000u;
       break;
     default:
+      /* 2026 (T8, suggested by the web browser): two SWIs instead of
+	 three for most reads.  The counter counts down from hr_period and
+	 reloads as the centisecond tick happens.  If, when read, it has
+	 counted down more than hr_margin (1/16 of a centisecond, 625 us)
+	 since it last reloaded, then it reloaded before the centisecond
+	 count was read just before it, unless more than hr_margin passed
+	 between the two SWIs: the pair is consistent and is used.
+	 Otherwise (about 1 read in 16) the centisecond count is read again
+	 after it, and the reads are repeated until it hasn't changed, as
+	 before.
+	 What can make the gap longer: UnixLib's own thread switcher is
+	 held off here (HR_LOCK); in a TaskWindow another task can run
+	 between the SWIs, so there all three are always read; an interrupt
+	 or a callback that takes over 625 us, or a long time with
+	 interrupts off, could still give one read up to a centisecond
+	 early, which the never-backwards clamp below turns into the last
+	 time given (it never goes backwards).  A tick interrupt taken late
+	 is covered by the clamp as before.  */
+      HR_LOCK ();
       do
 	{
 	  _swix (OS_ReadMonotonicTime, _OUT(0), &cs1);
@@ -168,9 +225,16 @@ monotonic_now (unsigned int *sec_out, unsigned int *nsec_out)
 	      cnt = hr_period;
 	      break;
 	    }
+	  if (cnt < hr_period - hr_margin
+#ifndef __TARGET_SCL__
+	      && !__ul_global.taskwindow
+#endif
+	      )
+	    break;
 	  _swix (OS_ReadMonotonicTime, _OUT(0), &cs2);
 	}
       while (cs1 != cs2);
+      HR_UNLOCK ();
       if (cnt > hr_period)
 	cnt = hr_period;
       sec = cs1 / 100;

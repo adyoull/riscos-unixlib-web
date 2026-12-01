@@ -2,6 +2,9 @@
    Written by Martin Piper and Alex Waugh.
    Copyright (c) 2002-2010 UnixLib Developers.  */
 
+/* 2026 (P17): this file sets __pthread_running_thread.  */
+#define __UL_RAW_RUNNING_THREAD 1
+
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
@@ -16,6 +19,7 @@
 #include <internal/os.h>
 #include <internal/unix.h>
 #include <internal/swiparams.h>
+#include <internal/mwc.h>
 
 /* #define PTHREAD_DEBUG
 #define PTHREAD_DEBUG_CONTEXT
@@ -48,6 +52,12 @@ __pthread_cleanup_idle (pthread_t node)
       int context = node->saved_context->vfpcontext;
       /* Paranoia - just in case the context is active */
       _swix(VFPSupport_DestroyContext, _INR(0, 1), context & ~1, 0);
+      /* 2026 (P17): the main thread's (it called pthread_exit): exit,
+	 from the thread that ends the program, mustn't switch back to it
+	 (it used to, and failed over and over: found with MWC, where the
+	 idle thread ends such a program).  */
+      if ((context & ~1) == __pthread_main_vfpcontext ())
+	__pthread_main_vfp_gone ();
       /* Free the memory if it wasn't stack allocated */
       if (!(context & 1))
         free_unlocked (gbl->malloc_state, (void *)context);
@@ -65,6 +75,11 @@ __pthread_cleanup_idle (pthread_t node)
 #endif
       node->stack = NULL;
     }
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P16): a thread for another core's mmap stack (only a SWI, so
+     safe here in the scheduler).  */
+  __ul_mwc_free_stack (node);
+#endif
 
   /* Free the node if it is detached.  If it is not detached, then we
      cannot do anything until another thread joins with it.  */
@@ -260,10 +275,21 @@ __pthread_context_switch (void)
       __pthread_ticker_recheck ();
   }
 
+  /* 2026 (P17): with threads on other cores, freeing idle threads and
+     timing out condition waits change what they share (the heap,
+     condition lists), so they need the big lock: taken only if it's free,
+     and otherwise left for a later switch.  web22: taken before W45's
+     urgent pick, which times out condition waits too.  */
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  int locked = __ul_bkl_try_core0 ();
+#else
+  const int locked = 1;
+#endif
+
   /* W45: an urgent thread that can run is chosen first, unless it is the
      one that has just had its turn (then the round robin, so that it
-     can't keep the others out).  */
-  if (!__pthread_running_thread->urgent)
+     can't keep the others out).  web22: only with the big lock (above).  */
+  if (locked && !__pthread_running_thread->urgent)
     {
       pthread_t t;
 
@@ -321,7 +347,9 @@ __pthread_context_switch (void)
       next = __pthread_running_thread->next;
 
       /* Free up any idle threads that are found */
-      if (next == NULL)
+      if (!locked)
+	;
+      else if (next == NULL)
         {
           if (__pthread_thread_list->state == STATE_IDLE)
             {
@@ -353,8 +381,9 @@ __pthread_context_switch (void)
              when the centisecond clock wraps (it used to be clock () >
              condtimeout, wrong across the wrap and for deadlines past
              2^31 cs).  */
-          if ((int) ((unsigned long) clock ()
-                     - (unsigned long) __pthread_running_thread->condtimeout) > 0)
+          if (locked
+	      && (int) ((unsigned long) clock ()
+			- (unsigned long) __pthread_running_thread->condtimeout) > 0)
             {
               __pthread_running_thread->state = STATE_RUNNING;
 
@@ -388,6 +417,11 @@ __pthread_context_switch (void)
 	 || __pthread_running_thread->suspended);
 
 chosen:
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  if (locked)
+    __ul_bkl_untry_core0 ();
+#endif
+
 #if ! __UNIXLIB_ERRNO_THREADED
   /* For a thread-based 'errno' we don't need this.  */
   errno = __pthread_running_thread->thread_errno;

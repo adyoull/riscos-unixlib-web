@@ -9341,7 +9341,7 @@ index 7bb9f46c..d41061e9 100644
  			}
  			nread += p - buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-index 46a40ba1..491fe3b4 100644
+index 46a40ba1..00cb8aaf 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 @@ -52,6 +52,11 @@
@@ -9474,6 +9474,61 @@ index 46a40ba1..491fe3b4 100644
      /* Update statistics */
      sum = av->sbrked_mem;
      if (sum > (CHUNK_SIZE_T)(av->max_sbrked_mem))
+@@ -4050,6 +4112,54 @@ int __malloc_trim (size_t bytes)
+ }
+ weak_alias (__malloc_trim, malloc_trim)
+ 
++/* W48: mallopt, declared above but never defined in UnixLib's copy of
++   dlmalloc. Strada keeps freed memory in its heap with it: blocks of
++   256 KB or more went to mmap, and 256 KB free at the heap's top was
++   trimmed, so pages went back and forth from RISC OS (about 0.1 ms each on
++   a busy Pi 4).  Returns 1 if PARAM is known and VALUE acceptable.  */
++int __mallopt (int param, int value)
++{
++  struct ul_global *gbl = &__ul_global;
++  mstate av = (mstate) gbl->malloc_state;
++  int ok = 1;
++
++  if (av == NULL)
++    return 0;
++  if (gbl->pthread_system_running)
++    __pthread_disable_ints ();
++  malloc_consolidate (av);
++  switch (param)
++    {
++    case M_MXFAST:
++      if (value >= 0 && value <= MAX_FAST_SIZE)
++	set_max_fast (av, value);
++      else
++	ok = 0;
++      break;
++    case M_TRIM_THRESHOLD:
++      av->trim_threshold = value;
++      break;
++    case M_TOP_PAD:
++      av->top_pad = value;
++      break;
++    case M_MMAP_THRESHOLD:
++      if (value < 0)
++	ok = 0;
++      else
++	av->mmap_threshold = value;
++      break;
++    case M_MMAP_MAX:
++      av->n_mmaps_max = value;
++      break;
++    default:
++      ok = 0;
++    }
++  if (gbl->pthread_system_running)
++    __pthread_enable_ints ();
++  return ok;
++}
++weak_alias (__mallopt, mallopt)
++
+ 
+ /*
+    There is exactly one instance of this struct in this malloc.
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
 index 79e92bd8..5b53d27a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c

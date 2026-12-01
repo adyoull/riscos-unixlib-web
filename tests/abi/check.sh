@@ -86,4 +86,30 @@ else
   cat out/sysconf.log; fail=1
 fi
 
+# 9. H4: long double maths declared, wchar_t's limits, fileno in C++.
+if $P-gcc -std=gnu11 -Wall -Werror -isystem $I -c h4.c -o out/h4.o 2>out/h4.log &&
+   $P-g++ -std=gnu++17 -Wall -Werror -isystem $I -c h4.cc -o out/h4cc.o 2>>out/h4.log; then
+  echo "math.h long double, wchar_t limits, fileno: OK"
+else
+  cat out/h4.log; fail=1
+fi
+
+# 10. P13: errno through __errno_location; the library keeps exporting the
+#     global errno (for programs built with older headers); and a program
+#     that defines errno itself still links statically.
+p13=0
+$P-gcc -std=gnu11 -O2 -isystem $I -c errnoloc.c -o out/errnoloc.o 2>out/p13.log || p13=1
+$P-nm -u out/errnoloc.o | grep -q ' __errno_location$' || { echo "errno doesn't compile to __errno_location" >>out/p13.log; p13=1; }
+$P-nm "$LIB/libunixlib.a" 2>/dev/null | grep -q ' T __errno_location$' || { echo "no __errno_location in the library" >>out/p13.log; p13=1; }
+$P-nm "$LIB/libunixlib.a" 2>/dev/null | grep -q ' B errno$' || { echo "no global errno in the library" >>out/p13.log; p13=1; }
+$P-gcc -std=gnu11 -O2 -static -isystem $I -L$LIB errnodef.c -o out/errnodef.elf >>out/p13.log 2>&1 || p13=1
+for f in pthread_attr_setmwc_np pthread_attr_getmwc_np; do   # P14
+  $P-nm "$LIB/libunixlib.a" 2>/dev/null | grep -q " T $f\$" || { echo "no $f in the library" >>out/p13.log; p13=1; }
+done
+if [ $p13 = 0 ]; then
+  echo "errno: __errno_location, global kept, own definition links; MWC attribute functions: OK"
+else
+  cat out/p13.log; fail=1
+fi
+
 exit $fail

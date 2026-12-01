@@ -11,6 +11,9 @@
 #include <internal/local.h>
 #include <internal/dev.h>
 #include <internal/swiparams.h>
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+#  include <internal/mwc.h>
+#endif
 #include <pthread.h>
 #include <string.h>
 
@@ -42,9 +45,19 @@ fork_save_stack (void *sp)
   unsigned int base, top;
 
   fork_stack_copy = NULL;
-  if ((handle = __unixlib_stack_find (sp)) == NULL
-      || __unixlib_stack_bounds (handle, &base, &top)
-      || (unsigned int) sp < base || (unsigned int) sp > top)
+  pthread_t self = __pthread_running_thread;
+  if (self != NULL && self->mmap_stack != NULL
+      && (unsigned int) sp >= (unsigned int) self->mmap_stack
+      && (unsigned int) sp <= (unsigned int) self->mmap_stack + self->mmap_len)
+    {
+      /* 2026 (P16): a thread asked for another core (MWC) has an mmap
+	 stack, which the stack table doesn't know (review).  */
+      base = (unsigned int) self->mmap_stack + 0x1000;
+      top = (unsigned int) self->mmap_stack + self->mmap_len;
+    }
+  else if ((handle = __unixlib_stack_find (sp)) == NULL
+	   || __unixlib_stack_bounds (handle, &base, &top)
+	   || (unsigned int) sp < base || (unsigned int) sp > top)
     return 0;			/* not an ARMEABISupport stack: nothing to do */
   fork_stack_size = top - (unsigned int) sp;
   if (fork_stack_size == 0)
@@ -113,6 +126,13 @@ __fork_pre (int isfork, void **sul_fork, pid_t *pid, void *sp)
   /* Take a snapshot of DDEUtils_Prefix value.  */
   dde_prefix = __get_dde_prefix ();
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P17): the child runs in this application space: hold threads
+     on other cores off it (MWC_Park, with none of them holding the big
+     lock) until the parent is back.  */
+  __ul_mwc_park ();
+#endif
+
 #if __UNIXLIB_FEATURE_ITIMERS
   /* Stop any interval timers.  */
   __stop_itimers ();
@@ -154,6 +174,13 @@ __fork_post (pid_t pid, int isfork)
   __env_unixlib ();
 
   gbl->pthread_system_running = __saved_pthread_system_running;
+
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* 2026 (P17): back in the parent, after its handlers are back in
+     (MWC_Resume re-chains MWC's exit handler).  */
+  if (pid != 0)
+    __ul_mwc_resume ();
+#endif
 
   if (pid == 0)
     {

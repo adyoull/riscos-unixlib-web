@@ -5,6 +5,21 @@
 #include <pthread.h>
 #include <errno.h>
 
+#include <internal/mwc.h>
+
+#ifndef __PTHREAD_ATTR_MWC
+#  define __PTHREAD_ATTR_MWC 0
+#  define __PTHREAD_ATTR_MWC_MASK 0
+#  define __PTHREAD_ATTR_HAS_MWC(ds) 0
+#  define __PTHREAD_ATTR_NO_MWC(ds) 0
+#endif
+
+/* 2026 (P14, P18): the MWC flag pthread_attr_setmwc_np put there ("yes"
+   or an explicit "no"), or 0.  */
+#define MWC_FLAG(ds) \
+  ((__PTHREAD_ATTR_HAS_MWC (ds) || __PTHREAD_ATTR_NO_MWC (ds)) \
+   ? ((unsigned int) (ds) & __PTHREAD_ATTR_MWC_MASK) : 0)
+
 /* Initialise a thread attributes object with default values */
 int
 pthread_attr_init (pthread_attr_t *attr)
@@ -44,7 +59,8 @@ pthread_attr_setdetachstate (pthread_attr_t *attr, int detachstate)
   if (detachstate != PTHREAD_CREATE_DETACHED && detachstate != PTHREAD_CREATE_JOINABLE)
     return EINVAL;
 
-  attr->detachstate = detachstate;
+  /* 2026 (P14): keep pthread_attr_setmwc_np's flag.  */
+  attr->detachstate = MWC_FLAG (attr->detachstate) | detachstate;
 
   return 0;
 }
@@ -56,7 +72,10 @@ pthread_attr_getdetachstate (const pthread_attr_t *attr, int *detachstate)
   if (attr == NULL || detachstate == NULL)
     return EINVAL;
 
-  *detachstate = attr->detachstate;
+  /* 2026 (P14): without pthread_attr_setmwc_np's flag.  */
+  *detachstate = MWC_FLAG (attr->detachstate)
+		 ? (int) (attr->detachstate & ~__PTHREAD_ATTR_MWC_MASK)
+		 : attr->detachstate;
 
   return 0;
 }

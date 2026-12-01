@@ -358,6 +358,47 @@ doesn't do. That is long-standing behaviour, so it's left for a decision
 
 **Verification.** Peer-reviewed. Pi test `Clock` (`tests/riscos/clocktest.c`): 200000 reads never go back, finer than a centisecond, keeps pace with `OS_ReadMonotonicTime` over 3 s, a 20 ms `nanosleep` takes 20 to 40 ms. In riscos-unixlib-web on a Pi 4 natively: 3.90 µs a read before, 1.70 µs after.
 
+### T8. The native monotonic clock in two SWIs for most reads (`time/clk_gettime.c`) - commit `004a7c6`
+
+**Problem.** Suggested by the web browser (`Web Browser/handoffs/2026-11-26-unixlib-monotonic-now-swi-count.md`).
+- **Where the time went:** in Strada 0.0.0.92's profiles on a Pi 4, `clock_gettime` took 3.7% of the web task's busy time on bbc.co.uk and about 2% on YouTube, mostly in SWIs.
+- **Who calls it:** GLib's main loop, WTF's timed waits, `usleep` and WebKit's poll loop.
+- **Why it cost three SWIs:** T6's native path made three per read:
+  1. `OS_ReadMonotonicTime`;
+  2. the HAL counter;
+  3. `OS_ReadMonotonicTime` again, looping until the two centisecond counts matched.
+
+**Change.**
+- **The fast path:** with UnixLib's thread switcher held off (`HR_LOCK`), the centisecond count and the counter are read. The counter counts down from its period and reloads with the tick.
+  - If it has counted down more than `hr_margin` (1/16 of the period, 625 us) since the reload, then it reloaded before the centisecond count was read, as long as no more than 625 us passed between the two SWIs. The pair is used.
+- **Otherwise the old loop is used:** for about 1 read in 16, and always in a TaskWindow, where another task can run between the SWIs.
+- **What can still go wrong:** an interrupt or callback taking more than 625 us between the two SWIs, or a long time with interrupts off, could give one read up to a centisecond early. The existing never-backwards clamp then gives the last time again, so it is never backwards.
+- **Unchanged:** RISC OS on Linux, which uses one Linux call, and the centisecond fallback.
+
+**Verification.**
+- **Peer-reviewed.** The review asked for the TaskWindow case and a comment that says what can still happen.
+- **Pi 4, native RISC OS 5.31:** a read costs 1.05-1.10 us (was 1.55-1.60, measured on 5.0.3.12 in the same session).
+- **Pi test `Clock`:**
+  - Every check passes: never backwards, finer than a centisecond, keeps pace over 3 s, `nanosleep`.
+  - A new check: each read's centisecond lies between `OS_ReadMonotonicTime` read just before it and just after it. 100000 reads, 0 early, 0 late, in four runs.
+- **`TimedWait` and `LockKeys` pass.**
+
+### T9. `clock_getres (CLOCK_MONOTONIC)` gives the clock's real resolution (`time/clk_getres.c`, `time/clk_gettime.c`) - commit `6e66ffe`
+
+**Problem.** Reported by 0 A.D. (`0AD/handoffs/2026-11-26-0ad-unixlib-clock-getres.md`). `clock_getres` said 10 ms for `CLOCK_MONOTONIC`, but since T6 the clock counts in microseconds (from the HAL counter) natively, and in nanoseconds on RISC OS on Linux. Programs that size their timing from it, as 0 A.D.'s timer does, took the clock as coarse.
+
+**Change.**
+- **A new internal `__ul_monotonic_res_ns`** in `clk_gettime.c` gives the resolution of what `clock_gettime` actually reads:
+  - 1 ns on RISC OS on Linux;
+  - natively, one tick of the HAL counter, rounded up (1000 ns on a Pi 4, where the counter's period is 10000 a centisecond);
+  - 10 ms when only the centisecond clock is there.
+- **`CLOCK_REALTIME` is unchanged at 10 ms:** it still comes from the centisecond clock.
+- **A start-up race fixed with it:** `hr_init` set its state to "no" while it was still asking, so a thread switch then could make another thread take the centisecond path once. It now sets the state only when it knows.
+
+**Verification.**
+- **Peer-reviewed.** The review asked for the tighter bound in the test and found the race.
+- **Pi test `Clock`:** a new check: `CLOCK_MONOTONIC`'s resolution is above 0 and at most 100 us natively (1 ns on Linux), and `CLOCK_REALTIME`'s is 10 ms. On the Pi 4: 1000 ns.
+
 ### A1. No `mmap` for large blocks on EABI (`stdlib/alloc.c`) - commit `98a9287`
 
 **Problem.** `malloc` served large requests with `mmap`. On EABI each mapping
@@ -662,6 +703,29 @@ program with its own `mkdtemp` (gnulib) keeps it: the library's is linked
 only when nothing else defines it. New interface: libtool 10:0:5.
 **Verification.** Peer-reviewed. Host test `tests/host/mkdtemp` (8
 checks); Pi test `SockPair`.
+
+### H4. `long double` maths declared, `wchar_t`'s limits, `fileno` in C++ (`include/math.h`, `complex.h`, `stdint.h`, `bits/wchar.h`, `stdio.h`) - commit `660b2b1`
+
+**Problem.** Reported by the SolveSpace and CuraEngine ports (`CuraEngine/handoffs/2026-11-27-unixlib-header-gaps-from-solvespace-curaengine.md`), which worked round all three in a header of their own:
+- **Long double functions undeclared.** `fabsl`, `sqrtl` and the rest weren't declared, though the library defines every one as an alias of the `double` function (`long double` is `double` on this target). `features.h` defines `__NO_LONG_DOUBLE_MATH`, and that hid the declarations. Eigen 3.4 calls `fabsl`.
+- **`WCHAR_MIN` and `WCHAR_MAX` wrong.** They were -2^31 and 2^31-1, but GCC's `wchar_t` on ARM is `unsigned int`. Boost's `integer_traits<wchar_t>` failed to compile (a narrowing conversion).
+- **`fileno` a macro in C++.** `fileno (f)` was a function-like macro, so C++'s `::fileno (f)` didn't compile (spdlog).
+
+**Change.**
+- **math.h and complex.h:** the `l` declarations are made for programs. They stay hidden while building UnixLib itself (`NO_LONG_DOUBLE`, whose aliases are made from the `double` functions) and for SCL programs (libscl has none of them). `HUGE_VALL` is defined as `((long double) HUGE_VAL)`.
+- **stdint.h and bits/wchar.h:** `WCHAR_MIN`/`WCHAR_MAX` are the compiler's `__WCHAR_MIN__`/`__WCHAR_MAX__` (0 and 0xffffffff, `unsigned int`) when it gives them; otherwise the old values.
+- **stdio.h:** the `fileno` macro is for C only. In C++ the function is called: the same answer for a valid stream, and -1 (EINVAL) for an invalid one.
+- **The library is unchanged** (same objects); headers only.
+- **For ports:** a port that defines its own `static long double fabsl` (a common work-round) now gets "static declaration follows non-static". Remove the work-round, or define `NO_LONG_DOUBLE` for the old headers.
+- **Not changed:** libstdc++'s `std::fabsl` etc. stay undeclared (its `<cmath>` leaves them out while `__NO_LONG_DOUBLE_MATH` is defined); `::fabsl` and `std::fabs (long double)` both work.
+
+**Verification.**
+- **Peer-reviewed.** No defects. It added the SCL guard and the note to ports. It also confirmed:
+  - all 97 public `l` names are in the library;
+  - libstdc++'s `<cmath>`, `<complex>`, `<valarray>` and `<random>` compile from C++98 to C++20;
+  - GCC's `tgmath.h` works with `long double`.
+- **New `make check` item** (`tests/abi/h4.c`, `h4.cc`): fails with the old headers, passes with the new.
+- **Pi 4 (native RISC OS 5.30):** a C and a C++ program built with the new headers link, and give `fabsl`, `sqrtl`, `powl`, `cabsl`, `std::abs (complex<long double>)`, `::fileno` and the `wchar_t` limits right.
 
 ### M1. `rename()` and file types (`stdio/rename.c`)
 
@@ -1278,6 +1342,245 @@ times out only once resumed. **Verification.** Peer-reviewed. Pi test
 - **Pi 4, native RISC OS 5.31:** `LockKeys` passes (151 checks), including 4 threads' own `__thread` counters and a new thread's counter starting at 0.
 - **Startup order:** `__unixinit` (and with it `__pthread_prog_init`) runs before constructors, so `__thread` in a constructor works.
 
+### P13. `errno` through `__errno_location ()`; the thread-identity helper (`include/errno.h`, new `stdlib/errno_location.c`, `stdlib/errno.c`, new `incl-local/internal/identity.h`, `pthread/self.c`, `include/unixlib/buildoptions.h`, `vscript`) - commit `8347d05`
+
+**Problem.** Preparation for MWC (MultiWorkerCores, the Multicore project), which will run some of a program's threads truly in parallel on the Pi's other cores. The interface is frozen at level 1: `Multicore/mwc/INTERFACE.md`, agreed in `UnixLib/handoffs/2026-11-30-unixlib-mwc-gate5-interface-reply.md` and the replies that followed. Two things in UnixLib assumed one core:
+- **`errno` was one global variable** (`extern int errno`), which the thread switcher saves and restores per thread. Threads running at the same time on different cores would share it.
+- **"Which thread am I"** was always the global `__pthread_running_thread`, which only core 0's switcher keeps.
+
+**Change.** Single-core behaviour is unchanged.
+- **`<errno.h>`:** `errno` is `(*__errno_location ())`, as in glibc; `extern int errno` is still declared.
+  - **On the program's own core** `__errno_location` returns the global `errno`, which the switcher still saves and restores per thread. So programs and libraries built with older headers (the toolchain's `libstdc++.a`, existing ports) use the global directly and keep working.
+  - **On another core** (MWC) it returns the thread's own `thread_errno`.
+  - SCL builds and the `__UNIXLIB_ERRNO_THREADED` option are unchanged; `__errno_location` is declared there too.
+- **`__ul_self ()`** (`pthread_self` uses it): the thread pointer from the register MWC names (`MWC_Info` r6), or `__pthread_running_thread` when that register reads 0, as it always does on the program's own core.
+  - The register: TPIDRURO natively; TPIDRURW under RISC OS on Linux, where Linux owns TPIDRURO.
+  - `__ul_mwc_tpreg` is -1 until MWC is found, and then neither register is read. Nothing sets it yet.
+- **Its own file:** `__errno_location` is in its own object, so a program that defines `int errno` itself still links statically. The review found that it didn't when they shared `errno.o`.
+- **New interface:** libtool 11:0:6.
+- **Not yet:** UnixLib's assembler `__set_errno` (`elf-macros.s`, `_signal.s`), and the error buffer that `__set_errno`/`__ul_seterr` write through `__pthread_running_thread`, still use core 0's globals. That is right on core 0, and is for the MWC work proper (gate 5).
+
+**Source compatibility.** As with glibc, a few constructs that worked with the old `#define errno errno` no longer compile:
+- `int errno = 0;`;
+- a file-scope `int *p = &errno;`;
+- a struct member called `errno`;
+- `::errno` in C++.
+
+`extern int errno;`, `&errno`, `errno++`, `#undef errno` (which gives the global) and `<cerrno>`/`std::errc` all still work.
+
+**Verification.**
+- **Peer-reviewed.** It found the static-link defect (now fixed), and asked for:
+  - the declaration in the threaded build option;
+  - the libtool bump;
+  - the `buildoptions.h` comment (it said GCC's maths builtins rely on `errno` being a variable; they don't);
+  - stronger tests.
+- **`make check` item 10:**
+  - `errno` compiles to a call to `__errno_location`;
+  - the library exports `__errno_location` and still the global `errno`;
+  - a program defining `int errno` links statically.
+- **Pi 4 (native RISC OS, ARMEABISupport 1.08): new test `ErrnoLoc`** (`errnotest.c`), 22 checks, PASS:
+  - a failing `open` sets ENOENT, seen by the macro and by the old global;
+  - `__errno_location` is the global;
+  - two preempted threads keep their own `errno` through 40 switches each;
+  - `pthread_self` in each thread is the id `pthread_create` gave;
+  - TPIDRURO and TPIDRURW both read 0 in user mode on core 0;
+  - with each register selected, the results are the same;
+  - with TPIDRURW set to the main thread (as MWC would), `__errno_location` is that thread's own `thread_errno` and `pthread_self` is unchanged;
+  - a call costs under 10 ns.
+- **Also pass:** `LockKeys`, `Clock`, `Strings`, `FirstTouch`, `Scan` and `Preempt`.
+
+### P14. Asking for threads on other cores (MWC); a no-op for now (new `pthread/mwc.c`, new `incl-local/internal/mwc.h`, `pthread/attr.c`, `pthread/create.c`, `include/pthread.h`, `vscript`) - commit `133d60e`
+
+**Problem.** The second step towards MWC, after P13. The opt-in was agreed with Multicore (`UnixLib/handoffs/2026-11-30-unixlib-mwc-gate5-interface-reply.md`); MWC's interface level 1 is in `Multicore/mwc/INTERFACE.md`. A program asks for a thread to run on another core with a thread attribute, or for every thread with a system variable, and both must be ignored where MWC isn't loaded.
+
+**Change.**
+- **`pthread_attr_setmwc_np (attr, on)` / `pthread_attr_getmwc_np`** (`_GNU_SOURCE`):
+  - **Where the flag lives:** `pthread_attr_t`'s public layout can't change and has no spare field. So the flag is the value `0x4D57` ("MW") in the top half of the attribute's `detachstate`, which otherwise holds only 0 or 1.
+  - **Why 16 bits, not one:** leftovers in an attribute never passed to `pthread_attr_init` don't ask by chance (review).
+  - **Hidden from the other functions:** `pthread_attr_getdetachstate` and `setdetachstate` hide and keep it; `pthread_create` copies only the detach bit.
+  - **Without MWC support** (non-EABI builds), asking with 1 gives ENOTSUP.
+- **`UnixLib$MWC`:** set to `1`, it asks for every thread the program creates. The first `pthread_create` reads it, once.
+- **Looking for MWC:** `MWC_Info` is called by name (its SWI chunk isn't allocated yet), only once something asks. It needs level 1 or later, a known identity register and at least one worker core.
+  - The answer is stored before the flag that says it's there, so a thread switched in between asks again rather than reading half an answer (review).
+  - `errno` and UnixLib's error buffer are left alone.
+- **`pthread_create`** works out whether the thread would go to MWC, and **doesn't use the answer yet**: every thread still runs on the program's own core. Gate 5 hands such threads to MWC there.
+- **Cost:** one `OS_ReadVarVal` at the first `pthread_create`, then a few loads.
+- **Interface:** two new functions; libtool stays 11:0:6 (this is all within 5.0.3.13, which is unreleased).
+
+**Verification.**
+- **Peer-reviewed.** No defect in this release. Two would have mattered at gate 5, and both are fixed:
+  - an early `__ul_mwc_detect` made `UnixLib$MWC` ignored;
+  - a half-written answer could be read.
+
+  The review also asked for the 16-bit flag, no error-buffer side effect, and ENOTSUP without MWC support. Its test points: the natural order, the variable put back by the test itself, either register accepted, and `pthread_attr_init` clearing the flag.
+- **`make check`:** the new functions are in the library.
+- **Pi 4 with MWC 0.01 test 9 loaded: new test `MWCAsk`** (`mwctest`), PASS in both runs (24 and 23 checks).
+  - **Detected:** version 1, 3 workers, 54 MHz counter, TPIDRURO, level 1.
+  - **The variable:** read by the first `pthread_create`, with MWC looked for only when it was 1, and put back as it was.
+  - **The attribute:** cleared by `pthread_attr_init`; works beside `detachstate`; a stray bit doesn't ask.
+  - **No MWC:** a SWI name that doesn't exist is treated as no MWC.
+  - **Threads asked for MWC:** run, join and detach as before.
+- **Also pass:** `ErrnoLoc`, `LockKeys` and `Preempt`.
+
+### P15. A thread for another core gets its whole stack mapped at creation (`pthread/mwc.c`, `pthread/create.c`, `incl-local/internal/mwc.h`, `vscript`) - commit `978cdb1`
+
+**Problem.** The third step towards MWC. MWC's rule (`Multicore/mwc/INTERFACE.md`) is that every page an aux thread touches must already be mapped, because a fault on a worker core stops the thread.
+
+UnixLib's thread stacks come from `ARMEABISupport_StackOp`, which maps only the top page at allocation. ARMEABISupport maps the rest a page at a time when each is first touched, by handling the abort on core 0. That path has known limits (M3, C10, `TouchRead`) and isn't multicore-safe.
+
+**Change.**
+- **The commit:** for a thread that is asked for MWC with MWC present (P14), `pthread_create` loads a byte of every page of its stack from ARM code, before the thread is linked into the thread list (`__ul_commit_stack`).
+  - The range comes from StackOp `GET_BOUNDS`: from the top page down to the first usable page. The guard page is never touched.
+  - It's a load, so nothing on the stack is written; the value the first touch returns is discarded.
+- **Threads still all run on core 0.**
+- **Programs that don't ask are unchanged:** one comparison.
+- **Cost for a thread that asks:**
+  - its whole stack is in RAM for the thread's life (1 MB by default, or the attribute's stacksize);
+  - `pthread_create` takes longer (589 µs against 16 on a Pi 4 for 1 MB), with switching held off as for the rest of `pthread_create`.
+- **Out of RAM while mapping:** ARMEABISupport's abort handler fails and the program gets a data abort in `pthread_create`, rather than EAGAIN (review). A "commit" StackOp in ARMEABISupport that returns an error would fix that; added to the list for Lee Noar.
+- **Left for gate 5:** other areas mapped on first touch (mmap pages given back with `madvise` MADV_DONTNEED/MADV_FREE).
+
+**Verification.**
+- **Peer-reviewed.** No defects. It checked against ARMEABISupport's source:
+  - `GET_BOUNDS` gives base + guard pages and an exclusive, page-aligned top;
+  - each first touch claims and maps a page;
+  - StackOp FREE unmaps and releases the whole block at thread clean-up.
+
+  It also asked for the out-of-RAM note and a relative threshold in the test.
+- **Pi 4 with MWC 0.01 test 9 loaded: new test `MWCStack`** (`mstktest`), PASS. Reading 200 deep stack pages costs 25 ns a page in a thread asked for MWC, against 2.2 µs a page (an abort each) in an ordinary thread.
+- **Also pass:** `MWCAsk`, `ErrnoLoc`, `LockKeys` and `Preempt`.
+
+### P16. A thread for another core gets an `mmap` stack, mapped when it's made (`pthread/mwc.c`, `pthread/create.c`, `pthread/context.c`, `pthread/np.c`, `pthread/newnode.c`, `sys/vfork.c`, `incl-local/pthread.h`, `incl-local/internal/mwc.h`) - commit `6e2d3bc`
+
+**Problem.** P15 mapped such a thread's ARMEABISupport stack by touching every page. That cost 589 µs per 1 MB, and if RAM ran out the program got a data abort in `pthread_create` instead of EAGAIN. Multicore agreed `mmap` stacks were the better answer (`Multicore/handoffs/2026-12-01-unixlib-reply-suggestions-rc6.md`).
+
+**Change.** For a thread asked for MWC with MWC present (P14):
+- **The stack:** it comes from `ARMEABISupport_MMapOp` MAP: anonymous, read/write, every page mapped at allocation. The lowest page is PROTECTed `PROT_NONE` as the guard. The block is given back with UNMAP when the scheduler cleans the thread up.
+  - These are direct SWIs: UnixLib's `mmap`/`munmap` take the library lock, which isn't safe in the scheduler.
+  - New fields `mmap_stack` and `mmap_len` are added at the end of the internal `struct __pthread_thread`.
+- **Not enough memory:** `pthread_create` gives EAGAIN.
+  - **Free pool first:** the free pool (dynamic area 6) is checked before MAP, because ARMEABISupport 1.08 leaves a phantom block, and so a dynamic area that can never be freed, when MAP fails for want of memory (review). Racy, but it keeps that rare.
+  - **Huge sizes:** a size near 4 GB gives EAGAIN instead of wrapping to one page (review).
+- **If the guard page can't be made:** an ordinary stack, committed as in P15.
+- **`fork` from such a thread** saves its stack as it does an ARMEABISupport one (review: it didn't know the `mmap` stack). Most EABI programs' heaps are in a dynamic area, where `fork` refuses anyway.
+- **`pthread_getattr_np`** describes the stack: the lowest usable byte, the size and a 4 KB guard.
+- **Programs that don't ask are unchanged.**
+- **On core 0 today:** a stack overflow into the guard page hits ARMEABISupport 1.08's bug below and dies with SIGILL rather than SIGSEGV. It's fatal either way. On a worker core MWC handles the fault itself.
+
+**ARMEABISupport 1.08 bug found here** (`mmap-asm.s`, `mmap_abort_handler`): on any fault inside an `mmap` block, the live code runs a leftover `REPORT_TEXT` debug line. That is `SWI &74C81`, with the message text placed straight after it.
+- **Without the Reporter module,** the X SWI fails and returns to the next word, so the text runs as code. The result is "Illegal Instruction" in SVC mode, which reaches the program as a fatal SIGILL.
+- **Any program is affected:** UnixLib's own `mmap`+`mprotect PROT_NONE` and a read of that page shows it. This is probably what Strada's JavaScriptCore guard pages met.
+- **With the debug lines gone,** the handler passes the fault on and the program would get SIGSEGV.
+- To report to Lee Noar, with the MAP leak above.
+
+**Verification.**
+- **Peer-reviewed.** It checked the ARMEABISupport source:
+  - MAP is eager and page aligned;
+  - PROTECT works page by page;
+  - UNMAP frees the whole block, guard included;
+  - unmapping in the scheduler is safe;
+  - blocks of threads never cleaned up are freed at exit.
+
+  It found the `fork` and wrap defects (fixed) and the MAP leak (worked round).
+- **Pi 4 with MWC 0.01 loaded: `MWCStack`** (`mstktest`), 14 checks, PASS:
+  - deep stack pages read in 25 ns in such a thread, against 2.2 µs in an ordinary one;
+  - `pthread_create` takes 124 µs (P15: 589);
+  - ARMEABISupport reports the stack read/write (7) and the guard `PROT_NONE` (0);
+  - a joined thread's stack is given back;
+  - 3.75 GB and `SIZE_MAX` stacks give EAGAIN;
+  - 200 threads with 8 MB stacks are made and given back in turn.
+- **Also pass:** `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch`.
+
+### P17. Gate 5: threads asked for MWC run on the other cores (new `pthread/mwcrun.c`; `pthread/_ints.s`, `_yield.s`, `create.c`, `exit.c`, `join.c`, `detach.c`, `lock.c`, `cond.c`, `sem.c`, `mutex.c`, `context.c`, `pthinit.c`, `newnode.c`, `np.c`, `heldwait.c`, `testcancel.c`; `sys/_jmp.s`, `sys/exec.c`, `sys/vfork.c`; `unix/unix.c`, `unix/sysconf.c`; `signal/post.c`, `signal/sleep.c`; `time/clock.c`, `time/clk_gettime.c`; `stdlib/alloc.c`; `incl-local/pthread.h`, `incl-local/internal/mwc.h`; `vscript`) - commit `abbf8fd`
+
+**Problem.** P13–P16 prepared for threads on the Pi's other cores under Multicore's MWC module (`Multicore/mwc/INTERFACE.md`, level 1), but every thread still ran on the program's own core.
+
+**Change.** A thread asked for MWC (`pthread_attr_setmwc_np`, or `UnixLib$MWC=1`), with MWC 0.02 or later loaded, is made with `MWC_ThreadCreate` on its `mmap` stack (P16). It runs on a worker core: an "aux" thread. Threads on the program's own core ("core 0") are scheduled as before.
+- **The big lock.** UnixLib's critical regions hold thread switching off (`__pthread_disable_ints`, `PTHREAD_UNSAFE`). Once the first aux thread is made (`__ul_mwc_on`), the same calls also take one recursive cross-core lock, so all of UnixLib's ~300 lock sites stay correct.
+  - Aux threads wait for it with `MWC_FutexWait`.
+  - Core-0 threads spin in user mode, with IRQs on and a SWI now and then, so MWC's callback can run an aux thread's SWI meanwhile. They share one owner token: while one holds it, the switcher is held off.
+  - On core 0 the lock is let go of when the switcher's semaphore falls below the depth at which it was taken. Signal code that raises the semaphore directly (in SVC mode, where the lock isn't taken) is covered by `PTHREAD_UNSAFE` then taking its own level (review).
+  - `setjmp`/`longjmp` keep an aux thread's own hold depth and leave core 0's globals alone.
+- **Identity.** Library code reads the running thread through `__pthread_running_thread`, now a macro: TPIDRURO on an aux thread, the switcher's variable on core 0 (the files that set it define `__UL_RAW_RUNNING_THREAD`). So `errno`, keys, `__thread`, cancellation and the error buffer are per thread on aux threads too.
+- **Waits.**
+  - A blocked aux thread futex-waits on its own `state` word, and whoever makes it runnable wakes it (`__pthread_wake`, `__pthread_block`). This covers mutexes, condition variables, semaphores and join.
+  - Timed waits use MWC deadlines in counter ticks.
+  - A core-0 waiter yields as before.
+- **The idle thread.** A hidden core-0 thread keeps the switcher from running out of threads while core-0 threads wait for aux threads. It is also where core 0:
+  - reports faults (`MWC_SetFaultWord`): a line naming the thread, the fault, pc and address, then SIGSEGV or SIGILL;
+  - acts on `exit`/`_exit` and signals raised on aux threads (forwarded: neither can run there);
+  - frees ended detached aux threads.
+- **Time.** On aux threads the monotonic clock and `clock ()` come from CNTVCT, mapped once at the first aux thread (`MWC_ReadCounter` with UnixLib's own clock; `MWC_Info`'s anchor for centiseconds). `nanosleep`, `usleep` and `sleep` are `MWC_FutexWait` deadlines.
+- **Join and detach.** Join waits for MWC's state word (finished, killed or faulted: 3–5; 6 and 7 are a thread in a SWI, still alive), then frees MWC's record and unmaps the stack (safe once the thread has ended: the kernel's TLB maintenance is inner shareable, MWC confirmed).
+- **Exit, exec and vfork.**
+  - `MWC_TaskExit` is called before anything an aux thread could use goes: at exit and before exec.
+  - `MWC_Park`, with the big lock taken, and `MWC_Resume` around `vfork`/`system`. The child neither makes aux threads nor ends the parent's.
+  - The main thread calling `pthread_exit` while aux threads run waits, on its own stack, and ends the program when they have all ended. Ending it on another thread's stack crashed in SharedUnixLibrary's exit, which frees that stack.
+- **Also fixed** (would have bitten core-0 threads too): exit from a thread other than the main one, after the main thread had called `pthread_exit`, switched to the main thread's destroyed VFP context and failed over and over. It now makes a fresh context in static memory.
+- **Heap.** No trimming in `free` once aux threads exist (agreed with MWC). `sysconf (_SC_NPROCESSORS_ONLN)` is workers + 1 with `UnixLib$MWC=1` (`UnixLib$Processors` still wins).
+- **MWC's worker SWIs** (ThreadExit, FutexWait, FutexWake, Yield) are called through `OS_CallASWIR12` with the number from `MWC_Info`'s chunk, so no number is built in. That needs MWC 0.02: 0.01 forwarded `OS_CallASWIR12` to core 0 with the wrong r12, which looped there and hung the machine. With 0.01, MWC isn't used.
+- **Limits.**
+  - No signal delivery on aux threads.
+  - Cancellation is deferred only, at cancellation points.
+  - `pthread_suspend_thread` and `pthread_get_thread_registers` give ENOTSUP for an aux thread.
+  - A thread made from an aux thread is always an aux thread (EAGAIN if MWC is full).
+  - At most 63 aux threads at once (MWC); beyond that, from core 0, an ordinary thread.
+- **Test builds:** `UnixLib$MWCTrace` set to a file name makes core 0 append a line at each MWC step (opened and closed each time, so it survives a hang).
+- **Programs that don't ask for MWC are unchanged:** `__ul_mwc_on` stays 0, and the hold calls take their old paths after one extra load.
+
+**Verification.**
+- **Peer-reviewed** (findings fixed):
+  - the new fields weren't initialised for ordinary threads (that would have affected every program);
+  - signal-path and `longjmp` locking;
+  - missing barriers;
+  - a fault lost to a join;
+  - the ticker stopping under the idle thread;
+  - and others.
+- **MWC bugs found here and fixed in MWC 0.02:** the `OS_CallASWIR12` forwarding, and core-0 SWIs changing r1–r3.
+- **Pi 4 with MWC 0.02: `MWCRun`** (`mwcruntest`), all 12 steps, 16 checks, PASS:
+  - identity;
+  - 3 aux threads in parallel ×1.8–1.9;
+  - 100,000 mutex increments by 5 threads (70–86 ms);
+  - 100,000 malloc/free by 5 threads;
+  - condition variables between aux and core-0 threads;
+  - timed waits and sleeping on aux threads;
+  - an aux thread's clock agrees with core 0's;
+  - 2,000 semaphore round trips (11–12 µs each);
+  - `errno`, `__thread` and keys per thread;
+  - stdio and files from 3 aux threads at once;
+  - 200 detached aux threads (more than MWC's 63 at once).
+- **`MWCModes`, all as expected:**
+  - `system ()` with aux threads parked and running on afterwards;
+  - the main thread's `pthread_exit` (the program ends after the aux threads, exit code 0);
+  - `usleep` on core 0 (SIGALRM) while aux threads use the lock;
+  - `exit (3)` from an aux thread (exit code 3);
+  - a guard-page fault reported and ending the program with SIGSEGV.
+- **Also pass:** `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt`, `FirstTouch`.
+
+### P18. MWC per program; an explicit "no" wins; names and parents for MWC's monitor (`pthread/mwc.c`, `pthread/attr.c`, `pthread/mwcrun.c`, `pthread/np.c`, `include/pthread.h`, `incl-local/internal/mwc.h`, `Makefile.am`) - commit `1a82bf2`
+
+**Problem.** Requests from Multicore (`Multicore/handoffs/2026-12-01-unixlib-mwc-per-program-opt-in.md`, `…-mwc-0.04-level-3-and-a-scheduler-fix.md`):
+- **Opting in a whole program:** a Wimp program (FFmpeg's Reel) can't reach the attributes of the threads libavcodec and dav1d make. Its only switch was `UnixLib$MWC`, a global system variable, which also opts in every UnixLib program started while it is set.
+- **Keeping one thread home:** a program couldn't keep a particular thread on its own core (a network reader, SDL's audio thread) once all its threads were asked for: the variable won over `pthread_attr_setmwc_np (attr, 0)`.
+- **The monitor:** MWC 0.04's monitor (!Cores) can show each aux thread's name and its creator, given them.
+
+**Change.**
+- **`pthread_mwc_default_np (int on)`** (new, `<pthread.h>`, `_GNU_SOURCE`): with 1, every thread the program creates afterwards asks for MWC, unless its attribute says no. `sysconf (_SC_NPROCESSORS_ONLN)` then gives workers + 1, as with `UnixLib$MWC=1`. New public symbol: libtool `-version-info` 12:0:7.
+- **An explicit "no" wins:** `pthread_attr_setmwc_np (attr, 0)` now marks the attribute "no" ("MN" in the top half of `detachstate`, as P14's "MW" marks yes). Such a thread stays on the program's own core whatever the program or `UnixLib$MWC` asked. An attribute where neither was set follows them, as before. A thread made from an aux thread is still always an aux thread (P17).
+- **`UnixLib$MWC`** is still read once, at the first `pthread_create` or `sysconf (_SC_NPROCESSORS_ONLN)`. Multicore's interim set-latch-unset workaround keeps working.
+- **MWC interface level 3** (`MWC_Info` r8 ≥ 3):
+  - `MWC_ThreadCreate` gets the thread's name (r3 bit 1, r6; at most 15 characters) and, from the program's own core, the creating thread as the parent tag (bit 0, r5);
+  - `pthread_setname_np` on an aux thread also calls `MWC_SetThreadName`.
+
+**Verification.** Pi 4 with MWC 0.04:
+- **`MWCModes` `optin`** (new), PASS:
+  - a thread with no attribute, and one with a plain attribute, run on another core with the program default set;
+  - an explicit "no" stays on this core;
+  - `pthread_mwc_default_np (2)` gives EINVAL;
+  - the name reads back;
+  - `sysconf` gives 4.
+- **`MWCAsk`** (`set 0 keeps detached`: the "no" mark is hidden from `pthread_attr_getdetachstate` like "yes"), `MWCRun`, the other `MWCModes`, `MWCStack`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` all pass.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.
@@ -1587,6 +1890,65 @@ Pi 4, native RISC OS 5.31 (ns, old -> new):
 **Verification.**
 - **Peer-reviewed.**
 - **Host test `tests/host/search`** compares it with the old one: every pair of alignments, strings of 0-40 bytes, `N` of 0-48, and the whole destination including bytes past `N`. It also tries an unterminated source whose `N` bytes end at an inaccessible page. 10.8 million checks in all, together with C8's.
+
+### C10. Copies of up to 32 bytes in a few instructions (`string/_memcpymove-v7l.s`) - commit `84ab22a`
+
+**Problem.** `memcpy` and `memmove` of a few bytes went through the general code. It saves registers (a PUSH and a VPUSH), works out alignments and preloads before copying anything. Emulator instructions: 74 for a 16-byte `memcpy`, 66 for 4 bytes, 52 for a 16-byte `memmove`. Small copies are most copies: struct assignments, GLib, the string and buffer code of every port.
+
+**Change.** A new `copy_small`, used by `memcpy` and `memmove` for N <= 32 (and so by `bcopy` and `mempcpy`):
+- **16-32 bytes:** the first and last 16 bytes with two `VLD1.8`s, then two `VST1.8`s. They overlap when N < 32.
+- **8-15 bytes:** the same with 8-byte ones.
+- **0-7 bytes:** a byte at a time, forwards or backwards, whichever is safe.
+- **Overlap (`memmove`):** every byte is loaded before any is stored, so the blocks may overlap.
+- **Alignment:** `VLD1.8`/`VST1.8` work at any address, with alignment exceptions on or off.
+- **First touch (M3):** both blocks' first and last bytes are loaded from ARM code first. rc2's first build left this out. On the Pi, `FirstTouch` died in SVC mode on a 16-byte copy to offset 0xFFD of a page, the store running into a stack page ARMEABISupport hadn't mapped yet.
+- **Registers:** d0-d3, ip and a2-a4, all free for a called function; `a1` is returned unchanged.
+- **Every processor RISC OS 5 runs EABI programs on has NEON**, as the existing copy loops already assume.
+
+**Performance.** Emulator instructions:
+
+| Case | Old | New |
+|---|---|---|
+| `memcpy` 16 bytes | 74 | 30 |
+| `memcpy` 4 bytes | 66 | 35 |
+| `memmove` 16 bytes | 52 | 30 |
+
+On the Pi 4 (Pi test `Scan`), a 16-byte `memcpy` takes 7 ns, against 39 ns with 5.0.3.13-rc1.
+
+**Verification.**
+- **Peer-reviewed twice** (the second time the first-touch fix).
+- **Emulator `tests/emu/memtouch_test.py`:** 14116 checks, 0 failed.
+- **Pi test `Scan` (new):** copies of 0-40 bytes at every alignment of both blocks and every overlap, compared with a byte loop.
+- **Pi test `FirstTouch`:** new cases of 8, 20 and 32 bytes, into a fresh page and running into one from the page before.
+
+### C11. `memchr` and `memcmp` on long blocks with NEON, when there is NEON (`string/memchr.c`, `memcmp.c`, new `string/_neonscan-v7l.s`, `string/neon.c`, `incl-local/internal/neon.h`) - commit `3a9c8b4`
+
+**Problem.** `memchr` and `memcmp` went a word at a time (C3, C5). On long blocks NEON can do 16 or 32 bytes per step.
+
+**Change.**
+- **Checking for NEON:** `VFPSupport_Features` at the first long call. The result is kept in `__ul_neon_state`, so the SWI runs once. With no NEON, or no VFPSupport, the word code is used as before.
+- **`memchr` (N >= 96):** bytes up to a 32-byte boundary, then 32-byte aligned blocks with `VCEQ`; the block that holds the byte is then searched a byte at a time.
+  - It reads nothing from a page past the one holding the match. An aligned block never crosses a page, and it goes a page at a time.
+  - So `memchr` may still be given an N larger than the object.
+- **`memcmp` (N >= 64):** 16-byte chunks of both blocks at any alignment, with `VEOR`. The chunk that differs, and the tail, are done by the old code, so the sign of the result is unchanged.
+- **First touch (M3):** before the NEON loop reads a stretch, a byte of each page in it is loaded from ARM code. For `memchr` a stretch is a page. For `memcmp` it runs to the nearer page boundary of the two blocks, rounded up to whole chunks, so no page is touched more than 15 bytes past what has been compared. rc2's first build had no touches. The review of the fix asked for the shorter `memcmp` stretches: the first version touched up to 4 KB ahead.
+- **Short calls cost no more:** the NEON parts are separate functions, reached by a tail call, so a short `memchr` or `memcmp` sets up no larger stack frame than before (the review of the fix found a 6-register push and a stack probe on every call).
+- **Unchanged:** short blocks; programs built for SCL; the results.
+
+**Performance.** Pi 4, Pi test `Scan`, against 5.0.3.13-rc1:
+
+| Case | rc1 | rc2 |
+|---|---|---|
+| `memchr`, 1000 bytes | 497 ns | 217 ns |
+| `memcmp`, 1000 bytes, different alignments | 1139 ns | 282 ns |
+
+Short calls are unchanged or a little faster (`Strings`: a short `memchr` 40 ns).
+
+**Verification.**
+- **Peer-reviewed twice.** The first review found the SCL build would have referred to the EABI-only code; it is now guarded. The second reviewed the first-touch fix.
+- **Emulator `tests/emu/neonscan_test.py` (new):** `memchr` and `memcmp` of 0-600 bytes at every alignment, with the byte or the difference at each place, with NEON and with `__ul_neon_state = -1`. 3108 checks, 0 failed.
+- **Pi test `Scan`:** the same cases on the Pi, with and without NEON.
+- **Pi test `FirstTouch`:** `memchr` and `memcmp` of 96 bytes to 9000 reading fresh pages, from a page's start and running into one, and a block of fresh pages compared with itself so the NEON loop reads every page.
 
 ### Q1. ARMEABISupport's fds with 1.05 and 1.07+: shared memory, shared files (`sys/mman-armeabi.c`, `unix/ul_close.c`, `ul_read.c`, `ul_write.c`, `ul_lseek.c`, `ul_isatty.c`, `ul_open.c`, `fstat.c`, `sync.c`, `truncate.c`, `fcntl.c`, `dup2.c`, `incl-local/internal/fd.h`, `swiparams.h`, `include/fcntl.h`, `swis.h`, `unixlib/buildoptions.h`, `signal/post.c`)
 
@@ -2122,6 +2484,16 @@ fails 6. Peer-reviewed: no findings. Not yet run on RISC OS.
 
 ## 3. Sound (`/dev/dsp`, `/dev/midi`)
 
+
+### U2. The command line is copied at start-up (`sys/_syslib.s`, `vscript`) - commit `5203bbd`
+
+**Problem.** Reported by Multicore. Twice in about 40 runs, FFmpeg stopped at start-up with "Cannot open @ for I/O redirection". It was run from an Obey file in a TaskWindow, with `2>file` on the command line, and once without MWC.
+
+**Cause.** `__main` kept the pointer `OS_GetEnv` returns, and `__unixinit` read the string through it much later: after creating the heap's dynamic area, reading system variables and other SWIs. The string is the OS's, not the program's. Another task's command can replace it in between, for example while this one is in a TaskWindow.
+
+**Change.** `__main` copies the string into `__ul_cli_copy` (1 KB, in the library's own zero-initialised memory) straight after `OS_GetEnv`, up to the first control character, and uses the copy everywhere. The DDEUtils extension is read as before.
+
+**Verification.** Every Pi test since runs with `>>file 2>&1` on its command line: they all start and redirect correctly. The race itself is rare and wasn't reproduced.
 ### S1. Exiting stopped other programs' sound (`sound/dsp.c`) - commit `59fa9a5`
 
 **Problem.** `_exit()` calls `__dsp_exit()` in every UnixLib program, and it
@@ -2969,16 +3341,18 @@ file:
 
 ## 6. Version, build and symbols
 
-### V1. Version number (`configure.ac`, `doc/UnixLib/Help`) - commits `d0bff5c`, `de2f01e`, `f9a1d48`, and the 5.0.3, 5.0.3.1, 5.0.3.2, 5.0.3.3, 5.0.3.4, 5.0.3.5, 5.0.3.6, 5.0.3.7, 5.0.3.8, 5.0.3.9, 5.0.3.10, 5.0.3.11 and 5.0.3.12 release commits
+### V1. Version number (`configure.ac`, `doc/UnixLib/Help`) - commits `d0bff5c`, `de2f01e`, `f9a1d48`, and the 5.0.3, 5.0.3.1, 5.0.3.2, 5.0.3.3, 5.0.3.4, 5.0.3.5, 5.0.3.6, 5.0.3.7, 5.0.3.8, 5.0.3.9, 5.0.3.10, 5.0.3.11, 5.0.3.12 and 5.0.3.13 release commits
 
-`AC_INIT` and the Help file say **5.0.3.12**. Releases continue UnixLib's own
-numbering from GCCSDK's 5.0. The libtool `-version-info` is `10:1:5`:
+`AC_INIT` and the Help file say **5.0.3.13**. Releases continue UnixLib's own
+numbering from GCCSDK's 5.0. The libtool `-version-info` is `11:0:6`:
 interfaces have been added (6:0:1 for 5.0.3.1; `getservbyname_r` and
 friends for 5.0.3.2, 7:0:2; P6's thread attribute functions for 5.0.3.4,
 8:0:3; 5.0.3.5 to 5.0.3.7 changed code only, 8:3:3;
 `__pthread_vfp_reclaim` for 5.0.3.8, 9:0:4; 5.0.3.9 and 5.0.3.10 changed
 code only, 9:1:4 and 9:2:4; `mkdtemp` for 5.0.3.11, 10:0:5; 5.0.3.12
-changed code only, 10:1:5) and none
+and 5.0.3.13-rc1 to rc3 changed code only, 10:1:5 and 10:2:5;
+`__errno_location` for 5.0.3.13-rc4 and
+`pthread_attr_setmwc_np`/`getmwc_np` for rc5, 11:0:6) and none
 removed, so the shared library's major
 version stays 5.
 
@@ -3042,6 +3416,27 @@ Outside `libunixlib/`, the repository has its own build and test kit:
 ---
 
 ## 8. Still to be done
+
+**Wide-character stdio is declared but not defined (2026-11-30).** `fwide`, `wprintf`, `fwprintf`, `vfwprintf`, `vwprintf`, `vswprintf`, `wscanf`, `fwscanf`, `swscanf`, `vfwscanf`, `vswscanf`, `vwscanf`, `getwchar`, `putwchar`, `fgetws` and `fputws` are in `<wchar.h>` but not in the library, so a program using them fails to link (`swprintf` is there). Found while checking the CuraEngine report; not yet asked for by a port.
+
+**ARMEABISupport 1.08: two `mmap` bugs (2026-12-01, P16).**
+- **A protection fault inside an `mmap` block crashes ARMEABISupport.** `mmap_abort_handler` runs a leftover `REPORT_TEXT` (`SWI &74C81` with inline text), so without the Reporter module the text executes: SIGILL in SVC mode instead of SIGSEGV.
+- **A MAP that fails for want of memory leaves a phantom block.** The block stays on its allocator, so that dynamic area can never be freed. UnixLib checks the free pool before MAP for thread stacks.
+
+To report to Lee Noar.
+
+**A "commit" stack operation (P15): no longer needed since P16.** P15 mapped a thread's whole ARMEABISupport stack by touching every page, and a StackOp that claimed and mapped the pages and returned an error would have let `pthread_create` give EAGAIN. Since P16 such threads use an `mmap` stack, and the commit is only a fall-back for when the guard page can't be made, so there's nothing to ask for here.
+
+**ARMEABISupport: the first load from a fresh stack page gets 0 (Pi 4,
+RISC OS 5.31, ARMEABISupport 1.08, 2026-11-26).** Pi test `TouchRead`:
+when an LDRB, LDR or NEON lane load is the first touch of a thread stack
+page, it gets 0, but the page isn't cleared, so a second read finds the
+page's old contents (28-31 of 40 pages differed). Harmless for stack a
+program never wrote, but if pages given back with `madvise
+(MADV_DONTNEED)` behave the same, a program expecting zeros there could
+see 0 and then old data. To report to Lee Noar with the 60-byte limit
+(M3), and that a 16-byte NEON VST1 running from a page into a fresh one
+kills the program (C10).
 
 **Run on RISC OS (Pi 4, native 5.31, 2026-11-11):** VFPPoll and
 VFPPollThr (ARM) pass; VFPPollT and VFPPollTThr (Thumb) show the

@@ -24,7 +24,7 @@ changes, so every port links against the same library.
 
 AI (Anthropic's Claude) has been used as a coding assistant on this fork.
 
-**Version: UnixLib 5.0.3.12-web21 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.12.** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
+**Version: UnixLib 5.0.3.13-rc9-web22 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.13-rc9 (MWC: threads on the other cores).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
 from [jhamby/riscos-gccsdk](https://github.com/jhamby/riscos-gccsdk) at
 `64c6f81` (2023-08-11). The first commit is that copy, unchanged; every change
 after it is a separate commit.
@@ -136,7 +136,35 @@ module for RISC OS users (see its ReadMe).
 - `getenv("Name$Var")` reads RISC OS system variables.
 - `fsync()` before `close()` is fine now, and `fdatasync()` exists.
 - Files over 2GB: build with `-D_FILE_OFFSET_BITS=64` and use `fseeko`/
-  `ftello`; files can then be up to 4GB-1 (docs/LARGE-FILES.md).
+  `ftello`; files can then be up to 4GB-1 (docs/LARGE-FILES.md). Without
+  it `off_t` is 32 bits and everything past 2GB is out of reach (0 A.D.'s
+  3.26GB data archive was unreadable until it was built this way).
+- Clocks: `CLOCK_MONOTONIC` has about microsecond resolution (the HAL
+  counter; nanoseconds under RISC OS on Linux), and `clock_getres` says so
+  from 5.0.3.13. `CLOCK_REALTIME`, `gettimeofday` and `time` follow RISC
+  OS's clock, which moves in centiseconds. Time intervals with
+  `CLOCK_MONOTONIC`.
+- 32 bits: `long` and `size_t` are 32 bits, so code written on 64-bit
+  machines often fails to compile at `std::min(x + 1UL, n)` and similar
+  (`unsigned long` against `size_t`, here `unsigned int`); use `size_t`
+  literals or casts (CuraEngine's TreeSupport.cpp had one).
+- `long double` is `double`. From 5.0.3.13 `fabsl` and the other `l`
+  functions are declared; drop any `static long double fabsl` work-round.
+- Wide characters: `wchar_t` is 32-bit unsigned; `wprintf`, `fwprintf`,
+  `swscanf`, `fgetws`/`fputws` and the other wide stdio functions are
+  declared but not in the library (`swprintf` is).
+- Threads on other cores (MWC 0.02 or later, from 5.0.3.13-rc8): ask with
+  `pthread_attr_setmwc_np (&attr, 1)` for a thread, call
+  `pthread_mwc_default_np (1)` early in `main` for every thread the program
+  makes (rc9), or set `UnixLib$MWC` to 1 for every program started while
+  it's set. `pthread_attr_setmwc_np (&attr, 0)` keeps a thread on the
+  program's own core whatever else asked (rc9): useful for threads that
+  call many SWIs (sockets, sound). Give the program a fixed
+  WimpSlot and reserve its heap up front, so its memory rarely changes
+  size; give worker threads a modest stack with `pthread_attr_setstacksize`
+  (it's in RAM for the thread's life; 1 MB by default). Such threads get
+  no signals (one they raise goes to the program's own core), can't be
+  cancelled asynchronously, and must call SWIs from ARM code, X forms.
 - Thread priorities and real-time policies aren't supported:
   `sched_get_priority_min`/`max` return 0 and `pthread_setschedparam` refuses
   SCHED_FIFO/SCHED_RR with ENOTSUP.
