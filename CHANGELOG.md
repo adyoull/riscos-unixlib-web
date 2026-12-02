@@ -5,6 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc18-web29 (unreleased, experimental, browser only; branch mwc)
+
+- **riscos-unixlib 5.0.3.13-rc18 merged** (P27: `exit ()`/`_Exit ()`
+  during an exit's teardown leave at once, traced with the caller; the
+  first such call also frees the heap areas and the ticker/filters the
+  first exit didn't reach: Strada's stage-2 "atexit and destructors" loop).
+- Conflicts: version strings, the changelog and one line in `unix/unix.c`
+  (the web branch's "vfp done" trace kept beside rc18's `exit_heap_gone`).
+
 ## 5.0.3.13-rc17-web28 (unreleased, experimental, browser only; branch mwc)
 
 - **riscos-unixlib 5.0.3.13-rc17 merged** (P26: the exit's ticker stats
@@ -142,6 +151,12 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc18 (2026-12-02, pre-release, tag v5.0.3.13-rc18)
+
+5.0.3.13-rc17 plus P27. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.14 loaded: `Stage2`, the fork and exit tests, `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Fixed: an exit could loop for ever if `exit ()` was reached again part-way through it** (P27). Seen in Strada's stage 2, where it held the machine. UnixLib's error, exception and OS_Exit handlers all call `exit`. Once the teardown has begun, such a call now ends the program at once, after removing the heap, the thread ticker and its filters if the first exit hadn't. With `UnixLib$MWCTrace` set, the trace names the caller.
+
 ## 5.0.3.13-rc17 (2026-12-02, pre-release, tag v5.0.3.13-rc17)
 
 5.0.3.13-rc16 plus P26. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.13 loaded: `Stage2` (now also with the heap in a dynamic area), the fork and exit tests, `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.

@@ -339,7 +339,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..03dbc37b 100644
+index 53fe31ce..3c71a02b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -347,7 +347,7 @@ index 53fe31ce..03dbc37b 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.13-rc17-web28, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.13-rc18-web29, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -376,12 +376,12 @@ index a16a82f4..af58de6f 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..05ca0f93 100644
+index 7775d561..0c921f37 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.13-rc17-web28
++                         UnixLib 5.0.3.13-rc18-web29
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -8704,7 +8704,7 @@ index 00000000..62b2aa7e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 94574945..c453cc24 100644
+index 94574945..063c9c64 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -2,6 +2,9 @@
@@ -8896,7 +8896,7 @@ index 94574945..c453cc24 100644
  void attribute_hidden
  __pthread_prog_fini (void)
  {
-@@ -83,12 +213,34 @@ __pthread_prog_fini (void)
+@@ -83,12 +213,42 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  
@@ -8913,6 +8913,14 @@ index 94574945..c453cc24 100644
 +      gbl->pthread_system_running = 0;
 +      return;
 +    }
++
++  /* 2026 (P27): once.  An exit that faulted part-way calls this again
++     (__exit_status), perhaps after it had already run, when the RMA block
++     below is already freed.  */
++  static int done;
++  if (done)
++    return;
++  done = 1;
 +
 +  /* 2026: before the ticker is stopped (UnixLib$TickerStats).  */
 +  __unixlib_exit_trace ("  fini: stats", gbl->pthread_system_running);
@@ -8931,7 +8939,7 @@ index 94574945..c453cc24 100644
  
    /* Free the RMA block that was allocated in __pthread_prog_init */
    int regs[10];
-@@ -96,4 +248,5 @@ __pthread_prog_fini (void)
+@@ -96,4 +256,5 @@ __pthread_prog_fini (void)
    regs[0] = 7;
    regs[2] = (int) gbl->pthread_callevery_rma;
    __os_swi (OS_Module, regs);
@@ -20880,7 +20888,7 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..afef03e6 100644
+index 7f47f19a..6c75cf85 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -16,6 +16,7 @@
@@ -20901,15 +20909,44 @@ index 7f47f19a..afef03e6 100644
  #include <internal/machine-gmon.h>
  #include <pthread.h>
  
-@@ -47,6 +51,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
+@@ -45,8 +49,36 @@ static void convert_command_line (struct proc *process, const char *cli,
  
+ static void __badr (void) __attribute__ ((__noreturn__));
+ 
++/* 2026 (P24, P27): the process whose __exit_status has begun (a vfork
++   child's exit has its own process block), and whether that exit has
++   reached the heap's removal.  */
++static struct __sul_process *exit_proc;
++static int exit_heap_gone, exit_agains;
++
++/* 2026 (P27): exit () or _Exit () reached again once the exit's teardown
++   has begun.  Strada's stage-2 exit (2 Dec, rc17): after "descriptors
++   closed", exit (1) was called (UnixLib's error, exception and OS_Exit
++   handlers all end in exit (EXIT_FAILURE)), ran the atexit handlers and
++   __stdioexit, and that called exit (1) again, 10,814 times, holding
++   core 0.  The streams and descriptors are gone by then: go straight to
++   the second-time path of __exit_status.  */
++static void
++exit_during_exit (int status, void *from)
++{
++  if (exit_proc == NULL || exit_proc != __ul_global.sulproc)
++    return;
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  __ul_mwc_trace ("exit: exit () during the exit, from", status,
++		  (unsigned int) from);
++#else
++  (void) from;
++#endif
++  __exit_status (__W_EXITCODE (status & 0xff, 0));
++}
++
  /* Only called externally from here - see comment below */
  extern void __dsp_exit(void);
 +extern void __midi_exit(void);	/* 2026: sound/midi.c */
  
  static struct proc ___u;
  struct proc *__u = &___u;	/* current process */
-@@ -98,6 +103,8 @@ __hexstrtochar (const char *nptr)
+@@ -98,6 +130,8 @@ __hexstrtochar (const char *nptr)
    return result;
  }
  
@@ -20918,7 +20955,7 @@ index 7f47f19a..afef03e6 100644
  /* Free any remaining memory and file descriptors associated with a process */
  void
  __free_process (struct __sul_process *process)
-@@ -114,7 +121,26 @@ __free_process (struct __sul_process *process)
+@@ -114,7 +148,26 @@ __free_process (struct __sul_process *process)
  
  	  file_desc = (struct __unixlib_fd *)((char *)(process->file_descriptors) + i * process->fdsize);
  	  if (file_desc->devicehandle)
@@ -20946,7 +20983,7 @@ index 7f47f19a..afef03e6 100644
  	}
  
        sulproc->sul_free (sulproc->pid, process->file_descriptors);
-@@ -168,12 +194,50 @@ __free_process (struct __sul_process *process)
+@@ -168,12 +221,50 @@ __free_process (struct __sul_process *process)
  
     No calls to 'brk', 'sbrk' or 'malloc' should occur before calling
     this function.  */
@@ -20997,10 +21034,11 @@ index 7f47f19a..afef03e6 100644
  #ifdef DEBUG
    debug_printf ("-- __unixinit: new process\n");
  #endif
-@@ -336,12 +400,24 @@ __unixinit (void)
+@@ -336,12 +427,25 @@ __unixinit (void)
  void
  exit (int status)
  {
++  exit_during_exit (status, __builtin_return_address (0));	/* (P27) */
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +  /* 2026 (P17): on another core, core 0 ends the program.  */
 +  __ul_mwc_exit_if_aux (1, status);
@@ -21022,10 +21060,11 @@ index 7f47f19a..afef03e6 100644
  
    _Exit (status);
  }
-@@ -351,41 +427,270 @@ exit (int status)
+@@ -351,41 +455,286 @@ exit (int status)
  void
  _Exit (int status)
  {
++  exit_during_exit (status, __builtin_return_address (0));	/* (P27) */
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +  __ul_mwc_exit_if_aux (2, status);	/* (P17) */
 +#endif
@@ -21245,20 +21284,35 @@ index 7f47f19a..afef03e6 100644
 +     has its own process block, so the parent's later exit isn't taken
 +     for a second one.  */
 +  {
-+    static struct __sul_process *exiting;
-+    if (sulproc != NULL && exiting == sulproc)
++    if (sulproc != NULL && exit_proc == sulproc)
 +      {
 +	int rc = WIFSIGNALED (return_code) ? (128 | WTERMSIG (return_code))
 +					   : (WEXITSTATUS (return_code) & 127);
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +	__ul_mwc_trace ("exit: again, so leaving at once", return_code, rc);
 +#endif
++	/* 2026 (P27): the first time back here, remove what would hold
++	   the machine or leak if left: the heap's dynamic areas (if the
++	   first exit didn't get that far), then, with the RISC OS handlers
++	   back, the thread ticker, its Filter Manager filters (rc16's stop:
++	   filters into a task that had gone) and UpCall 6 (all of it done
++	   at most once).  Not again if that faults.  */
++	if (++exit_agains == 1)
++	  {
++	    if (!exit_heap_gone)
++	      {
++		exit_heap_gone = 1;
++		__dynamic_area_exit ();
++	      }
++	    __env_riscos ();
++	    __pthread_prog_fini ();
++	  }
 +	__env_riscos ();
 +	_swix (OS_Exit, _INR(0,2), 0, 0x58454241, rc);	/* "ABEX" */
 +	for (;;)
 +	  ;
 +      }
-+    exiting = sulproc;
++    exit_proc = sulproc;
 +  }
 +
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
@@ -21301,7 +21355,7 @@ index 7f47f19a..afef03e6 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +728,10 @@ _exit (int return_code)
+@@ -423,6 +772,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -21312,7 +21366,7 @@ index 7f47f19a..afef03e6 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -432,15 +741,49 @@ _exit (int return_code)
+@@ -432,15 +785,50 @@ _exit (int return_code)
    /* Re-enable Escape (in case SIGINT handler fired in ttyicanon) */
    if (!gbl->escape_disabled)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
@@ -21328,6 +21382,7 @@ index 7f47f19a..afef03e6 100644
 +     context may be in the heap.  */
 +  __pthread_vfp_main_context ();
 +  exit_trace ("vfp done", 0);
++  exit_heap_gone = 1;
    __dynamic_area_exit ();
 +  exit_trace ("dynamic areas done", 0);
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
