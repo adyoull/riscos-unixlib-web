@@ -5,6 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc14-web25 (unreleased, experimental, browser only; branch mwc)
+
+- **riscos-unixlib 5.0.3.13-rc14 merged** (P23: a new UpCall 6 wait on a
+  poll word lets other threads waiting on that word go, so Strada's two GPU
+  threads (compositor and Skia's tile painter) sharing V3DRender's word no
+  longer lose a wake-up; the safety net is 2 cs).
+- Conflicts: version strings and the changelog only.
+
 ## 5.0.3.13-rc13-web24 (unreleased, experimental, browser only; branch mwc)
 
 - **riscos-unixlib 5.0.3.13-rc13 merged** (P22: `pthread_suspend_thread`,
@@ -104,6 +112,12 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc14 (2026-12-02, pre-release, tag v5.0.3.13-rc14)
+
+5.0.3.13-rc13 plus P23. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.09 loaded: `UpCall6` (with a new shared-word case), `MWCModes`, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Fixed: with `*V3DRender sleep on`, two threads drawing through one GPU file could wait about 50 ms** for a frame that was already done (P23). Strada's GPU painting fell to 24 fps while scrolling. Such a thread now runs again as soon as another thread starts waiting on that file. UnixLib's safety net is also 2 cs instead of 5 cs.
+
 ## 5.0.3.13-rc13 (2026-12-02, pre-release, tag v5.0.3.13-rc13)
 
 5.0.3.13-rc12 plus P22. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.09 loaded: `MWCModes` (now with `suspend`), `UpCall6`, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.

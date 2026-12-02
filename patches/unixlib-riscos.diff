@@ -339,7 +339,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..7e09d8bb 100644
+index 53fe31ce..5d60e5aa 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -347,7 +347,7 @@ index 53fe31ce..7e09d8bb 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.13-rc13-web24, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.13-rc14-web25, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -376,12 +376,12 @@ index a16a82f4..af58de6f 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..3b7a021e 100644
+index 7775d561..caf9a341 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.13-rc13-web24
++                         UnixLib 5.0.3.13-rc14-web25
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -9930,10 +9930,10 @@ index 00000000..03508151
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/upcall6.c b/gcc4/recipe/files/gcc/libunixlib/pthread/upcall6.c
 new file mode 100644
-index 00000000..e49df683
+index 00000000..05232fdf
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/upcall6.c
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,194 @@
 +/* 2026 (P21): OS_UpCall 6 for GPU waits: let another thread run while
 +   one waits for the GPU.  Copyright (c) 2026 UnixLib Developers.
 +
@@ -9968,7 +9968,10 @@ index 00000000..e49df683
 +
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__) && !defined(PIC)
 +
-+#define UPCALL_LIMIT_CS 5	/* a safety net: the word should come first */
++/* A safety net: the word should come first.  2 cs, not 5 (P23): a wake
++   can still be lost when another wait on the same file clears the word
++   without an UpCall (its work was already done).  */
++#define UPCALL_LIMIT_CS 2
 +
 +#ifndef OS_SynchroniseCodeAreas
 +#define OS_SynchroniseCodeAreas 0x6E
@@ -9996,6 +9999,17 @@ index 00000000..e49df683
 +  struct ul_global *g = &__ul_global;
 +  struct __pthread_callevery_block *b = g->pthread_callevery_rma;
 +  pthread_t self = __pthread_running_thread;
++
++  /* P23: V3DRender clears a file's poll word at the start of each wait,
++     and threads using one file share it.  So a new UpCall on WORD means
++     it was just cleared, perhaps after a job set it for a thread already
++     left out on it: let those run again, to look at their fences (found
++     by Strada: its compositor's waits lasted until the safety net, about
++     50 ms, while Skia's tile painter waited on the same file).  */
++  if (g->pthread_system_running)
++    for (pthread_t t = __pthread_thread_list; t; t = t->next)
++      if (t != self && t->upcall_word == word)
++	t->upcall_word = NULL;
 +
 +  if (!g->pthread_system_running || g->pthread_num_running_threads <= 1
 +      || b == NULL || b->pthread_worksemaphore || b->pthread_callback_semaphore
