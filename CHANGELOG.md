@@ -5,6 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc12-web23 (unreleased, experimental, browser only; branch mwc)
+
+- **riscos-unixlib 5.0.3.13-rc12 merged** (P19 core 0 sleeps while it waits
+  for aux threads, P20 accurate short timed waits with MWC, P21 GPU waits
+  through OS_UpCall 6 so other threads run: with V3DRender 0.52's
+  `*V3DRender sleep on` and !MesaLibs 27test11 or later).
+- Conflicts: version strings, the changelog and the test list only.
+
 ## 5.0.3.13-rc9-web22 (unreleased, experimental, browser only; branch mwc)
 
 - **riscos-unixlib 5.0.3.13-rc9 merged** (P1–P18, including P17's
@@ -87,6 +95,25 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc12 (2026-12-01, pre-release, tag v5.0.3.13-rc12)
+
+5.0.3.13-rc11 plus P21. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.06 loaded: `UpCall6` (new), `MWCRun`, `MWCModes`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **GPU waits let other threads run** (P21). With V3DRender 0.52's `*V3DRender sleep on` and riscos-mesa 27test11 or later, a thread waiting for the GPU gives way to the program's other threads until its work is done. UnixLib handles V3DRender's `OS_UpCall 6`. `UnixLib$UpCall6=0` turns this off.
+
+## 5.0.3.13-rc11 (2026-12-01, pre-release, tag v5.0.3.13-rc11)
+
+5.0.3.13-rc10 plus P20. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.06 loaded: `MWCRun`, `MWCModes` (now with `timedms`), `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Short timed waits are accurate with MWC** (P20). Once a program has threads on other cores, a 1 ms `pthread_cond_timedwait` lasts about 1 ms (1.0 ms measured on the program's own core, 1.2 ms on another), not 10–20 ms.
+- **Core 0 sleeps through timed waits** too, while the first deadline is more than a centisecond away. In rc10 a thread in a timed wait kept it spinning.
+
+## 5.0.3.13-rc10 (2026-12-01, pre-release, tag v5.0.3.13-rc10)
+
+5.0.3.13-rc9 plus P19. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.06 loaded: `MWCRun`, `MWCModes` (now with `core0`), `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Core 0 sleeps while its threads wait for threads on other cores** (P19), with MWC 0.06 (interface level 5); before, it spun. A core-0 `pthread_join` of such a thread now waits too: making and joining a short one took 0.3–0.4 ms. With older MWC versions nothing changes.
+
 ## 5.0.3.13-rc9 (2026-12-01, pre-release, tag v5.0.3.13-rc9)
 
 5.0.3.13-rc8 plus P18 and U2. libtool `-version-info` 12:0:7 (one new function). On the owner's Pi 4 with MWC 0.04 loaded: `MWCRun`, `MWCModes` (now with `optin`), `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.

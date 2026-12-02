@@ -372,6 +372,10 @@ __pthread_context_switch (void)
 	 scheduled anyway; the test now checks 'suspended' too.  */
       if (__pthread_running_thread->suspended)
 	continue;
+      /* 2026 (P21): a thread left out for a GPU wait (UpCall 6) runs again
+	 by itself: like a timed wait, it's no deadlock.  */
+      if (__pthread_running_thread->upcall_word != NULL)
+	iter = 0;
 
       if (__pthread_running_thread->state == STATE_COND_TIMED_WAIT)
         {
@@ -382,8 +386,13 @@ __pthread_context_switch (void)
              condtimeout, wrong across the wrap and for deadlines past
              2^31 cs).  */
           if (locked
-	      && (int) ((unsigned long) clock ()
-			- (unsigned long) __pthread_running_thread->condtimeout) > 0)
+	      && ((int) ((unsigned long) clock ()
+			 - (unsigned long) __pthread_running_thread->condtimeout) > 0
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+		  /* P20: a deadline to the microsecond, with MWC.  */
+		  || __ul_mwc_timed_out (__pthread_running_thread)
+#endif
+		  ))
             {
               __pthread_running_thread->state = STATE_RUNNING;
 
@@ -414,7 +423,8 @@ __pthread_context_switch (void)
 
     }
   while (__pthread_running_thread->state < STATE_RUNNING
-	 || __pthread_running_thread->suspended);
+	 || __pthread_running_thread->suspended
+	 || __ul_upcall6_waiting (__pthread_running_thread));
 
 chosen:
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)

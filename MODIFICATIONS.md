@@ -1581,6 +1581,93 @@ UnixLib's thread stacks come from `ARMEABISupport_StackOp`, which maps only the 
   - `sysconf` gives 4.
 - **`MWCAsk`** (`set 0 keeps detached`: the "no" mark is hidden from `pthread_attr_getdetachstate` like "yes"), `MWCRun`, the other `MWCModes`, `MWCStack`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` all pass.
 
+### P19. Core 0 sleeps while it waits for aux threads (`pthread/mwcrun.c`) - commit `50ce330`
+
+**Problem.** Multicore measured core 0 at 83–88% busy while FFmpeg (r147, AV1 decode) waited for frames from dav1d's workers (`Multicore/handoffs/2026-12-01-unixlib-reply-rc9.md`). With rc9, a core-0 thread waiting for an aux thread never let core 0 rest:
+- **The idle thread** looped (faults, exits, signals, a SWI for MWC's callback, yield) whenever every other core-0 thread waited for an aux thread.
+- **A core-0 join of an aux thread** polled MWC's state word and yielded.
+
+**Change.** Uses `MWC_Core0Wait` (SWI chunk + 21, interface level 5, MWC 0.06; asked for in `UnixLib/handoffs/2026-12-01-unixlib-mwc-core0-wait-level5-request.md`).
+- **A poll word for core 0:** an aux thread bumps it, then, if core 0 is waiting on it, calls `MWC_FutexWake` on it (after the store, as MWC asks). It does so when it:
+  - wakes a core-0 thread (mutex, condition, semaphore, join);
+  - ends (`pthread_exit`);
+  - asks for an exit, or forwards a signal.
+- **The idle thread** waits on the word with `MWC_Core0Wait` when nothing on core 0 can run:
+  - no fault, signal or exit is pending;
+  - no other core-0 thread is runnable or in a timed wait. A timed wait counts as runnable, so the switcher still times it out.
+  - The check is repeated after the "core 0 is waiting" flag is set, so a wake in between isn't lost.
+  - Every interrupt ends the wait, so the ticker, callbacks and MWC's SWI forwarding run within a centisecond.
+- **A core-0 join of an aux thread** blocks as a joining thread. The aux thread wakes it from `pthread_exit` (or the fault handler does, for a faulted one). It then waits the few microseconds until MWC's state word says ended.
+- **The main thread's final wait** (after its `pthread_exit`) sleeps the same way.
+- **Without level 5** (MWC 0.05 or earlier, `MWC_Info` r8 < 5), core 0 spins as in rc9. Programs that don't use MWC are unchanged.
+
+**Verification.** Pi 4 with MWC 0.06:
+- **`MWCModes` `core0`** (new), PASS. Core 0 joined 3 spinning aux threads in 200 ms: the idle thread went round 81–84 times and slept each time (in rc9 it spun). Making and joining a short aux thread took 296–416 µs; an 8 MB-stack one took 9 ms in `MWCStack` (about 28 ms in rc8).
+- **`MWCRun`** (16 checks), the other `MWCModes`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` all pass.
+
+### P20. Timed condition waits to the microsecond with MWC; core 0 sleeps through them (`pthread/cond.c`, `pthread/context.c`, `pthread/mwcrun.c`, `pthread/sem.c`, `pthread/newnode.c`, `incl-local/pthread.h`, `incl-local/internal/mwc.h`) - commit `1a4d8eb`
+
+**Problem.**
+- **Every timed wait was in centiseconds.** `pthread_cond_timedwait` rounded its deadline up to whole centiseconds (`condtimeout`), on core 0 and on aux threads alike. A 1 ms wait lasted 10–20 ms. FFmpeg's Reel mwc8 polls the HEVC block with 1 ms timed waits (`FFmpeg/handoffs/2026-12-01-ffmpeg-multicore-mwc8-block-kept-going-rc10.md`).
+- **Timed waits stopped core 0 sleeping (P19).** P19 counted a core-0 thread in a timed wait as able to run, so the idle thread spun for as long as one existed.
+
+**Change.**
+- **A deadline in counter ticks.** Once MWC is in use, `pthread_cond_timedwait` also works out its deadline in MWC counter ticks and keeps it in the thread (`mwc_deadline`, a new field at the end of the internal thread structure). The counter is read directly on a worker, and with `MWC_ReadCounter` on core 0. `condtimeout` is still set, as a backstop.
+- **On core 0,** the switcher times the wait out when either deadline has passed.
+- **On an aux thread,** `MWC_FutexWait` is given that deadline.
+- **Semaphore waits** still use centiseconds; they clear the field.
+- **The idle thread** no longer counts a timed wait as runnable.
+  - It takes the first deadline among core-0 timed waits, and sleeps in `MWC_Core0Wait` (with that deadline) while it is more than a centisecond away.
+  - Nearer deadlines are watched by its loop and the switcher instead. Core0Wait notices a deadline only when an interrupt ends its WFI, and only the OS's centisecond ticker is sure to come.
+- **Without MWC, or before the first aux thread,** waits are unchanged.
+
+**Verification.** Pi 4 with MWC 0.06:
+- **`MWCModes` `timedms`** (new), PASS:
+  - 200 waits of 1 ms on core 0 averaged 1004 µs with `CLOCK_MONOTONIC` and 1005 µs with `CLOCK_REALTIME`;
+  - on an aux thread they averaged 1214 µs;
+  - 50 ms waits on core 0 took 50004 µs, and core 0 slept 71 times during them.
+- **`MWCRun`**, the other `MWCModes` (including `core0`), `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` all pass.
+
+### P21. OS_UpCall 6 for GPU waits: other threads run meanwhile (`pthread/upcall6.c`, `pthread/_upcall6.s` (new), `pthread/context.c`, `pthread/ticker.c`, `pthread/mwcrun.c`, `pthread/newnode.c`, `incl-local/pthread.h`, `incl-local/internal/mwc.h`, `Makefile.am`, `vscript`) - commit `ec8a884`
+
+**Problem.** A thread waiting for the GPU (riscos-mesa's libdrm calling V3DRender's SYNCOBJ_WAIT or WAIT_BO) held core 0 in V3DRender's WFI loop, so the program's other threads couldn't run meanwhile. V3DRender asked for an `OS_UpCall 6` ("sleep on a poll word") route, as TaskWindow offers tasks. UnixLib can't sleep a thread inside a SWI: its threads share one SVC stack and switch only on the way back to USR. The agreed shape is instead to end the SWI and wait in UnixLib (`MESA/handoffs/2026-12-01-v3drender-unixlib-upcall-sleep-shape-agreed.md`; V3DRender 0.52's side: `…-v3drender-0.52-upcall6-side-ready.md`).
+
+**Change.**
+- **The handler.** While the thread ticker runs (more than one thread), UnixLib claims UpCallV. The handler is in a small RMA block (copied from `_upcall6.s`, like the ticker routines), because UpCallV is called whichever task is paged in.
+  - It acts only on reason 6, and only when this program is paged in: SUL's upcall handler and R12 are the current ones, the same check the ticker makes.
+  - It then calls `__ul_upcall6_wait` in the program (SVC mode).
+- **When it claims:**
+  - more than one thread;
+  - no critical section (both thread semaphores 0);
+  - the caller is a core-0 thread, running, not the MWC idle thread;
+  - no MWC aux thread is in a forwarded SWI (states 6/7), which could be the real caller;
+  - the poll word is word-aligned and still 0;
+  - another core-0 thread can run now.
+- **On a claim:**
+  - the thread is marked to wait on the word for at most 5 cs (a safety net);
+  - the handler calls `OS_SetCallBack` and claims with r0 = 0;
+  - V3DRender ends the wait with EINTR, and libdrm (riscos-mesa 27test11) repeats the ioctl when the thread runs again.
+- **The switcher** (as the SWI returns to USR) leaves the thread out until the word is non-zero or the limit passes. Such a thread counts as a timed wait for the deadlock check.
+- **Otherwise** the UpCall is passed on, and V3DRender (or TaskWindow) waits as before.
+- **The vector is released** when the ticker stops (exit, exec, vfork, one thread left).
+- **`UnixLib$UpCall6` = 0** turns it off for programs started afterwards.
+- **Without V3DRender's `sleep on`** no UpCall is made, so nothing changes.
+
+**Limits.**
+- Shared-library (PIC) builds don't claim the vector.
+- If the callback doesn't switch threads (rare), the thread runs on and may later be left out for up to 5 cs at its next switch.
+
+**Verification.** Pi 4, MWC 0.06 loaded:
+- **New `UpCall6` test (`up6test`):** a thread makes `OS_UpCall 6` while another plays the GPU, setting the word 2 ms later and yielding.
+  - all 100 waits claimed;
+  - each lasted 2.002 ms on average (2.004 ms at most);
+  - the other thread ran meanwhile;
+  - none resumed before the word was set;
+  - not claimed with one thread, or with the word already set.
+- **`up6test off`** (`UnixLib$UpCall6=0`): nothing claimed, and the handler isn't installed.
+- **Regressions, all PASS:** `MWCRun`, `MWCModes`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt`, `FirstTouch`.
+- **With V3DRender 0.52 and a real GPU program:** to be measured by riscos-mesa (ctxbench10, GW1).
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

@@ -68,6 +68,7 @@
 #define MWC_SetFaultWord 13
 #define MWC_ReadCounter  14
 #define MWC_SetThreadName 17
+#define MWC_Core0Wait    21	/* level 5 */
 
 #define FUTEX_WOKEN    0
 #define FUTEX_DIFFERED 1
@@ -164,6 +165,19 @@ __ul_mwc_trace (const char *what, unsigned int a, unsigned int b)
 /* MWC writes a faulting aux thread's handle here (MWC_SetFaultWord).  */
 static volatile int fault_word;
 
+/* 2026 (P19): core 0 sleeping while it waits for aux threads.  An aux
+   thread bumps core0_poll when it does something a core-0 thread may be
+   waiting for (wakes one, ends, asks for an exit or a signal), and if
+   core 0 is waiting on the word (core0_sleeping) wakes it with
+   MWC_FutexWake, after the store.  Core 0 waits with MWC_Core0Wait
+   (interface level 5), which also ends at every interrupt, so the ticker,
+   callbacks and faults are seen within a centisecond.  */
+static volatile unsigned int core0_poll;
+static volatile int core0_sleeping;
+/* For tests: times round the idle thread's loop, and times core 0 slept
+   (MWC_Core0Wait).  */
+unsigned int __ul_mwc_idle_loops, __ul_mwc_core0_sleeps;
+
 /* -------------------------------------------------------------------- */
 /* MWC's worker SWIs (ThreadExit, FutexWait, FutexWake, Yield), through
    OS_CallASWIR12 with the number in r12 (MWC 0.02 and later run these on
@@ -234,6 +248,21 @@ read_counter (void)
   uint64_t v;
   __asm__ volatile ("isb\n\tmrrc p15, 1, %Q0, %R0, c14" : "=r" (v));
   return v;
+}
+
+static pthread_t aux_self (void);
+
+/* The counter on either core (P20): read directly on a worker, with
+   MWC_ReadCounter on core 0.  */
+static uint64_t
+now_ticks (void)
+{
+  if (aux_self ())
+    return read_counter ();
+  uint32_t lo, hi;
+  if (_swix (MWC_SWI (MWC_ReadCounter), _OUTR(0,1), &lo, &hi) != NULL)
+    return 0;
+  return ((uint64_t) hi << 32) | lo;
 }
 
 /* On core 0, a SWI now and then while waiting for an aux thread: RISC OS
@@ -641,6 +670,45 @@ clock_to_ticks (clock_t cs)
 	 + (uint64_t) ((uint32_t) d % 100) * __ul_mwc.freq / 100;
 }
 
+/* P20: a condition wait's deadline ABSTIME (on CLOCK_ID) in counter
+   ticks, to the microsecond, so a 1 ms timed wait lasts about 1 ms rather
+   than the 1-2 centiseconds condtimeout gives.  0 while MWC isn't in use
+   (no counter): condtimeout alone, as before.  */
+uint64_t
+__ul_mwc_deadline_ticks (clockid_t clock_id, const struct timespec *abstime)
+{
+  struct timespec now;
+  if (!__ul_mwc_on || clock_gettime (clock_id, &now) != 0)
+    return 0;
+  uint64_t c = now_ticks ();
+  if (c == 0)
+    return 0;
+  int64_t secs = (int64_t) abstime->tv_sec - now.tv_sec;
+  long nsecs = abstime->tv_nsec - now.tv_nsec;
+  if (nsecs < 0)
+    {
+      secs--;
+      nsecs += 1000000000L;
+    }
+  if (secs < 0)
+    return c;
+  if (secs > 10000000)		/* (as cond_deadline: 115 days at most) */
+    secs = 10000000, nsecs = 0;
+  return c + ns_to_ticks ((uint64_t) secs * 1000000000ull + nsecs);
+}
+
+/* Whether THREAD (in a timed condition wait) has passed its mwc_deadline:
+   core 0's switcher, for each such thread it looks at.  */
+int
+__ul_mwc_timed_out (pthread_t thread)
+{
+  uint64_t d = thread->mwc_deadline;
+  if (!__ul_mwc_on || d == 0)
+    return 0;
+  uint64_t c = now_ticks ();
+  return c != 0 && c >= d;
+}
+
 /* Sleep NS nanoseconds on an aux thread (signals aren't delivered to aux
    threads, so it isn't cut short).  0 on core 0.  */
 int
@@ -660,6 +728,41 @@ __ul_mwc_sleep_ns (uint64_t ns)
 /* -------------------------------------------------------------------- */
 /* Waits.  */
 
+/* On an aux thread: tell core 0 something may let one of its threads go
+   on (P19).  */
+static void
+core0_signal (void)
+{
+  __atomic_fetch_add (&core0_poll, 1, __ATOMIC_SEQ_CST);
+  if (__atomic_load_n (&core0_sleeping, __ATOMIC_SEQ_CST))
+    (void) futex_wake (&core0_poll, 0x7FFFFFFF);
+}
+
+static inline int
+core0_can_sleep (void)
+{
+  return __ul_mwc_on && __ul_mwc.level >= 5;
+}
+
+/* On core 0: sleep until an aux thread signals (core0_signal) or any
+   interrupt, unless BUSY (called again after core0_sleeping is set, so a
+   signal in between isn't lost) says there's something to do.  BUSY may
+   give a deadline in counter ticks (P20), passed to MWC_Core0Wait.  */
+static void
+core0_sleep (int (*busy) (uint64_t *))
+{
+  uint64_t deadline = 0;
+  __atomic_store_n (&core0_sleeping, 1, __ATOMIC_SEQ_CST);
+  unsigned int v = __atomic_load_n (&core0_poll, __ATOMIC_SEQ_CST);
+  if (!busy (&deadline))
+    {
+      __ul_mwc_core0_sleeps++;
+      (void) _swix (MWC_SWI (MWC_Core0Wait), _INR(0,3), &core0_poll, v,
+		    (uint32_t) deadline, (uint32_t) (deadline >> 32));
+    }
+  __atomic_store_n (&core0_sleeping, 0, __ATOMIC_SEQ_CST);
+}
+
 /* THREAD can run again (it waited for a mutex, condition, semaphore or
    join).  With the hold taken.  */
 void
@@ -671,6 +774,8 @@ __pthread_wake (pthread_t thread)
 		    __ATOMIC_RELEASE);
   if (thread->mwc_aux)
     (void) futex_wake ((volatile void *) &thread->state, 1);
+  else if (__ul_mwc_on && aux_self ())
+    core0_signal ();		/* (P19: a core-0 thread, from an aux one) */
 }
 
 /* A condition (or semaphore) wait has reached its deadline: take THREAD
@@ -715,7 +820,8 @@ __pthread_block (void)
   int st = self->state;
   uint64_t deadline = 0;
   if (st == STATE_COND_TIMED_WAIT)
-    deadline = clock_to_ticks (self->condtimeout);
+    deadline = self->mwc_deadline ? self->mwc_deadline	/* (P20) */
+	       : clock_to_ticks (self->condtimeout);
   while (self->state == st && st != STATE_RUNNING)
     {
       int r = futex_wait ((volatile void *) &self->state, st,
@@ -925,7 +1031,12 @@ __ul_mwc_pthread_exit (pthread_t self, void *status)
     self->mwc_zombie = 1;
   if (--__ul_global.pthread_num_running_threads == 0)
     rt.last_status = (int) status;
+  /* P19: a core-0 joiner waits as a blocked thread: let it go (it then
+     waits the few microseconds until MWC's state word says ended).  */
+  if (self->joined != NULL && !self->joined->mwc_aux)
+    __pthread_wake (self->joined);
   __pthread_enable_ints ();
+  core0_signal ();		/* (a thread fewer: main_waits, the idle thread) */
 
   /* Just in case a hold was left (a longjmp out of one, say).  */
   if (bkl.owner == (unsigned int) self)
@@ -956,9 +1067,23 @@ __ul_mwc_join (pthread_t tojoin, void **status)
 	}
       else
 	{
-	  core0_report_wait (&start, core0_let_callbacks_run (),
-			     "an aux thread to end", (unsigned int) tojoin);
-	  pthread_yield ();
+	  /* P19: wait as a blocked thread until the aux thread has been
+	     through pthread_exit (it wakes this one), instead of spinning;
+	     after that, MWC's state word follows within microseconds.  */
+	  __pthread_disable_ints ();
+	  pthread_t me = __pthread_running_thread;
+	  int block = !tojoin->mwc_exited && !MWC_ENDED (*st);
+	  if (block)
+	    me->state = STATE_JOIN;
+	  __pthread_enable_ints ();
+	  if (block)
+	    __pthread_block ();
+	  else
+	    {
+	      core0_report_wait (&start, core0_let_callbacks_run (),
+				 "an aux thread to end", (unsigned int) tojoin);
+	      pthread_yield ();
+	    }
 	}
     }
   __atomic_thread_fence (__ATOMIC_ACQUIRE);
@@ -1011,6 +1136,7 @@ __ul_mwc_exit_if_aux (int how, int status)
     return;
   rt.exit_status = status;
   __atomic_store_n (&rt.exit_req, how, __ATOMIC_SEQ_CST);
+  core0_signal ();
   park_for_ever ();
 }
 
@@ -1023,7 +1149,10 @@ __ul_mwc_forward_signal (int sig)
     return 0;
   /* (0 means "deliver what's pending": nothing is, on an aux thread.)  */
   if (sig > 0 && sig < 32)
-    __atomic_fetch_or (&rt.fwd_sigs, 1u << sig, __ATOMIC_SEQ_CST);
+    {
+      __atomic_fetch_or (&rt.fwd_sigs, 1u << sig, __ATOMIC_SEQ_CST);
+      core0_signal ();
+    }
   return 1;
 }
 
@@ -1059,6 +1188,8 @@ handle_faults (void)
 	  || state != 5)
 	continue;
       t->mwc_exited = 2;	/* reported once */
+      if (t->joined != NULL && !t->joined->mwc_aux)
+	__pthread_wake (t->joined);	/* (P19: a blocked core-0 joiner) */
       if (t->detachstate == PTHREAD_CREATE_DETACHED)
 	t->mwc_zombie = 1;
       snprintf (buf, sizeof (buf),
@@ -1107,6 +1238,14 @@ poll_aux (void)
   __ul_mwc_reap ();
 }
 
+static int
+threads_left (uint64_t *deadline)
+{
+  (void) deadline;
+  return __ul_global.pthread_num_running_threads == 0
+	 || rt.fwd_sigs || rt.exit_req || fault_word;
+}
+
 /* pthread_exit on the main thread while aux threads run (exit.c): wait
    for them, then end the program from here, on the main thread's stack.  */
 void
@@ -1116,12 +1255,60 @@ __ul_mwc_main_waits (void)
   pthread_setcancelstate (PTHREAD_CANCEL_DISABLE, NULL);
   while (__ul_global.pthread_num_running_threads > 0)
     {
+      if (core0_can_sleep ())
+	core0_sleep (threads_left);	/* (P19) */
       core0_let_callbacks_run ();
       pthread_yield ();
     }
   __atomic_thread_fence (__ATOMIC_ACQUIRE);
   trace ("main: every thread has ended", rt.last_status, 0);
   exit (rt.last_status);
+}
+
+/* P19: whether the idle thread has anything to do, or another core-0
+   thread could run: then it mustn't sleep.
+   P20: a thread in a timed wait no longer counts as able to run.  The
+   first such deadline goes to *DEADLINE, and the idle thread sleeps if
+   it is more than a centisecond away.  MWC_Core0Wait only notices a
+   deadline when an interrupt ends the WFI, and the OS's centisecond
+   ticker is the interrupt sure to come; so a nearer deadline is watched
+   by the idle loop and the switcher instead, to the microsecond.  */
+static int
+core0_busy (uint64_t *deadline)
+{
+  if (fault_word || rt.fwd_sigs || rt.exit_req
+      || __ul_global.pthread_num_running_threads == 0)
+    return 1;
+  /* (With the hold: the switcher frees ended threads from the list.)  */
+  int busy = 0, timed = 0;
+  uint64_t first = 0;
+  __pthread_disable_ints ();
+  for (pthread_t t = __pthread_thread_list; t && !busy; t = t->next)
+    {
+      if (t == rt.idle || t->suspended)
+	continue;
+      if (t->state >= STATE_RUNNING)
+	busy = 1;
+      else if (t->state == STATE_COND_TIMED_WAIT)
+	{
+	  uint64_t d = t->mwc_deadline ? t->mwc_deadline
+		       : clock_to_ticks (t->condtimeout);
+	  if (!timed || d < first)
+	    first = d;
+	  timed = 1;
+	}
+    }
+  __pthread_enable_ints ();
+  if (busy)
+    return 1;
+  if (timed)
+    {
+      uint64_t now = now_ticks ();
+      if (now == 0 || first <= now || first - now < __ul_mwc.freq / 100)
+	return 1;
+      *deadline = first;
+    }
+  return 0;
 }
 
 static void *
@@ -1131,7 +1318,14 @@ idle_main (void *arg)
   pthread_setcancelstate (PTHREAD_CANCEL_DISABLE, NULL);
   for (;;)
     {
+      __ul_mwc_idle_loops++;
       poll_aux ();
+      /* P19: nothing on this core can run (every other thread waits for
+	 an aux thread): sleep until one signals, or the next interrupt,
+	 rather than spin.  A thread in a timed wait counts as able to run
+	 (the switcher times it out), so it's never slept past.  */
+      if (core0_can_sleep ())
+	core0_sleep (core0_busy);
       core0_let_callbacks_run ();
       pthread_yield ();
     }
@@ -1283,3 +1477,26 @@ __ul_mwc_processors (void)
 }
 
 #endif
+
+/* P21 (UpCall 6, SVC mode, the program paged in): whether THREAD is the
+   core-0 idle thread; whether an aux thread is in a SWI forwarded to core
+   0 (MWC states 6 and 7), which could be the one making the UpCall.  */
+int
+__ul_mwc_is_idle (pthread_t thread)
+{
+  return __ul_mwc_on && thread == rt.idle;
+}
+
+int
+__ul_mwc_forwarding (void)
+{
+  if (!__ul_mwc_on)
+    return 0;
+  for (pthread_t t = aux_list; t; t = t->mwc_next)
+    {
+      volatile int *st = t->mwc_state;
+      if (st != NULL && (*st == 6 || *st == 7))
+	return 1;
+    }
+  return 0;
+}

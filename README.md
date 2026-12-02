@@ -24,7 +24,7 @@ changes, so every port links against the same library.
 
 AI (Anthropic's Claude) has been used as a coding assistant on this fork.
 
-**Version: UnixLib 5.0.3.13-rc9-web22 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.13-rc9 (MWC: threads on the other cores).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
+**Version: UnixLib 5.0.3.13-rc12-web23 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.13-rc12 (MWC: threads on the other cores; GPU waits through UpCall 6).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
 from [jhamby/riscos-gccsdk](https://github.com/jhamby/riscos-gccsdk) at
 `64c6f81` (2023-08-11). The first commit is that copy, unchanged; every change
 after it is a separate commit.
@@ -157,7 +157,9 @@ module for RISC OS users (see its ReadMe).
   `pthread_attr_setmwc_np (&attr, 1)` for a thread, call
   `pthread_mwc_default_np (1)` early in `main` for every thread the program
   makes (rc9), or set `UnixLib$MWC` to 1 for every program started while
-  it's set. `pthread_attr_setmwc_np (&attr, 0)` keeps a thread on the
+  it's set. With MWC 0.06 or later, the program's own core sleeps while
+  its threads wait for these (rc10), and timed waits are accurate to
+  about a millisecond or better once such a thread exists (rc11). `pthread_attr_setmwc_np (&attr, 0)` keeps a thread on the
   program's own core whatever else asked (rc9): useful for threads that
   call many SWIs (sockets, sound). Give the program a fixed
   WimpSlot and reserve its heap up front, so its memory rarely changes
@@ -165,6 +167,10 @@ module for RISC OS users (see its ReadMe).
   (it's in RAM for the thread's life; 1 MB by default). Such threads get
   no signals (one they raise goes to the program's own core), can't be
   cancelled asynchronously, and must call SWIs from ARM code, X forms.
+- GPU waits (rc12): with V3DRender 0.52 or later and `*V3DRender sleep on`,
+  a thread waiting for the GPU lets the program's other threads run. It
+  needs a riscos-mesa with libdrm's EINTR retry (27test11 or later).
+  `UnixLib$UpCall6` set to 0 turns it off.
 - Thread priorities and real-time policies aren't supported:
   `sched_get_priority_min`/`max` return 0 and `pthread_setschedparam` refuses
   SCHED_FIFO/SCHED_RR with ENOTSUP.
