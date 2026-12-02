@@ -5,6 +5,18 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc15-web26 (unreleased, experimental, browser only; branch mwc)
+
+- **riscos-unixlib 5.0.3.13-rc15 merged** (P24: the exit runs to its end
+  on one thread, with switching held off from just after MWC_TaskExit and
+  the ticker stopped last; a second exit of the same process leaves at once;
+  each step of the exit traced with `UnixLib$MWCTrace`). For Strada's stage
+  2: the web task's exit at 09:50 on 2 Dec was switched away from and never
+  finished, holding the desktop.
+- Conflicts: version strings, the changelog, the test list and three places
+  in `unix/unix.c` (the web branch's own exit trace lines kept beside
+  rc15's; `__pthread_prog_fini` where rc15 puts it, last).
+
 ## 5.0.3.13-rc14-web25 (unreleased, experimental, browser only; branch mwc)
 
 - **riscos-unixlib 5.0.3.13-rc14 merged** (P23: a new UpCall 6 wait on a
@@ -112,6 +124,13 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc15 (2026-12-02, pre-release, tag v5.0.3.13-rc15)
+
+5.0.3.13-rc14 plus P24. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.12 loaded: `Stage2` (with `exitfn`), the fork and exit tests (`ForkExec`, `ForkOnly`, `ForkThreads`, `ForkWorker`, `ExitJoin`, `EABIExit`), `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Fixed: a threaded program could stop part-way through its exit, holding the machine** (P24). Seen with Strada's web process, whose exit was switched to another thread and never resumed. From the point where the threads on other cores are stopped, the exit now runs to its end on one thread. A fault during the exit now ends the program at once, instead of starting the teardown again.
+- **With `UnixLib$MWCTrace` set,** each step of the exit is written to the trace file.
+
 ## 5.0.3.13-rc14 (2026-12-02, pre-release, tag v5.0.3.13-rc14)
 
 5.0.3.13-rc13 plus P23. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.09 loaded: `UpCall6` (with a new shared-word case), `MWCModes`, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.

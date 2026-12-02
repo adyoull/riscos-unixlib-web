@@ -388,6 +388,11 @@ exit (int status)
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
   /* 2026 (P17): on another core, core 0 ends the program.  */
   __ul_mwc_exit_if_aux (1, status);
+  /* 2026 (P24): with UnixLib$MWCTrace set, each step of the exit is
+     traced (core 0 only; nothing otherwise), to place a program that
+     stops while exiting.  */
+  __ul_mwc_trace ("exit: atexit and destructors", status,
+		  (unsigned int) __pthread_running_thread);
 #endif
   /* Execute atexit functions in the reverse order of their
      registration.
@@ -395,6 +400,9 @@ exit (int status)
      whilst calling the functions. Anything calling atexit from an already
      registered function is on dodgy ground anyway. */
   __cxa_finalize (NULL);
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  __ul_mwc_trace ("exit: atexit and destructors done", status, 0);
+#endif
 
   _Exit (status);
 }
@@ -410,6 +418,9 @@ _Exit (int status)
   /* Close all open streams, write out buffered output data and
      delete tmpfile() temporary files.  */
   __stdioexit ();
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  __ul_mwc_trace ("exit: streams closed", status, 0);
+#endif
 
   /* 2026 (peer review): the low 8 bits, as POSIX has it; a UnixLib
      parent's waitpid sees all of them.  It used to keep only 0-127, so
@@ -600,8 +611,49 @@ __exit_status (int return_code)
      core 0 exits with the low bits.  */
   __ul_mwc_exit_if_aux (2, WIFSIGNALED (return_code) ? 128 + WTERMSIG (return_code)
 			   : WEXITSTATUS (return_code));
+  __ul_mwc_trace ("exit: status", return_code,
+		  (unsigned int) __pthread_running_thread);
+#endif
+
+  /* 2026 (P24): a fault while exiting (in the steps below, or in what
+     they call) raises a signal whose default action exits again.  The
+     second time round the teardown can't be repeated (the thread ticker's
+     RMA block is freed, files closed, perhaps the heap gone), and going
+     through it again could fault again for ever, holding the machine
+     (Strada's stage-2 exit, 2 Dec).  So the second time, put the RISC OS
+     handlers back and leave at once.  Per process: a vfork child's exit
+     has its own process block, so the parent's later exit isn't taken
+     for a second one.  */
+  {
+    static struct __sul_process *exiting;
+    if (sulproc != NULL && exiting == sulproc)
+      {
+	int rc = WIFSIGNALED (return_code) ? (128 | WTERMSIG (return_code))
+					   : (WEXITSTATUS (return_code) & 127);
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+	__ul_mwc_trace ("exit: again, so leaving at once", return_code, rc);
+#endif
+	__env_riscos ();
+	_swix (OS_Exit, _INR(0,2), 0, 0x58454241, rc);	/* "ABEX" */
+	for (;;)
+	  ;
+      }
+    exiting = sulproc;
+  }
+
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
   __ul_mwc_task_exit ();
 #endif
+  /* 2026 (P24): from here on no other thread runs: the rest of the exit
+     takes away what they'd need (the ticker, files, the heap).  A thread
+     switch in between (a callback already set by the ticker, say) could
+     leave the exit on a thread that never runs again, and the program
+     (a Wimp task whose pump thread then loops) holding the machine.  The
+     switcher's semaphore is raised for good; it's never lowered.  Not
+     in a fork ()/vfork () child: the semaphore is the parent's, whose
+     threads go on afterwards (found on the Pi: ForkThreads).  */
+  if (gbl->pthread_system_running && __pthread_ticker_owner ())
+    __pthread_disable_ints ();
 
 #ifndef __ARM_EABI__
   /* Disable profiling. If profiling was not enabled, then this function
@@ -618,9 +670,6 @@ __exit_status (int return_code)
   run_at_any_exit ();
   exit_trace ("at-any-exit done", 0);
 
-  /* pthread timers must be stopped */
-  __pthread_prog_fini ();
-  exit_trace ("pthread fini done", 0);
 
   /* De-register with DigitalRenderer in case of an exception */
   __dsp_exit();
@@ -682,14 +731,30 @@ __exit_status (int return_code)
   exit_trace ("free_process", 0);
   __free_process (sulproc);
   exit_trace ("free_process done", 0);
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  __ul_mwc_trace ("exit: descriptors closed", status, 0);
+#endif
   /* 2026 (Z2, from riscos-unixlib-web W18): the running thread's VFP
      context may be in the heap.  */
   __pthread_vfp_main_context ();
   exit_trace ("vfp done", 0);
   __dynamic_area_exit ();
   exit_trace ("dynamic areas done", 0);
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  __ul_mwc_trace ("exit: heap freed", 0, 0);
+#endif
   __env_riscos ();
   exit_trace ("handlers restored; to sul_exit", __ul_split ());
+
+  /* pthread timers must be stopped.  2026 (P24): last, once the RISC OS
+     handlers are back: it frees the RMA block that UnixLib's callback
+     handler works from, and a callback could otherwise still come to
+     that handler with the block gone.  Switching is held off above, so
+     the ticker running until here does nothing.  */
+  __pthread_prog_fini ();
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  __ul_mwc_trace ("exit: to SharedUnixLibrary", status, 0);
+#endif
 
 #ifdef DEBUG
   debug_printf ("-- __exit(): Calling sul_exit with return code=%d\n", status);
