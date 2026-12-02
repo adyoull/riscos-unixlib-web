@@ -24,7 +24,7 @@ changes, so every port links against the same library.
 
 AI (Anthropic's Claude) has been used as a coding assistant on this fork.
 
-**Version: UnixLib 5.0.3.13-rc12-web23 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.13-rc12 (MWC: threads on the other cores; GPU waits through UpCall 6).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
+**Version: UnixLib 5.0.3.13-rc13-web24 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.13-rc13 (MWC: threads on the other cores, suspend; GPU waits through UpCall 6).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
 from [jhamby/riscos-gccsdk](https://github.com/jhamby/riscos-gccsdk) at
 `64c6f81` (2023-08-11). The first commit is that copy, unchanged; every change
 after it is a separate commit.
@@ -166,7 +166,9 @@ module for RISC OS users (see its ReadMe).
   size; give worker threads a modest stack with `pthread_attr_setstacksize`
   (it's in RAM for the thread's life; 1 MB by default). Such threads get
   no signals (one they raise goes to the program's own core), can't be
-  cancelled asynchronously, and must call SWIs from ARM code, X forms.
+  cancelled asynchronously, and must call SWIs from ARM code, X forms. From rc13
+  (MWC 0.08 or later) `pthread_suspend_thread` and
+  `pthread_get_thread_registers` work on them too.
 - GPU waits (rc12): with V3DRender 0.52 or later and `*V3DRender sleep on`,
   a thread waiting for the GPU lets the program's other threads run. It
   needs a riscos-mesa with libdrm's EINTR retry (27test11 or later).
