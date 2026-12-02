@@ -339,7 +339,7 @@ index b5e931d4..0825bef0 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..cb9800ac 100644
+index 53fe31ce..03dbc37b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -347,7 +347,7 @@ index 53fe31ce..cb9800ac 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.13-rc16-web27, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.13-rc17-web28, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -376,12 +376,12 @@ index a16a82f4..af58de6f 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..2c53f587 100644
+index 7775d561..05ca0f93 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.13-rc16-web27
++                         UnixLib 5.0.3.13-rc17-web28
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -9606,10 +9606,10 @@ index fba1983c..daa8ab7c 100644
            && __pthread_running_thread->state == STATE_RUNNING)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/ticker.c b/gcc4/recipe/files/gcc/libunixlib/pthread/ticker.c
 new file mode 100644
-index 00000000..03508151
+index 00000000..98ff522d
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/ticker.c
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,360 @@
 +/* Thread ticker: starting and stopping it, the Wimp filters, statistics.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -9904,15 +9904,24 @@ index 00000000..03508151
 +{
 +  const struct __pthread_callevery_block *b
 +    = __ul_global.pthread_callevery_rma;
-+  const char *file = getenv ("UnixLib$TickerStats");
++  /* 2026 (P26): not getenv (): it mallocs (even when the variable is
++     unset), and this runs from the exit after the heap is freed
++     (__dynamic_area_exit): Strada's close faulted in malloc_unlocked,
++     then sat in SVC with its filters still pointing at its code.  */
++  static char file[256];
 +  static char line[400];
++  int flen = 0;
 +  char prog[48];
 +  const char *cmd = NULL;
 +  int handle = 0, version = 0, fh = 0, ext = 0, created = 0, n, i;
 +
-+  if (b == NULL || file == NULL || file[0] == '\0'
-+      || !__pthread_ticker_owner ())
++  if (b == NULL || !__pthread_ticker_owner ())
 +    return;
++  if (_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$TickerStats",
++	     file, sizeof (file) - 1, 0, 3, &flen) != NULL
++      || flen <= 0 || flen >= (int) sizeof (file))
++    return;
++  file[flen] = '\0';
 +
 +  /* The program name: the leaf of the first word of the command line
 +     (the whole path was cut short: "...!Warzone2100.warzone210").  */
