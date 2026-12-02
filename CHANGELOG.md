@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc16-web27 (unreleased, experimental, browser only; branch mwc)
+
+- **riscos-unixlib 5.0.3.13-rc16 merged** (P25: as an exit closes
+  descriptors, a handle that isn't readable memory is skipped, not closed:
+  Strada's 09:50 data abort at `close` + &58; a pthread mutex held by a
+  thread MWC_TaskExit killed is taken over by the exit).
+- Conflicts: version strings, the changelog and `__free_process`
+  (`unix/unix.c`): rc16's check comes before the web branch's "type" trace,
+  which read the same handle; a skipped handle is traced too.
+
 ## 5.0.3.13-rc15-web26 (unreleased, experimental, browser only; branch mwc)
 
 - **riscos-unixlib 5.0.3.13-rc15 merged** (P24: the exit runs to its end
@@ -124,6 +134,14 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc16 (2026-12-02, pre-release, tag v5.0.3.13-rc16)
+
+5.0.3.13-rc15 plus P25. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.13 loaded: `Stage2`, the fork and exit tests, `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Hardened: an exit no longer waits for or faults on what threads on other cores left** when they were stopped (P25).
+  - A mutex one of them held is taken over.
+  - A descriptor left with a handle that points nowhere is skipped as files are closed. This was Strada's web task's fault in `close` during its exit.
+
 ## 5.0.3.13-rc15 (2026-12-02, pre-release, tag v5.0.3.13-rc15)
 
 5.0.3.13-rc14 plus P24. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.12 loaded: `Stage2` (with `exitfn`), the fork and exit tests (`ForkExec`, `ForkOnly`, `ForkThreads`, `ForkWorker`, `ExitJoin`, `EABIExit`), `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.

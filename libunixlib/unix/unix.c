@@ -123,6 +123,21 @@ __free_process (struct __sul_process *process)
 	  if (file_desc->devicehandle)
 	    {
 	      __unixlib_exit_trace ("close fd", (int) i);
+	      /* 2026 (P25): during an exit, a descriptor can be left half
+		 made by a thread on another core that MWC_TaskExit killed,
+		 with a handle that points nowhere (Strada's web task, 2 Dec:
+		 a data abort here, as its exit closed descriptors).  Skip a
+		 handle that isn't readable memory rather than fault.  */
+	      unsigned int flags = 0;
+	      if (_swix (OS_ValidateAddress, _INR(0,1) | _OUT(_FLAGS),
+			 file_desc->devicehandle,
+			 (char *) file_desc->devicehandle + 16, &flags) != NULL
+		  || (flags & _C))
+		{
+		  __unixlib_exit_trace ("  handle not readable, skipped", (int) file_desc->devicehandle);
+		  file_desc->devicehandle = NULL;
+		  continue;
+		}
 	      __unixlib_exit_trace ("  type", file_desc->devicehandle->type);
 	      __close (file_desc);
 	    }
