@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc18-web30 (unreleased, experimental, browser only; branch mwc)
+
+- **A split image's leave-at-once exit goes through its loader.** rc18's
+  path for an exit during an exit's teardown called OS_Exit directly, so
+  Strada's loader (the routine at &8004, W23) never took the task off its
+  code area's count, and the area (138 MB on the Pi, 3 Dec) stayed until
+  the machine restarted. It now calls &8004 with r2 = 0, which Strada
+  0.0.0.130's loader takes as OS_Exit with "ABEX" and the return code.
+  Needs that loader: an older one would branch to 0.
+
 ## 5.0.3.13-rc18-web29 (unreleased, experimental, browser only; branch mwc)
 
 - **riscos-unixlib 5.0.3.13-rc18 merged** (P27: `exit ()`/`_Exit ()`

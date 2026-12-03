@@ -693,6 +693,13 @@ __exit_status (int return_code)
 	    __pthread_prog_fini ();
 	  }
 	__env_riscos ();
+	/* 2026 (web30): a split image's loader counts the tasks using its
+	   code area; leaving here without telling it left the area (138 MB
+	   on the Pi, 3 Dec) until the machine restarted.  Its routine at
+	   &8004 (Strada 0.0.0.130's loader) takes no SharedUnixLibrary
+	   routine (r2 = 0) as this path's OS_Exit with "ABEX" and r1.  */
+	if (__ul_split ())
+	  ((void (*) (pid_t, int, void *)) 0x8004) (0, rc, NULL);
 	_swix (OS_Exit, _INR(0,2), 0, 0x58454241, rc);	/* "ABEX" */
 	for (;;)
 	  ;
