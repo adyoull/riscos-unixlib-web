@@ -39,6 +39,9 @@ struct __ul_mwc
   int reg;		/* r6: 0 TPIDRURO, 1 TPIDRURW */
   unsigned int chunk;	/* r7: MWC's SWI chunk */
   unsigned int level;	/* r8: interface level */
+  /* 2026 (P30): r9 at level 10 (MWC 0.18): the serving word, non-zero
+     while core 0 runs a SWI forwarded from another core.  NULL before.  */
+  volatile unsigned int *serving;
 };
 
 extern struct __ul_mwc __ul_mwc;
@@ -151,6 +154,7 @@ extern int __ul_mwc_forwarding (void);
 
 /* exit (1) / _exit (2) and signals on aux threads, done by core 0.  */
 extern void __ul_mwc_exit_if_aux (int how, int status);
+extern void __ul_mwc_slot_grown (void);
 extern int __ul_mwc_forward_signal (int sig);
 
 /* Exit, exec, vfork (core 0).  */
@@ -162,6 +166,11 @@ extern int __ul_mwc_parked (void);
 /* Test builds: a line in the file UnixLib$MWCTrace names, if set (core
    0 only).  */
 extern void __ul_mwc_trace (const char *what, unsigned int a, unsigned int b);
+/* 2026 (P31): set once exit (), _Exit () or __exit_status () starts;
+   munmaps from then on are counted (and the first few traced) with
+   UnixLib$MWCTrace set, for Multicore's close lock (4 Dec).  */
+extern volatile int __ul_exit_begun;
+extern unsigned int __ul_exit_munmaps, __ul_exit_munmap_bytes;
 
 /* sysconf (_SC_NPROCESSORS_ONLN) with UnixLib$MWC=1: workers + 1, or 0.  */
 extern int __ul_mwc_processors (void);

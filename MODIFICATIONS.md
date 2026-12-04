@@ -1797,6 +1797,66 @@ So the exit had been switched away from, and a fault had happened on core 0. Two
 
 **Verification.** Pi 4, MWC 0.14: `Stage2` (with and without the heap in a dynamic area), the fork and exit tests, `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass. The re-entry itself isn't reproduced by a test: what Strada's exit entered is still to be found (the new trace line names it).
 
+### P28. The heap growing the wimpslot from an aux thread asks MWC to re-capture it (`sys/stackalloc.c`, `pthread/mwcrun.c`, `incl-local/internal/mwc.h`) - commit `276023c`
+
+**Problem.** riscos-mesa's 20.3.5-28test3 runs Mesa's GL thread on an MWC worker (`UnixLib/handoffs/2026-12-03-mesa-0ad-glthread-prototype-28test3.md`). Its first run, with an 8000K slot, stopped with a data abort on core 2:
+- pc in `sysmalloc`, lr in `__stackalloc_incr_wimpslot`;
+- the address was just past the old slot, FSR &807 (a translation fault).
+
+`malloc` on the worker had grown the wimpslot (`Wimp_SlotSize`, forwarded to core 0), but the new memory wasn't mapped for the worker. MWC 0.14 doesn't retry translation faults. Reproduced with a new test: an aux thread filling 24 MB in 64 KB blocks with a 2000K slot gets SIGSEGV on rc18.
+
+**Change.** After `__stackalloc_incr_wimpslot` grows the slot on an aux thread, it calls `MWC_Refresh` (interface level 1; forwarded to core 0 like the slot change), which re-captures the task's application space before the new memory is used. On core 0, or without MWC, nothing changes. An error from it is ignored, which is the old behaviour.
+
+**Verification.** Pi 4, MWC 0.14:
+- `mwcruntest slotgrow` (new, in `MWCModes`): rc18 SIGSEGV twice; with P28, 384 blocks filled, PASS, twice.
+- `Stage2` (with and without a dynamic-area heap), the fork and exit tests, `MWCModes` (including `sockerr`), `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+### P29. UpCall 6 from a forwarded SWI returns before touching any thread (`pthread/upcall6.c`) - commit `3ba26eb`
+
+**Problem.** 0 A.D. with riscos-mesa 28test7 (GL thread on an MWC worker, `V3DM$GLQueue 64`) crashed once in two runs (`0AD/handoffs/2026-12-03-0ad-mesa-28test7-queue-works-busy-checks-600us-and-one-crash.md`):
+- **The fault:** SIGSEGV at `pthread_yield` + &CC, which is `__pthread_yield_return`'s `pop {fp, pc}`, on the main thread's stack, while UnixLib named "MWC idle" as the running thread.
+- **What was waiting:** the main thread was in Mesa's queue-full `pthread_cond_timedwait`. The GL thread on the worker was forwarding GPU busy checks (V3DRender, which may make UpCall 6).
+- **Multicore's point:** MWC serves forwarded SWIs in a transient callback on core 0, which can run whenever core 0 returns to user mode, including inside UnixLib's user-mode thread code. `__ul_upcall6_wait` walked the thread list and changed other threads' `upcall_word` (P23) before checking `__ul_mwc_forwarding ()`.
+
+**Change.** The "forwarded from another core, or the idle thread is running" check is now the first thing `__ul_upcall6_wait` does. A forwarded SWI's UpCall 6 then touches nothing and is passed on, as before.
+
+**Status.** This removes the one place where UnixLib's UpCall 6 handler acted on core-0 thread state for a forwarded SWI. That makes it a likely contributor, but the crash wasn't reproduced, so it isn't proven to be the cause.
+
+**Verification.** Pi 4, MWC 0.16: `UpCall6` (claims and the shared-word case as before), `MWCModes`, `Stage2`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+### P30. MWC 0.18's serving word tells UpCall 6 a forwarded SWI exactly (`pthread/mwc.c`, `pthread/mwcrun.c`, `incl-local/internal/mwc.h`) - commit `4a8453d`
+
+**Why.** P29 made `__ul_upcall6_wait` check first whether the UpCall comes from a SWI forwarded from another core. That check scanned the aux threads for states 6 and 7. Multicore's MWC 0.18 (interface level 10) returns, in `MWC_Info` r9, the address of a word that holds the thread's handle while core 0 runs a forwarded SWI, and 0 otherwise (`Multicore/handoffs/2026-12-03-multicore-unixlib-0ad-mesa-mwc-0.18-serving-word.md`).
+
+**Change.** `__ul_mwc_detect` keeps r9 at level 10 or later in a new internal field at the end of `struct __ul_mwc` (`serving`). `__ul_mwc_forwarding ()` reads the word when it's there, and scans as before when it isn't.
+
+**Tried and not kept** (on the Pi, 3 Dec):
+1. **Claiming UpCall 6 whenever aux threads may need core 0** (V3DRender's option 2):
+   - **The trouble:** UpCall 6 is RISC OS's general "sleep" UpCall, not only V3DRender's. With that rule, an Obey file running several Wimp test programs stopped part-way, and once a ROM abort box appeared.
+   - **The condition for trying again:** only for UpCalls known to be V3DRender's.
+2. **Letting the idle thread sleep while a thread is left out for UpCall 6:** with `UnixLib$MWCTrace` on, `stg2test exitfn` stopped in its exit every time; without the change, it never did.
+
+**Verification.** Pi 4, MWC 0.18:
+- `up6test fwd` (new): 200 UpCalls from an aux thread with a core-0 thread runnable; the handler saw all 200 and claimed none.
+- `UpCall6` (claims, shared word, off), `Stage2` (with the trace on), `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+### P31. The exit trace counts and names munmaps made during the exit (`sys/mman-armeabi.c`, `unix/unix.c`, `incl-local/internal/mwc.h`) - commit `1570dd0`
+
+**Why.** Multicore's MWC 0.26 watchdog caught Strada's close lock (`Multicore/handoffs/2026-12-04-multicore-strada-unixlib-mesa-close-lock-last-seen-armeabisupport-pmp.md`): core 0 stopped for good in ARMEABISupport, right after an `OS_DynamicArea 21` (a PMP page operation), i.e. its mmap/munmap code. They asked whether the munmaps made during the close could be logged.
+
+**Change.**
+- A flag is set when `exit ()`, `_Exit ()` or `__exit_status ()` starts.
+- From then on, UnixLib's `munmap` counts each call and its length. With `UnixLib$MWCTrace` set it also traces the first 16 calls ("exit: munmap" address, length) before calling ARMEABISupport.
+- The running count goes on the "exit: atexit and destructors done" line. A new line, "exit: munmaps during the exit (count, bytes)", comes just before "exit: to SharedUnixLibrary".
+- Without the trace variable, the cost is one flag test and two additions per munmap during an exit.
+- **How to read it:**
+  - if a stop comes before "to SharedUnixLibrary", it was in the program's own teardown, and the last munmap lines say which;
+  - if it comes after, UnixLib was finished. What remains is ARMEABISupport freeing the task's mappings (and stacks) itself, at task end.
+
+**Verification.** Pi 4, MWC 0.26:
+- **`stg2test exitmap` (new):** its atexit handler munmaps two 1 MB mappings, and the trace shows both and "2, &200000".
+- **The rest:** `Stage2`, `UpCall6` (with `fwd`), `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

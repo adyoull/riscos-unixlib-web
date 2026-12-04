@@ -5,6 +5,12 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc22-web31 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc19 to rc22 (P28-P31).** For Strada's close lock:
+  rc22's exit trace (`UnixLib$MWCTrace`) names the munmaps made during the exit, and
+  says how many before "to SharedUnixLibrary".
+
 ## 5.0.3.13-rc18-web30 (unreleased, experimental, browser only; branch mwc)
 
 - **A split image's leave-at-once exit goes through its loader.** rc18's
@@ -161,6 +167,30 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc22 (2026-12-04, pre-release, tag v5.0.3.13-rc22)
+
+5.0.3.13-rc21 plus P31. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.26 loaded: `Stage2` (with the new `exitmap` case), `UpCall6`, `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **With `UnixLib$MWCTrace` set, the exit trace now counts the `munmap` calls made during the exit, and names the first 16** (P31). This is to find what a program unmaps as it closes, for a lock seen in ARMEABISupport during Strada's close.
+
+## 5.0.3.13-rc21 (2026-12-03, pre-release, tag v5.0.3.13-rc21)
+
+5.0.3.13-rc20 plus P30. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.18 loaded: `UpCall6` (with the new `fwd` case), `Stage2`, `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **With MWC 0.18 or later, UnixLib's UpCall 6 handler knows exactly when a GPU wait was forwarded from another core** (P30). It uses MWC's new "serving" word instead of looking at the other cores' threads.
+
+## 5.0.3.13-rc20 (2026-12-03, pre-release, tag v5.0.3.13-rc20)
+
+5.0.3.13-rc19 plus P29. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.16 loaded: `UpCall6`, `MWCModes`, `Stage2`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Hardened: a GPU wait forwarded from another core no longer touches core 0's threads** (P29). UnixLib's UpCall 6 handler now passes such a wait on before looking at anything. This is a likely contributor to a crash seen once in 0 A.D. with Mesa's GL thread on a worker core, though that crash isn't reproduced.
+
+## 5.0.3.13-rc19 (2026-12-03, pre-release, tag v5.0.3.13-rc19)
+
+5.0.3.13-rc18 plus P28. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.14 loaded: `MWCModes` (with the new `slotgrow` and `sockerr` cases), `Stage2`, the fork and exit tests, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Fixed: a thread on another core whose `malloc` grew the wimpslot faulted on the new memory** (P28). Seen with riscos-mesa's GL thread on a worker core. UnixLib now asks MWC to map the new memory for the worker cores straight away.
+
 ## 5.0.3.13-rc18 (2026-12-02, pre-release, tag v5.0.3.13-rc18)
 
 5.0.3.13-rc17 plus P27. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.14 loaded: `Stage2`, the fork and exit tests, `MWCModes`, `MWCRun`, `UpCall6`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
