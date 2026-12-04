@@ -6465,10 +6465,10 @@ index 00000000..c8d378ac
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
 new file mode 100644
-index 00000000..c9712c36
+index 00000000..06b78652
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
-@@ -0,0 +1,1735 @@
+@@ -0,0 +1,1753 @@
 +/* 2026 (P17): threads on the other cores (MWC), gate 5: running them.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -6613,9 +6613,27 @@ index 00000000..c9712c36
 +    }
 +  if (trace_state != 2 || __ul_mwc_thread () != NULL)
 +    return;
-+  char line[96];
++  char line[112];
 +  int n = 0;
-+  while (*what && n < 60)
++  /* 2026 (P32): which task, as several programs (or one program's
++     tasks, as Strada's) can share the trace file: "t" and the low 16 bits
++     of the Wimp task handle paged in, else "p" and UnixLib's pid.  */
++  {
++    unsigned int id = 0;
++    char kind = 't';
++    if (_swix (Wimp_ReadSysInfo, _IN(0) | _OUT(0), 5, &id) != NULL
++	|| id == 0)
++      {
++	kind = 'p';
++	id = __ul_global.sulproc != NULL
++	     ? (unsigned int) __ul_global.sulproc->pid : 0;
++      }
++    line[n++] = kind;
++    for (int i = 0; i < 4; i++)
++      line[n++] = "0123456789ABCDEF"[(id >> (12 - 4 * i)) & 15];
++    line[n++] = ' ';
++  }
++  while (*what && n < 66)
 +    line[n++] = *what++;
 +  unsigned int v[2] = { a, b };
 +  for (int k = 0; k < 2; k++)
@@ -13387,10 +13405,20 @@ index 46a40ba1..c2279722 100644
  /*
     There is exactly one instance of this struct in this malloc.
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
-index 79e92bd8..5b53d27a 100644
+index 79e92bd8..af7d2695 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
-@@ -79,11 +79,28 @@ __cxa_atexit(void (*destructor)(void *),
+@@ -16,6 +16,9 @@
+ #endif
+ 
+ #include <internal/linklist.h>
++#if defined (__ARM_EABI__) && !defined (__TARGET_SCL__)
++#include <internal/mwc.h>
++#endif
+ 
+ typedef struct atexit_entry
+ {
+@@ -79,11 +82,28 @@ __cxa_atexit(void (*destructor)(void *),
  void
  __cxa_finalize(void *dso_handle)
  {
@@ -13421,7 +13449,7 @@ index 79e92bd8..5b53d27a 100644
  
    /* __cxa_atexit adds handlers to the front of the list, so running through
     * it forwards here means that we process the handlers in reverse order as
-@@ -96,10 +113,16 @@ __cxa_finalize(void *dso_handle)
+@@ -96,10 +116,29 @@ __cxa_finalize(void *dso_handle)
     */
    while (entry)
      {
@@ -13439,10 +13467,23 @@ index 79e92bd8..5b53d27a 100644
 +
 +      if (call)
 +	{
++#if defined (__ARM_EABI__) && !defined (__TARGET_SCL__)
++	  /* 2026 (P32): during an exit, name each handler before it runs
++	     (UnixLib$MWCTrace), so a program that stops in one shows which
++	     (Strada's close lock, 4 Dec).  */
++	  static unsigned int traced;
++	  if (dso_handle == NULL && __ul_exit_begun && traced < 256)
++	    {
++	      traced++;
++	      __ul_mwc_trace ("exit: atexit handler (function, argument)",
++			      (unsigned int) entry->func,
++			      (unsigned int) entry->arg);
++	    }
++#endif
  #ifndef __TARGET_SCL__
  	  __funcall ((*entry->func), (entry->arg));
  #else
-@@ -108,6 +131,8 @@ __cxa_finalize(void *dso_handle)
+@@ -108,6 +147,8 @@ __cxa_finalize(void *dso_handle)
  	}
        entry = next;
      }
@@ -13451,7 +13492,7 @@ index 79e92bd8..5b53d27a 100644
  }
  
  #ifndef __TARGET_SCL__
-@@ -117,3 +142,42 @@ atexit (void (*atexit_function) (void))
+@@ -117,3 +158,48 @@ atexit (void (*atexit_function) (void))
    return __cxa_atexit ((void (*) (void *))atexit_function, NULL, NULL);
  }
  #endif
@@ -13479,7 +13520,13 @@ index 79e92bd8..5b53d27a 100644
 +      void (*fn) (void) = *--p;
 +
 +      if (fn != NULL && fn != (void (*) (void)) -1)
-+	fn ();
++	{
++	  /* (P32) As the atexit handlers.  */
++	  __ul_mwc_trace ("exit: .fini_array entry (function, index)",
++			  (unsigned int) fn,
++			  (unsigned int) (p - fini_array_start));
++	  fn ();
++	}
 +    }
 +}
 +
@@ -20962,7 +21009,7 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..fc3ea1ec 100644
+index 7f47f19a..bebe1d16 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -16,6 +16,7 @@
@@ -21112,7 +21159,7 @@ index 7f47f19a..fc3ea1ec 100644
  #ifdef DEBUG
    debug_printf ("-- __unixinit: new process\n");
  #endif
-@@ -336,12 +431,27 @@ __unixinit (void)
+@@ -336,12 +431,48 @@ __unixinit (void)
  void
  exit (int status)
  {
@@ -21127,6 +21174,27 @@ index 7f47f19a..fc3ea1ec 100644
 +  __ul_mwc_trace ("exit: atexit and destructors", status,
 +		  (unsigned int) __pthread_running_thread);
 +#endif
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  /* 2026 (P33): an experiment for Strada's close lock (4 Dec), opt-in:
++     with UnixLib$ExitTicker set to 0, the thread ticker (and its Wimp
++     filters and UpCall 6 handler) stops here, before the atexit handlers
++     and destructors run, instead of at the end of the exit.  Threads
++     then switch only when one waits or yields; a handler that busy-waits
++     for another thread without yielding would hang.  */
++  {
++    char v[4];
++    int len = 0;
++    if (__ul_global.pthread_system_running && __pthread_ticker_owner ()
++	&& _swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$ExitTicker",
++		  v, sizeof (v) - 1, 0, 3, &len) == NULL
++	&& len == 1 && v[0] == '0')
++      {
++	__pthread_stop_ticker ();
++	__ul_mwc_trace ("exit: ticker stopped before the atexit handlers",
++			0, 0);
++      }
++  }
++#endif
    /* Execute atexit functions in the reverse order of their
       registration.
       Although this accesses globals, we don't want to disable threads
@@ -21140,7 +21208,7 @@ index 7f47f19a..fc3ea1ec 100644
  
    _Exit (status);
  }
-@@ -351,41 +461,295 @@ exit (int status)
+@@ -351,41 +482,295 @@ exit (int status)
  void
  _Exit (int status)
  {
@@ -21161,14 +21229,10 @@ index 7f47f19a..fc3ea1ec 100644
 +     exit (128) reported success.  What RISC OS itself is given (where
 +     128-255 mean a death by signal) is limited in __exit_status.  */
 +  status = status & 0xff;
- 
--  /* Only return codes between 0 and 127 are valid.  128 to 255 are
--     reserved for the run-time library internals.  */
--  status = status & 0x7f;
++
 +  __exit_status (__W_EXITCODE (status, 0));
 +}
- 
--  _exit (__W_EXITCODE (status, 0));
++
 +/* POSIX _exit: 'status' is a plain exit code, as for exit().
 +   2026: in GCCSDK UnixLib _exit itself took a wait status
 +   (<sys/wait.h> encoding), so a program's _exit(1) was reported to its
@@ -21302,13 +21366,17 @@ index 7f47f19a..fc3ea1ec 100644
 +
 +  __exit_status (__W_EXITCODE (0, SIGKILL));
 +}
-+
+ 
+-  /* Only return codes between 0 and 127 are valid.  128 to 255 are
+-     reserved for the run-time library internals.  */
+-  status = status & 0x7f;
 +/* W35: functions to call however the program ends (see
 +   <unixlib/local.h>).  */
 +#define AT_ANY_EXIT_MAX 8
 +static void (*at_any_exit[AT_ANY_EXIT_MAX]) (void);
 +static int at_any_exit_count;
-+
+ 
+-  _exit (__W_EXITCODE (status, 0));
 +int
 +__unixlib_at_any_exit (void (*fn) (void))
 +{
@@ -21444,7 +21512,7 @@ index 7f47f19a..fc3ea1ec 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +787,10 @@ _exit (int return_code)
+@@ -423,6 +808,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -21455,7 +21523,7 @@ index 7f47f19a..fc3ea1ec 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -432,15 +800,54 @@ _exit (int return_code)
+@@ -432,15 +821,54 @@ _exit (int return_code)
    /* Re-enable Escape (in case SIGINT handler fired in ttyicanon) */
    if (!gbl->escape_disabled)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);

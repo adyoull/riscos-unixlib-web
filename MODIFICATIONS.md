@@ -1857,6 +1857,38 @@ So the exit had been switched away from, and a fault had happened on core 0. Two
 - **`stg2test exitmap` (new):** its atexit handler munmaps two 1 MB mappings, and the trace shows both and "2, &200000".
 - **The rest:** `Stage2`, `UpCall6` (with `fwd`), `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
 
+### P32. The exit trace names each atexit handler, destructor and .fini_array entry, and which task (`stdlib/atexit.c`, `pthread/mwcrun.c`) - commit `eed98c1`
+
+**Why.** Strada's 18:07 close lock happened with no worker threads (`Multicore/handoffs/2026-12-04-strada-multicore-unixlib-lock-1807-workers-off-in-destructors.md`):
+- **Where it stopped:** one task's trace ended inside its atexit handlers and C++ static destructors, before "done".
+- **Where core 0 was:** Multicore's watchdog put it in the kernel's page-remap cache and TLB maintenance.
+- **The ask:** name each handler as it runs. Several tasks also wrote to one trace file, and nothing said which line was whose.
+
+**Change.**
+- **`__cxa_finalize`:** during an exit (P31's flag, called for the whole program), it traces "exit: atexit handler (function, argument)" before each call, up to 256. That covers `atexit` functions and the C++ static destructors registered through `__cxa_atexit`.
+- **The `.fini_array` runner:** it traces "exit: .fini_array entry (function, index)".
+- **Every trace line now starts with whose it is:**
+  - **`t` and the low 16 bits of the Wimp task handle paged in** (`Wimp_ReadSysInfo 5`);
+  - **or `p` and UnixLib's pid,** when there's no task: after `Wimp_CloseDown`, or a command-line program.
+- **Map the function addresses with the program's link map,** adding its load offset if it is relocated.
+
+**Verification.** Pi 4, MWC 0.30:
+- **`stg2test exitmap` with the trace:** the trace names the program's three atexit functions, including the test's own handler, and its `.fini_array` entry. Lines carry `t3A0C` until the handler's `Wimp_CloseDown`, then `p3295`.
+- **The rest:** `Stage2`, `UpCall6` (with `fwd`), `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+### P33. `UnixLib$ExitTicker=0` stops the thread ticker before the atexit handlers (`unix/unix.c`) - commit `7f171ff`
+
+**Why.** At Strada's 18:07 close lock, the frames at &206B06A0/&206B06E8 on core 0's SVC stack were PThreadTicker's OS_CallEvery handler (`OS_SetCallBack`, `OS_ChangeEnvironment 16`). Core 0 was in the kernel's page-remap maintenance while a task ran its atexit handlers (`Web Browser/handoffs/2026-12-04-strada-multicore-unixlib-206b06a0-is-pthreadticker.md`). Strada asked whether the ticker still runs and switches threads during the handlers. It does: it's only stopped at the end of the exit (`__pthread_prog_fini`).
+
+**Change.** An opt-in experiment. With `UnixLib$ExitTicker` set to `0`, `exit ()` stops the ticker before the atexit handlers and destructors run (`__pthread_stop_ticker`: OS_CallEvery, the Wimp filters, the UpCall 6 handler), and traces "exit: ticker stopped before the atexit handlers".
+- **What changes for the handlers:** threads then switch only when one waits or yields. A handler that busy-waits for another thread without yielding would hang.
+- **Without the variable:** nothing changes.
+
+**Verification.** Pi 4, MWC 0.30:
+- **With the variable:** `stg2test exitmap` and `exitfn` run with it set end with rc 3, with the trace line.
+- **The rest:** `Stage2`, `UpCall6`, `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+- **A test-harness hang seen once:** in an earlier attempt of the same run, one `stg2test exitmap` without the variable didn't come back after its atexit handlers, holding its output file open. Run alone three times it passed, and so did the full run afterwards.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.
