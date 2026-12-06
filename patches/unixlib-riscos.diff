@@ -894,10 +894,10 @@ index 00000000..f9d077a9
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h
 new file mode 100644
-index 00000000..7c669fc4
+index 00000000..53d853ac
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,184 @@
 +/* 2026 (P14): MWC (MultiWorkerCores), the Multicore project's module that
 +   runs threads on the other cores.  Its interface: Multicore/mwc/
 +   INTERFACE.md (level 1).  Copyright (c) 2026 UnixLib Developers.  */
@@ -1046,6 +1046,10 @@ index 00000000..7c669fc4
 +extern int __ul_mwc_thread_registers (pthread_t thread, int *regs);
 +extern void __ul_mwc_suspend_core0 (pthread_t thread);
 +extern int __ul_mwc_aux_self (void);
++
++/* 2026 (P39): give an ended aux thread's malloc cache back to the heap
++   (stdlib/alloc.c).  Call with malloc's lock held.  */
++extern void __ul_tcache_release_unlocked (pthread_t __t);
 +extern int __ul_mwc_owner_gone (pthread_t thread);
 +
 +/* P21: for the UpCall 6 handler (pthread/upcall6.c).  */
@@ -1918,7 +1922,7 @@ index 00000000..3aec8d6e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61e..6e82ab98 100644
+index eed3e61e..530fe17a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -101,6 +101,16 @@ struct __pthread_thread
@@ -1938,7 +1942,7 @@ index eed3e61e..6e82ab98 100644
  
    __sigset_t blocked; /* Signal mask for this thread. */
    __sigset_t pending; /* Pending signals for this thread */
-@@ -108,10 +118,86 @@ struct __pthread_thread
+@@ -108,10 +118,95 @@ struct __pthread_thread
  
    /* Human readable name of thread.  */
    char name[PTHREAD_MAX_NAMELEN_NP];
@@ -1989,10 +1993,19 @@ index eed3e61e..6e82ab98 100644
 +  /* 2026 (P22): MWC's saved context (r0-r15 first) while this aux thread
 +     is suspended (pthread_suspend_thread); NULL otherwise.  At the end.  */
 +  const unsigned int *mwc_ctx;
++
++  /* 2026 (P39): this aux thread's cache of small freed blocks
++     (stdlib/alloc.c), or NULL.  Only the thread itself uses it; given
++     back to the heap when the thread's node is freed.  At the end.  */
++  struct __ul_tcache *mwc_tcache;
  };
  
  extern pthread_t __pthread_running_thread; /* Currently running thread */
  
++/* 2026 (P41): the core-0 thread running exit (), from the start of the
++   exit, or NULL.  The switcher doesn't preempt it (unix/unix.c).  */
++extern struct __pthread_thread *__ul_exit_thread;
++
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__) \
 +    && !defined(__UL_RAW_RUNNING_THREAD)
 +/* 2026 (P17): library code reads "the running thread" through this, so a
@@ -2025,7 +2038,7 @@ index eed3e61e..6e82ab98 100644
  /* Print lots of general debugging info */
  /*#define PTHREAD_DEBUG*/
  /* Print debug info for the context switcher */
-@@ -180,10 +266,57 @@ struct __pthread_callevery_block
+@@ -180,10 +275,57 @@ struct __pthread_callevery_block
    volatile int pthread_callback_semaphore; /* Prevent a callback being set
      whilst servicing another callback.  */
    char filter_name[20];
@@ -2083,7 +2096,7 @@ index eed3e61e..6e82ab98 100644
  /* Called once early in program initialisation */
  extern void __pthread_prog_init (void);
  
-@@ -216,6 +349,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
+@@ -216,6 +358,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
  
@@ -2435,10 +2448,10 @@ index 7d5e3e97..7719f890 100644
  
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h
-index 81bf3f80..3d262f60 100644
+index 81bf3f80..88437561 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h
-@@ -16,6 +16,14 @@ __BEGIN_DECLS
+@@ -16,6 +16,23 @@ __BEGIN_DECLS
  extern void __unlinksuffix (char *__file);
  
  extern void *__internal_sbrk (int __incr);
@@ -2450,6 +2463,15 @@ index 81bf3f80..3d262f60 100644
 +extern void __dynamic_area_extra_exit (void);
 +/* 2026: will __internal_sbrk (INCR) start a new heap area?  */
 +extern int __heap_needs_new_area (int __incr);
++/* 2026 (P37): large malloc blocks in dynamic areas of their own
++   (sys/brk.c).  The threshold in bytes (0: off), map ((void *) -1 if it
++   can't), unmap (0 or -1), resize in place ((void *) -1 if it can't),
++   and the number of such blocks now.  */
++extern unsigned int __heap_big_threshold (void);
++extern void *__heap_big_map (unsigned int __size);
++extern int __heap_big_unmap (void *__addr);
++extern void *__heap_big_remap (void *__addr, unsigned int __new_size);
++extern int __heap_big_blocks;
  
  __END_DECLS
  
@@ -4466,7 +4488,7 @@ index fada8430..ee09ebb9 100644
 -
  	.end
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s
-index 5fabf36a..470fa63b 100644
+index 5fabf36a..8bf05f4e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s
 @@ -20,6 +20,16 @@
@@ -4521,7 +4543,7 @@ index 5fabf36a..470fa63b 100644
  #if __UNIXLIB_PARANOID
  semazero:
  	.asciz	"__pthread_enable_ints called with semaphore already 0 or lower"
-@@ -92,6 +116,24 @@ __pthread_protect_unsafe:
+@@ -92,6 +116,25 @@ __pthread_protect_unsafe:
  
  	LDR	a4, .L2				@ =__ul_global
   PICEQ "LDR	a4, [a1, a4]"
@@ -4536,6 +4558,7 @@ index 5fabf36a..470fa63b 100644
 +	TEQ	a2, #0
 +	BEQ	2f
 +	STMFD	sp!, {a4, lr}
++	MOV	a1, lr			@ (P42) the caller, for UnixLib$LockStats
 +	BL	__ul_bkl_protect_slow
 +	LDMFD	sp!, {a4, lr}
 +	TEQ	a1, #0
@@ -4546,7 +4569,7 @@ index 5fabf36a..470fa63b 100644
  	LDR	ip, [a4, #GBL_PTH_CALLEVERY_RMA]
  #ifdef __ARM_EABI__
  	ADD	a1, ip, #PTHREAD_CALLEVERY_RMA_WORKSEMAPHORE
-@@ -154,6 +196,9 @@ __pthread_protect_unsafe:
+@@ -154,6 +197,9 @@ __pthread_protect_unsafe:
  	MOV	pc, lr
  .L2:
  	WORD	__ul_global
@@ -4556,7 +4579,7 @@ index 5fabf36a..470fa63b 100644
  
  #if __UNIXLIB_PARANOID
  noframe:
-@@ -181,6 +226,30 @@ __pthread_unprotect_unsafe:
+@@ -181,6 +227,30 @@ __pthread_unprotect_unsafe:
  	BEQ	__pthread_fatal_error
  	MOV	a3, #0
  	STR	a3, [ip, #GBL_PTH_RETURN_ADDRESS]
@@ -4587,7 +4610,7 @@ index 5fabf36a..470fa63b 100644
  #endif
  
  	@ Last use of ip as __ul_global before loading it as pthread_callevery_rma pointer
-@@ -208,11 +277,15 @@ __pthread_unprotect_unsafe:
+@@ -208,11 +278,15 @@ __pthread_unprotect_unsafe:
  	@ A callback occured whilst ints were disabled, so yield to
  	@ avoid hogging the processor.  We need to protect a1 and a2 here
  	@ as these can contain the return data from a function.
@@ -5142,7 +5165,7 @@ index dc805261..ecaf435c 100644
  
    cond->waiting = NULL;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-index 43431904..29eaf809 100644
+index 43431904..41e891ce 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 @@ -2,7 +2,14 @@
@@ -5359,7 +5382,7 @@ index 43431904..29eaf809 100644
  /* Round robin scheduler.
     Occurs under a callback from the call_every interrupt.  */
  void
-@@ -89,6 +262,67 @@ __pthread_context_switch (void)
+@@ -89,6 +262,78 @@ __pthread_context_switch (void)
    __pthread_running_thread->thread_errno = errno;
  #endif
  
@@ -5375,6 +5398,17 @@ index 43431904..29eaf809 100644
 +    if ((++switches & 63) == 0)
 +      __pthread_ticker_recheck ();
 +  }
++
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  /* 2026 (P41): not away from a thread running exit () that can go on
++     (unix/unix.c); a wait still lets the others run.  */
++  {
++    pthread_t x = __ul_exit_thread;
++    if (x != NULL && x == __pthread_running_thread
++	&& x->state == STATE_RUNNING && !x->suspended)
++      return;
++  }
++#endif
 +
 +  /* 2026 (P17): with threads on other cores, freeing idle threads and
 +     timing out condition waits change what they share (the heap,
@@ -5427,7 +5461,7 @@ index 43431904..29eaf809 100644
    pthread_t next = __pthread_running_thread->next;
  
    /* Loop around the list looking for a thread that is running.  */
-@@ -113,7 +347,9 @@ __pthread_context_switch (void)
+@@ -113,7 +358,9 @@ __pthread_context_switch (void)
        next = __pthread_running_thread->next;
  
        /* Free up any idle threads that are found */
@@ -5438,7 +5472,7 @@ index 43431904..29eaf809 100644
          {
            if (__pthread_thread_list->state == STATE_IDLE)
              {
-@@ -130,16 +366,34 @@ __pthread_context_switch (void)
+@@ -130,16 +377,34 @@ __pthread_context_switch (void)
            next = __pthread_running_thread->next;
          }
  
@@ -5475,7 +5509,7 @@ index 43431904..29eaf809 100644
                __pthread_running_thread->state = STATE_RUNNING;
  
                /* Remove this thread from the list of threads waiting on the
-@@ -157,6 +411,9 @@ __pthread_context_switch (void)
+@@ -157,6 +422,9 @@ __pthread_context_switch (void)
                    if (thread->nextwait)
                      thread->nextwait = thread->nextwait->nextwait;
                  }
@@ -5485,7 +5519,7 @@ index 43431904..29eaf809 100644
              }
          }
  #ifdef PTHREAD_DEBUG_CONTEXT
-@@ -165,7 +422,15 @@ __pthread_context_switch (void)
+@@ -165,7 +433,15 @@ __pthread_context_switch (void)
  #endif
  
      }
@@ -6465,10 +6499,10 @@ index 00000000..c8d378ac
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
 new file mode 100644
-index 00000000..06b78652
+index 00000000..23e27c4b
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
-@@ -0,0 +1,1753 @@
+@@ -0,0 +1,1942 @@
 +/* 2026 (P17): threads on the other cores (MWC), gate 5: running them.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -6933,34 +6967,58 @@ index 00000000..06b78652
 +    bkl_release ();
 +}
 +
-+static void
++/* (P36) About 10-20 us of spinning on a Pi 4 before an aux thread sleeps
++   on the big lock.  */
++#define BKL_AUX_SPINS 4000
++
++/* Takes the lock for SELF; returns how many times it slept for it
++   (P42), or -1 if SELF already held it.  */
++static int
 +bkl_lock_aux (pthread_t self)
 +{
 +  unsigned int me = (unsigned int) self;
++  int sleeps = 0;
 +  if (bkl.owner == me)
 +    {
 +      bkl.count++;
-+      return;
++      return -1;
 +    }
-+  for (unsigned int spins = 0;; spins++)
++  /* 2026 (P36): spin for a few microseconds before sleeping, reading the
++     word (no store, so the line isn't fought over) and trying only when
++     it's free; and spin again after each wake.  It spun 100 "yield"s
++     (well under a microsecond) once, then slept on every later try: with
++     four threads calling malloc (a sub-microsecond hold), almost every
++     call ended in a futex sleep and wake (CuraEngine, 5 Dec: 1.1 million
++     a slice, 4 threads slower per item than 1).  When core 0 holds the
++     lock it may be descheduled, so sleep sooner then.  */
++  unsigned int spins = 0;
++  for (;;)
 +    {
 +      unsigned int expected = 0;
 +      if (__atomic_compare_exchange_n (&bkl.owner, &expected, me, 0,
 +				       __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
 +	{
 +	  bkl.count = 1;
-+	  return;
++	  return sleeps;
 +	}
-+      if (spins < 100)
++      unsigned int limit = expected == BKL_CORE0 ? 100 : BKL_AUX_SPINS;
++      while (spins < limit
++	     && __atomic_load_n (&bkl.owner, __ATOMIC_RELAXED) != 0)
 +	{
 +	  __asm__ volatile ("yield" ::: "memory");
-+	  continue;
++	  spins++;
 +	}
++      if (spins < limit)
++	continue;		/* it's free: try again */
 +      __atomic_fetch_add (&bkl.waiters, 1, __ATOMIC_SEQ_CST);
 +      unsigned int v = __atomic_load_n (&bkl.owner, __ATOMIC_SEQ_CST);
 +      if (v != 0)
-+	(void) futex_wait (&bkl.owner, (int) v, 0, 0);
++	{
++	  (void) futex_wait (&bkl.owner, (int) v, 0, 0);
++	  sleeps++;
++	}
 +      __atomic_fetch_sub (&bkl.waiters, 1, __ATOMIC_SEQ_CST);
++      spins = 0;
 +    }
 +}
 +
@@ -6971,6 +7029,156 @@ index 00000000..06b78652
 +    return;
 +  if (--bkl.count == 0)
 +    bkl_release ();
++}
++
++/* 2026 (P42): with UnixLib$LockStats naming a file, count the big lock's
++   outermost takings by aux threads by the code that took it (the caller
++   of __pthread_disable_ints or of a PTHREAD_UNSAFE function's
++   protection), with the times each had to sleep for it, and write the
++   busiest to the file at exit (__ul_lock_stats_write, with the malloc
++   cache's counts).  Updated with the lock held.  For finding which
++   library calls threads on other cores still queue for (CuraEngine,
++   5 Dec).  */
++#define LS_SLOTS 128
++static int ls_state;		/* 0 not read, 1 off, 2 on */
++static char ls_file[200];
++static struct { unsigned int caller, count, sleeps; } ls_tab[LS_SLOTS];
++static unsigned int ls_total, ls_sleeps, ls_lost;
++
++int __ul_lock_stats_on;		/* read by the malloc cache (stdlib/alloc.c) */
++
++static void
++ls_read (void)
++{
++  int len = 0;
++  ls_state = 1;
++  if (_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$LockStats",
++	     ls_file, sizeof (ls_file) - 1, 0, 3, &len) == NULL
++      && len > 0 && len < (int) sizeof (ls_file))
++    {
++      ls_file[len] = '\0';
++      ls_state = 2;
++      __ul_lock_stats_on = 1;
++    }
++}
++
++static void
++ls_note (unsigned int caller, int sleeps)
++{
++  if (sleeps < 0)
++    return;			/* not the outermost taking */
++  ls_total++;
++  ls_sleeps += sleeps;
++  unsigned int h = (caller >> 2) % LS_SLOTS;
++  for (int i = 0; i < LS_SLOTS; i++, h = (h + 1) % LS_SLOTS)
++    if (ls_tab[h].caller == caller || ls_tab[h].caller == 0)
++      {
++	ls_tab[h].caller = caller;
++	ls_tab[h].count++;
++	ls_tab[h].sleeps += sleeps;
++	return;
++      }
++  ls_lost++;
++}
++
++static void
++ls_put (int fh, unsigned int *pos, const char *text)
++{
++  int n = 0;
++  while (text[n])
++    n++;
++  (void) _swix (OS_GBPB, _INR(0,4), 1, fh, text, n, *pos);
++  *pos += n;
++}
++
++static char *
++ls_hex (char *p, unsigned int v)
++{
++  *p++ = '&';
++  for (int i = 0; i < 8; i++)
++    *p++ = "0123456789ABCDEF"[(v >> (28 - 4 * i)) & 15];
++  return p;
++}
++
++static char *
++ls_dec (char *p, unsigned int v)
++{
++  char d[12];
++  int m = 0;
++  do
++    d[m++] = '0' + v % 10;
++  while ((v /= 10) != 0);
++  while (m)
++    *p++ = d[--m];
++  return p;
++}
++
++/* At exit (pthread/pthinit.c), with the file SWIs (no stdio, no heap).  */
++void
++__ul_lock_stats_write (void)
++{
++  extern void __ul_tcache_stats (unsigned int *out);
++  if (ls_state != 2)
++    return;
++  int fh = 0;
++  unsigned int ext = 0;
++  if (_swix (OS_Find, _INR(0,1) | _OUT(0), 0xCC, ls_file, &fh) != NULL
++      || fh == 0)
++    if (_swix (OS_Find, _INR(0,1) | _OUT(0), 0x8C, ls_file, &fh) != NULL
++	|| fh == 0)
++      return;
++  (void) _swix (OS_Args, _INR(0,1) | _OUT(2), 2, fh, &ext);
++  char line[160], *p;
++  unsigned int tc[7];
++  __ul_tcache_stats (tc);
++  p = line;
++  for (const char *t = "lockstats: aux takings "; *t; t++) *p++ = *t;
++  p = ls_dec (p, ls_total);
++  for (const char *t = ", slept "; *t; t++) *p++ = *t;
++  p = ls_dec (p, ls_sleeps);
++  for (const char *t = ", callers not counted "; *t; t++) *p++ = *t;
++  p = ls_dec (p, ls_lost);
++  *p++ = '\n';
++  *p = '\0';
++  ls_put (fh, &ext, line);
++  static const char *const tcn[7] = { "hits", "misses", "kept",
++				      "full", "too big", "mmapped",
++				      "given back" };
++  p = line;
++  for (const char *t = "malloc cache:"; *t; t++) *p++ = *t;
++  for (int i = 0; i < 7; i++)
++    {
++      *p++ = ' ';
++      for (const char *t = tcn[i]; *t; t++) *p++ = *t;
++      *p++ = ' ';
++      p = ls_dec (p, tc[i]);
++    }
++  *p++ = '\n';
++  *p = '\0';
++  ls_put (fh, &ext, line);
++  /* The busiest 40 callers, most first.  */
++  for (int k = 0; k < 40; k++)
++    {
++      int best = -1;
++      for (int i = 0; i < LS_SLOTS; i++)
++	if (ls_tab[i].count != 0
++	    && (best < 0 || ls_tab[i].count > ls_tab[best].count))
++	  best = i;
++      if (best < 0)
++	break;
++      p = line;
++      for (const char *t = "  caller "; *t; t++) *p++ = *t;
++      p = ls_hex (p, ls_tab[best].caller);
++      for (const char *t = " takings "; *t; t++) *p++ = *t;
++      p = ls_dec (p, ls_tab[best].count);
++      for (const char *t = " slept "; *t; t++) *p++ = *t;
++      p = ls_dec (p, ls_tab[best].sleeps);
++      *p++ = '\n';
++      *p = '\0';
++      ls_put (fh, &ext, line);
++      ls_tab[best].count = 0;
++    }
++  (void) _swix (OS_Find, _INR(0,1), 0, fh);
 +}
 +
 +/* From __pthread_disable_ints and friends (_ints.s) once __ul_mwc_on is
@@ -6984,7 +7192,14 @@ index 00000000..06b78652
 +  pthread_t aux = aux_self ();
 +  if (aux)
 +    {
-+      bkl_lock_aux (aux);
++      int sl = bkl_lock_aux (aux);
++      if (ls_state != 1)
++	{
++	  if (ls_state == 0)
++	    ls_read ();
++	  if (ls_state == 2)
++	    ls_note ((unsigned int) __builtin_return_address (0), sl);
++	}
 +      return;
 +    }
 +  int sem = __atomic_add_fetch (work_semaphore (), 1, __ATOMIC_RELAXED);
@@ -7010,14 +7225,21 @@ index 00000000..06b78652
 +/* 1 if this is the outermost hold: _ints.s then diverts the caller's
 +   return to __pthread_unprotect_unsafe.  */
 +int
-+__ul_bkl_protect_slow (void)
++__ul_bkl_protect_slow (unsigned int caller)
 +{
 +  pthread_t aux = aux_self ();
 +  if (aux)
 +    {
 +      if (bkl.owner == (unsigned int) aux)
 +	return 0;
-+      bkl_lock_aux (aux);
++      int sl = bkl_lock_aux (aux);
++      if (ls_state != 1)
++	{
++	  if (ls_state == 0)
++	    ls_read ();
++	  if (ls_state == 2)
++	    ls_note (caller, sl);
++	}
 +      return 1;
 +    }
 +  int zero = 0;
@@ -7408,6 +7630,7 @@ index 00000000..06b78652
 +  aux_unlink (t);
 +  t->magic = 0;
 +  t->mwc_aux = 0;
++  __ul_tcache_release_unlocked (t);	/* (P39) */
 +  free_unlocked (__ul_global.malloc_state, t);
 +  __pthread_enable_ints ();
 +}
@@ -8223,7 +8446,7 @@ index 00000000..06b78652
 +	 && !__ul_mwc_on;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
-index 37f75aa7..cf2e90cc 100644
+index 37f75aa7..8c55b3ea 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 @@ -12,6 +12,12 @@
@@ -8239,7 +8462,7 @@ index 37f75aa7..cf2e90cc 100644
  
  /* #define DEBUG_PTHREAD */
  #ifdef DEBUG_PTHREAD
-@@ -69,13 +75,34 @@ __pthread_new_node (pthread_t node)
+@@ -69,13 +75,35 @@ __pthread_new_node (pthread_t node)
    node->next = NULL;
    node->stack = NULL;
    node->keys = NULL;
@@ -8258,6 +8481,7 @@ index 37f75aa7..cf2e90cc 100644
 +  node->upcall_word = NULL;
 +  node->upcall_until = 0;
 +  node->mwc_ctx = NULL;
++  node->mwc_tcache = NULL;
    node->cleanupfns = NULL;
    node->state = STATE_RUNNING;
 +  /* 2026: these were left uninitialised, so pthread_getschedparam
@@ -8274,7 +8498,7 @@ index 37f75aa7..cf2e90cc 100644
    node->joined = NULL;
    node->ret = NULL;
    node->mutex = NULL;
-@@ -137,19 +164,26 @@ __pthread_new_stack (pthread_t thread)
+@@ -137,19 +165,26 @@ __pthread_new_stack (pthread_t thread)
      }
  
    sprintf(stack_name + strlen (stack_name), ":pthr:%X", thread);
@@ -8752,7 +8976,7 @@ index 00000000..62b2aa7e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 94574945..063c9c64 100644
+index 94574945..2df6672c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -2,6 +2,9 @@
@@ -8861,16 +9085,16 @@ index 94574945..063c9c64 100644
 -  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_STACK, fp, &thread->stack);
 +  unsigned stack_top;
 +  size_t guard;
- 
--  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_BOUNDS, thread->stack, &stack_base);
--  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2), ARMEABISUPPORT_STACKOP_GET_SIZE, thread->stack, &thread->stack_size, &guard_size);
++
 +  thread->stack = __unixlib_stack_find (fp);
 +  __unixlib_stack_bounds (thread->stack, &stack_base, &stack_top);
 +  __unixlib_stack_size (thread->stack, &thread->stack_size, &guard);
 +  (void) stack; (void) guard_size;
 +#endif
 +}
-+
+ 
+-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_BOUNDS, thread->stack, &stack_base);
+-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2), ARMEABISUPPORT_STACKOP_GET_SIZE, thread->stack, &thread->stack_size, &guard_size);
 +/* 2026: make the running thread's VFP context active now (not lazily).
 +   For a program to call straight after Wimp_Poll, Wimp_PollIdle or
 +   Wimp_StartTask returns, before any floating point, if that code may be
@@ -8944,7 +9168,7 @@ index 94574945..063c9c64 100644
  void attribute_hidden
  __pthread_prog_fini (void)
  {
-@@ -83,12 +213,42 @@ __pthread_prog_fini (void)
+@@ -83,12 +213,48 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  
@@ -8974,6 +9198,12 @@ index 94574945..063c9c64 100644
 +  __unixlib_exit_trace ("  fini: stats", gbl->pthread_system_running);
 +  __pthread_ticker_write_stats ();
 +  __unixlib_exit_trace ("  fini: stats done", 0);
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  {
++    extern void __ul_lock_stats_write (void);
++    __ul_lock_stats_write ();	/* (P42) */
++  }
++#endif
 +
    /* pthread timers must be stopped */
    if (gbl->pthread_system_running)
@@ -8987,7 +9217,7 @@ index 94574945..063c9c64 100644
  
    /* Free the RMA block that was allocated in __pthread_prog_init */
    int regs[10];
-@@ -96,4 +256,5 @@ __pthread_prog_fini (void)
+@@ -96,4 +262,5 @@ __pthread_prog_fini (void)
    regs[0] = 7;
    regs[2] = (int) gbl->pthread_callevery_rma;
    __os_swi (OS_Module, regs);
@@ -12909,7 +13139,7 @@ index 1759e211..777f9240 100644
 -#endif
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c
-index 6bbaba53..fc9b66cc 100644
+index 6bbaba53..b6db6c65 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c
 @@ -77,6 +77,10 @@ fwrite (const void *data, size_t size, size_t count, FILE *stream)
@@ -12923,7 +13153,25 @@ index 6bbaba53..fc9b66cc 100644
  	      /* Increment the internal file offset.  */
  	      stream->__offset += bytes;
  	      total_bytes += bytes;
-@@ -172,6 +176,7 @@ fwrite (const void *data, size_t size, size_t count, FILE *stream)
+@@ -135,8 +139,16 @@ fwrite (const void *data, size_t size, size_t count, FILE *stream)
+ 
+ 	      to_write -= bytes;
+ 	      bytes = to_write;
++	      /* 2026 (P35): a write ending in \n flushes only a line
++		 buffered stream, or the standard streams (descriptors 0 to
++		 2: output redirected to a file still appears line by line,
++		 and isn't lost if the program then dies by a signal).  It
++		 used to flush every buffered stream, so a text file written
++		 a line at a time cost an OS_GBPB per line whatever its
++		 buffer (SolveSpace's StepConv, 5 Dec: 50,000 lines in 15 s).  */
+ 	      if (bytes != 0 /* line buffering and \n is not the last char to write.  */
+-		  || stream->fd != -1 && stream->o_ptr[-1] == '\n')
++		  || (stream->fd != -1 && stream->o_ptr[-1] == '\n'
++		      && (stream->__linebuf || (unsigned int) stream->fd <= 2)))
+ 		{
+ #ifdef DEBUG
+ 		  debug_printf (", flushing\n");
+@@ -172,6 +184,7 @@ fwrite (const void *data, size_t size, size_t count, FILE *stream)
  	      break;
  	    }
  	  to_write -= bytes;
@@ -13303,7 +13551,7 @@ index 7bb9f46c..d41061e9 100644
  			}
  			nread += p - buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-index 46a40ba1..c2279722 100644
+index 46a40ba1..48083774 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 @@ -52,6 +52,11 @@
@@ -13333,7 +13581,7 @@ index 46a40ba1..c2279722 100644
  #ifndef DEFAULT_MMAP_THRESHOLD
  #define DEFAULT_MMAP_THRESHOLD (256 * 1024)
  #endif
-@@ -1300,6 +1313,21 @@ void     public_mSTATs(void);
+@@ -1300,6 +1313,30 @@ void     public_mSTATs(void);
  
  #define M_MMAP_MAX             -4
  
@@ -13342,6 +13590,11 @@ index 46a40ba1..c2279722 100644
 +   and those were observed to leak (and not be released at program exit).
 +   Large blocks now come from the normal heap (the <prog>$Heap dynamic
 +   area), which UnixLib removes when the program exits.  */
++/* 2026 (P37): ... but with the heap in a dynamic area, a request of at
++   least __heap_big_threshold () bytes (16 MB) gets dynamic areas of its
++   own from UnixLib (sys/brk.c), removed by free () and at exit; not
++   ARMEABISupport's mmap.  Up to 32 such blocks at once.  If the areas
++   can't be made, the request comes from the heap as before.  */
 +#if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_MAX)
 +/* W42: -1 = decide at the first large request: when UnixLib's own mmap
 +   area is in use (sys/mman-pmp.c, W29), whose pages are given back by
@@ -13350,12 +13603,28 @@ index 46a40ba1..c2279722 100644
 +   areas never shrink); with ARMEABISupport's mmap (*Set UnixLib$MMap
 +   armeabi) they stay in the heap, as above.  */
 +#define DEFAULT_MMAP_MAX       (-1)
++/* web34: P37's areas for large blocks (UL_BIG_AREAS) are left off here:
++   W42 already maps large blocks (64 KB and over) through UnixLib's own
++   mmap areas, each big one in an area of its own, and given back when
++   freed.  */
 +#endif
 +
  #ifndef DEFAULT_MMAP_MAX
  #if HAVE_MMAP
  #define DEFAULT_MMAP_MAX       (65536)
-@@ -2406,6 +2434,8 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2019,6 +2056,11 @@ static __inline void malloc_init_state(mstate av)
+   av->top_pad        = DEFAULT_TOP_PAD;
+   av->n_mmaps_max    = DEFAULT_MMAP_MAX;
+   av->mmap_threshold = DEFAULT_MMAP_THRESHOLD;
++#ifdef UL_BIG_AREAS
++  av->mmap_threshold = __heap_big_threshold ();
++  if (av->mmap_threshold == 0)
++    av->n_mmaps_max = 0;
++#endif
+   av->trim_threshold = DEFAULT_TRIM_THRESHOLD;
+ 
+ #if MORECORE_CONTIGUOUS
+@@ -2406,6 +2448,8 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    CHUNK_SIZE_T    sum;            /* for updating stats */
  
    size_t          pagemask  = av->pagesize - 1;
@@ -13364,7 +13633,7 @@ index 46a40ba1..c2279722 100644
  
    /*
      If there is space available in fastbins, consolidate and retry
-@@ -2431,6 +2461,13 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2431,6 +2475,13 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
      rather than expanding top.
    */
  
@@ -13378,7 +13647,19 @@ index 46a40ba1..c2279722 100644
    if ((CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold) &&
        (av->n_mmaps < av->n_mmaps_max)) {
  
-@@ -2528,6 +2565,12 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2446,7 +2497,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+     /* Don't try if size wraps around 0 */
+     if ((CHUNK_SIZE_T)(size) > (CHUNK_SIZE_T)(nb)) {
+ 
++#ifdef UL_BIG_AREAS
++      mm = (char*)__heap_big_map(size);
++#else
+       mm = (char*)(MMAP(0, size, PROT_READ|PROT_WRITE, MAP_PRIVATE));
++#endif
+ 
+       if (mm != (char*)(MORECORE_FAILURE)) {
+ 
+@@ -2528,6 +2583,12 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    if (contiguous(av))
      size -= old_size;
  
@@ -13391,7 +13672,7 @@ index 46a40ba1..c2279722 100644
    /*
      Round to a multiple of page size.
      If MORECORE is not contiguous, this ensures that we only call it
-@@ -2544,8 +2587,20 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2544,8 +2605,20 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
      below even if we cannot call MORECORE.
    */
  
@@ -13413,7 +13694,7 @@ index 46a40ba1..c2279722 100644
  
    /*
      If have mmap, try using it as a backup when MORECORE fails or
-@@ -2557,7 +2612,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2557,7 +2630,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    */
  
  #if HAVE_MMAP
@@ -13426,7 +13707,7 @@ index 46a40ba1..c2279722 100644
  
      /* Cannot merge with old top, so add its size back in */
      if (contiguous(av))
-@@ -2768,6 +2827,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2768,6 +2845,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
        }
      }
  
@@ -13436,7 +13717,31 @@ index 46a40ba1..c2279722 100644
      /* Update statistics */
      sum = av->sbrked_mem;
      if (sum > (CHUNK_SIZE_T)(av->max_sbrked_mem))
-@@ -3905,6 +3967,14 @@ void *malloc_trim_unlocked (void *state, size_t pad)
+@@ -3358,7 +3438,11 @@ void free_unlocked (void *state, void * mem)
+       INTERNAL_SIZE_T offset = p->prev_size;
+       av->n_mmaps--;
+       av->mmapped_mem -= (size + offset);
++#ifdef UL_BIG_AREAS
++      ret = __heap_big_unmap((char*)p - offset);
++#else
+       ret = munmap((char*)p - offset, size + offset);
++#endif
+       /* munmap returns non-zero on failure */
+       assert(ret == 0);
+ #endif
+@@ -3645,7 +3729,11 @@ void *realloc_unlocked (void *state, void * oldmem, size_t bytes)
+     if (oldsize == newsize - offset)
+       return oldmem;
+ 
++#ifdef UL_BIG_AREAS
++    cp = (char*)__heap_big_remap((char*)oldp - offset, newsize);
++#else
+     cp = (char*)mremap((char*)oldp - offset, oldsize + offset, newsize, MREMAP_MAYMOVE);
++#endif
+ 
+     if (cp != (char*)MORECORE_FAILURE) {
+ 
+@@ -3905,6 +3993,285 @@ void *malloc_trim_unlocked (void *state, size_t pad)
  #endif
  }
  
@@ -13448,10 +13753,364 @@ index 46a40ba1..c2279722 100644
 +  ((mstate) state)->trim_threshold = (CHUNK_SIZE_T)(-1);
 +}
 +
++
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++/* 2026 (P39): a small cache of freed blocks for each thread on another
++   core (MWC aux threads), as glibc's tcache.
++
++   malloc's lock is UnixLib's big lock, so with several aux threads
++   calling malloc and free every call waited for the others: CuraEngine's
++   slicing loop (5 Dec) spent 4-5 times as long per allocation with 4
++   threads as with 1, and couldn't scale past about 1.3 times.  Now an
++   aux thread's free of a small block (a chunk of up to TC_MAX_CHUNK
++   bytes; P40: and larger ones, below) keeps it in the thread's own
++   cache, a number of each size (tc_limit, P43), and its malloc of that
++   size takes one back, without the lock.  A malloc that finds none takes
++   the lock as before, and also takes more blocks of the size for the
++   cache (tc_refill_unlocked).
++
++   To dlmalloc a cached block is still in use, so nothing else changes:
++   any thread may free or realloc a block from any other.  Only the
++   thread itself touches its cache, so it needs no lock (a signal handler
++   that mallocs isn't allowed for anyway).  Threads on core 0, and
++   programs without MWC, don't use it.  The cache is given back to the
++   heap when the thread's node is freed (pthread/mwcrun.c, aux_free).
++   UnixLib$MallocCache set to 0 turns it off.  */
++#include <internal/identity.h>
++#include <internal/mwc.h>
++#include <swis.h>
++
++#define TC_BINS 64
++#define TC_MAX_CHUNK (MINSIZE + (TC_BINS - 1) * MALLOC_ALIGNMENT)
++
++/* 2026 (P40): and larger blocks, requests of up to 16 KB, in classes a
++   quarter of a power of two apart (chunk sizes, so 8 more than the round
++   request sizes std::vector growth tends to ask for).  A freed block goes
++   in the largest class it can hold, and a request takes from the
++   smallest class that holds it.  CuraEngine (5 Dec): 6.7% of its slicing
++   loop's allocations were over 512 bytes, each a trip through the lock
++   for the malloc and another for the free.  */
++#define TC_LBINS 20
++static const unsigned short tc_lbound[TC_LBINS] =
++{
++  640 + 8, 768 + 8, 896 + 8, 1024 + 8, 1280 + 8, 1536 + 8, 1792 + 8,
++  2048 + 8, 2560 + 8, 3072 + 8, 3584 + 8, 4096 + 8, 5120 + 8, 6144 + 8,
++  7168 + 8, 8192 + 8, 10240 + 8, 12288 + 8, 14336 + 8, 16384 + 8
++};
++#define TC_LMAX_CHUNK (16384 + 8)
++#define TC_LMAX_REQ 16384
++
++/* 2026 (P43): deeper, and moved to and from the heap in batches.
++   CuraEngine (5 Dec, rc30's LockStats): it frees a layer's blocks in a
++   burst, far more of one size than the cache kept (16, or 4 above 512
++   bytes), so 1.9 million frees a slice went one by one through the lock,
++   and the next layer's mallocs then missed.  Now each size keeps up to
++   64 blocks (chunks up to 264 bytes), 32 (to 520) or 8 (above), and at
++   most TC_BYTES_CAP bytes in all.  A free that finds its size full gives
++   half of that size back to the heap under one taking of the lock, and
++   a malloc that misses takes half a size's worth at once (as tcmalloc
++   and jemalloc do).  */
++#define TC_BYTES_CAP (1u << 20)
++
++static __inline unsigned int
++tc_limit (unsigned int idx)
++{
++  return idx < 32 ? 64 : idx < TC_BINS ? 32 : 8;
++}
++
++struct __ul_tcache
++{
++  void *head[TC_BINS + TC_LBINS];
++  unsigned char count[TC_BINS + TC_LBINS];
++  unsigned int bytes;		/* (P43) the chunk sizes kept, in all */
++};
++
++static int tc_state;		/* 0 not read, 1 off, 2 on */
++
++/* (P42) Counts for UnixLib$LockStats: hits, misses, blocks kept, frees
++   that found their size full (P43: and gave half back), frees of blocks
++   too big or mmapped, and (P43) blocks given back in those batches.
++   Only counted when the stats are on.  */
++extern int __ul_lock_stats_on;
++static unsigned int tc_n[7];
++#define TC_COUNT_EV(i) \
++  do { if (__ul_lock_stats_on) __atomic_fetch_add (&tc_n[i], 1, __ATOMIC_RELAXED); } while (0)
++
++void
++__ul_tcache_stats (unsigned int *out)
++{
++  for (int i = 0; i < 7; i++)
++    out[i] = tc_n[i];
++}
++
++/* The calling aux thread, if it has (or may have) a cache.  */
++static __inline pthread_t
++tc_thread (void)
++{
++  if (__ul_mwc_tpreg < 0)
++    return NULL;
++  return __ul_mwc_thread ();
++}
++
++/* The size a malloc of BYTES takes from, or -1; *REQ is the request to
++   make of the heap for a block of it (for a large size, a whole class's
++   worth, so the block goes back to the same size when freed).  */
++static __inline int
++tc_req_idx (size_t bytes, size_t *req)
++{
++  if (bytes > TC_LMAX_REQ)
++    return -1;
++  CHUNK_SIZE_T nb = request2size (bytes);
++  if (nb <= TC_MAX_CHUNK)
++    {
++      *req = bytes;
++      return (nb - MINSIZE) / MALLOC_ALIGNMENT;
++    }
++  unsigned int k = 0;
++  while (k < TC_LBINS && tc_lbound[k] < nb)
++    k++;
++  if (k == TC_LBINS)
++    return -1;
++  *req = tc_lbound[k] - 2 * SIZE_SZ;
++  return TC_BINS + k;
++}
++
++/* The size a freed chunk of SIZE goes to, or -1.  */
++static __inline int
++tc_free_idx (CHUNK_SIZE_T size)
++{
++  if (size < MINSIZE)
++    return -1;
++  if (size <= TC_MAX_CHUNK)
++    return (size - MINSIZE) / MALLOC_ALIGNMENT;
++  /* (P40) The largest class it can serve.  Not blocks much bigger than
++     the last class (dlmalloc may give a few bytes more).  */
++  if (size < tc_lbound[0] || size > TC_LMAX_CHUNK + 64)
++    return -1;
++  unsigned int k = TC_LBINS - 1;
++  while (tc_lbound[k] > size)
++    k--;
++  return TC_BINS + k;
++}
++
++static __inline void *
++tc_pop (struct __ul_tcache *tc, int idx)
++{
++  void *m = tc->head[idx];
++  if (m != NULL)
++    {
++      tc->head[idx] = *(void **) m;
++      tc->count[idx]--;
++      tc->bytes -= chunksize (mem2chunk (m));
++    }
++  return m;
++}
++
++static __inline void
++tc_push (struct __ul_tcache *tc, int idx, void *mem, CHUNK_SIZE_T size)
++{
++  *(void **) mem = tc->head[idx];
++  tc->head[idx] = mem;
++  tc->count[idx]++;
++  tc->bytes += size;
++}
++
++/* Room for one more of SIZE in IDX?  */
++static __inline int
++tc_room (const struct __ul_tcache *tc, int idx, CHUNK_SIZE_T size)
++{
++  return tc->count[idx] < tc_limit (idx)
++	 && tc->bytes + size <= TC_BYTES_CAP;
++}
++
++/* With the lock held: make the thread's cache if it has none yet.  */
++static struct __ul_tcache *
++tc_make_unlocked (mstate av, pthread_t t)
++{
++  if (tc_state == 0)
++    {
++      char v[4];
++      int len = 0;
++      tc_state = 2;
++      if (_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$MallocCache",
++		 v, sizeof (v) - 1, 0, 3, &len) == NULL
++	  && len == 1 && v[0] == '0')
++	tc_state = 1;
++    }
++  if (tc_state != 2)
++    return NULL;
++  struct __ul_tcache *tc = malloc_unlocked (av, sizeof (*tc));
++  if (tc != NULL)
++    {
++      memset (tc, 0, sizeof (*tc));
++      t->mwc_tcache = tc;
++    }
++  return tc;
++}
++
++/* With the lock held, after a miss on IDX: take half a size's worth of
++   blocks of REQ bytes from the heap for the cache.  */
++static void
++tc_refill_unlocked (mstate av, struct __ul_tcache *tc, int idx, size_t req)
++{
++  unsigned int want = tc_limit (idx) / 2;
++  for (unsigned int i = 0; i < want; i++)
++    {
++      void *m = malloc_unlocked (av, req);
++      if (m == NULL)
++	break;
++      CHUNK_SIZE_T size = chunksize (mem2chunk (m));
++      int j = tc_free_idx (size);
++      if (j < 0 || !tc_room (tc, j, size))
++	{
++	  free_unlocked (av, m);
++	  break;
++	}
++      tc_push (tc, j, m, size);
++    }
++}
++
++/* With the lock held: MEM's size IDX is full (or the cache's bytes are):
++   give half of IDX back to the heap, and more if the bytes still don't
++   allow MEM, then keep MEM.  */
++static void
++tc_flush_put_unlocked (mstate av, struct __ul_tcache *tc, int idx,
++		       void *mem, CHUNK_SIZE_T size)
++{
++  unsigned int n = (tc->count[idx] + 1) / 2;
++  while (n-- > 0)
++    {
++      void *m = tc_pop (tc, idx);
++      if (m == NULL)
++	break;
++      free_unlocked (av, m);
++      TC_COUNT_EV (6);
++    }
++  /* Over the byte limit: give back from the largest sizes first.  */
++  for (int j = TC_BINS + TC_LBINS - 1;
++       j >= 0 && tc->bytes + size > TC_BYTES_CAP; )
++    {
++      void *m = tc_pop (tc, j);
++      if (m == NULL)
++	{
++	  j--;
++	  continue;
++	}
++      free_unlocked (av, m);
++      TC_COUNT_EV (6);
++    }
++  if (tc_room (tc, idx, size))
++    tc_push (tc, idx, mem, size);
++  else
++    free_unlocked (av, mem);
++}
++
++void
++__ul_tcache_release_unlocked (pthread_t t)
++{
++  struct __ul_tcache *tc = t->mwc_tcache;
++  mstate av = __ul_global.malloc_state;
++
++  if (tc == NULL)
++    return;
++  t->mwc_tcache = NULL;
++  for (int i = 0; i < TC_BINS + TC_LBINS; i++)
++    for (void *m = tc->head[i]; m != NULL; )
++      {
++	void *next = *(void **) m;
++	free_unlocked (av, m);
++	m = next;
++      }
++  free_unlocked (av, tc);
++}
++#endif
  
  /* Standard C malloc interface functions.  Note that we explicitly
     disable contexting switching rather than use a mutex here, because
-@@ -4050,6 +4120,54 @@ int __malloc_trim (size_t bytes)
+@@ -3917,6 +4284,39 @@ void *__malloc (size_t bytes)
+   struct ul_global *gbl = &__ul_global;
+ 
+   void *ptr;
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  pthread_t t = tc_thread ();
++  if (t != NULL)
++    {
++      /* (P39) An aux thread: its own cache first, without the lock.  */
++      size_t req = bytes;
++      int idx = tc_req_idx (bytes, &req);
++      struct __ul_tcache *tc = t->mwc_tcache;
++      if (tc != NULL && idx >= 0)
++	{
++	  ptr = tc_pop (tc, idx);
++	  if (ptr != NULL)
++	    {
++	      TC_COUNT_EV (0);
++	      return ptr;
++	    }
++	  TC_COUNT_EV (1);
++	}
++      __pthread_disable_ints ();
++      if (tc == NULL && tc_state != 1)
++	tc = tc_make_unlocked (gbl->malloc_state, t);
++      if (tc != NULL && idx >= 0)
++	{
++	  ptr = malloc_unlocked (gbl->malloc_state, req);
++	  if (ptr != NULL)
++	    tc_refill_unlocked (gbl->malloc_state, tc, idx, req);	/* (P43) */
++	}
++      else
++	ptr = malloc_unlocked (gbl->malloc_state, bytes);
++      __pthread_enable_ints ();
++      return ptr;
++    }
++#endif
+   if (gbl->pthread_system_running)
+     __pthread_disable_ints ();
+   ptr = malloc_unlocked (gbl->malloc_state, bytes);
+@@ -3930,6 +4330,42 @@ void __free (void *ptr)
+ {
+   struct ul_global *gbl = &__ul_global;
+ 
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  /* (P39) An aux thread keeps a small block in its own cache.  */
++  if (ptr != NULL)
++    {
++      pthread_t t = tc_thread ();
++      struct __ul_tcache *tc = t != NULL ? t->mwc_tcache : NULL;
++      if (tc != NULL)
++	{
++	  mchunkptr p = mem2chunk (ptr);
++	  if (chunk_is_mmapped (p))
++	    TC_COUNT_EV (5);
++	  else
++	    {
++	      CHUNK_SIZE_T size = chunksize (p);
++	      int idx = tc_free_idx (size);
++	      if (idx < 0)
++		TC_COUNT_EV (4);
++	      else if (tc_room (tc, idx, size))
++		{
++		  tc_push (tc, idx, ptr, size);
++		  TC_COUNT_EV (2);
++		  return;
++		}
++	      else
++		{
++		  /* (P43) Full: give half back in one taking.  */
++		  TC_COUNT_EV (3);
++		  __pthread_disable_ints ();
++		  tc_flush_put_unlocked (gbl->malloc_state, tc, idx, ptr, size);
++		  __pthread_enable_ints ();
++		  return;
++		}
++	    }
++	}
++    }
++#endif
+   if (gbl->pthread_system_running)
+     __pthread_disable_ints ();
+   free_unlocked (gbl->malloc_state, ptr);
+@@ -4050,6 +4486,54 @@ int __malloc_trim (size_t bytes)
  }
  weak_alias (__malloc_trim, malloc_trim)
  
@@ -15537,10 +16196,10 @@ index 0d6ed94c..4e5fb4f4 100644
  	SUB	sp, sp, #2*4
  	ADD	a2, sp, #4	@ Space for __ul_global.sulproc->sul_fork
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-index bce2b558..3eff247a 100644
+index bce2b558..81dcc9f9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-@@ -59,6 +59,210 @@
+@@ -59,6 +59,448 @@
  
  #define align(x) ((x + 3) & ~3)
  
@@ -15731,6 +16390,242 @@ index bce2b558..3eff247a 100644
 +  return room;
 +}
 +
++/* 2026 (P37): large malloc blocks get dynamic areas of their own.
++
++   A block can't cross the gap between heap segments, so a large one
++   needed that much room directly after the heap: Strada's 128 MB zlib
++   buffer failed with other areas after the heap (5 Dec).  So malloc
++   (stdlib/alloc.c, dlmalloc's mmap path) gives a request of at least
++   __heap_big_threshold () bytes an area of its own, wherever RISC OS
++   puts it, or a few side by side when one area can't be that big (RISC
++   OS 5 caps an area at 128 MB, and a 128 MB block needs a page more).
++   free () removes them, realloc () resizes the last in place when it
++   can, and the exit removes any left (__dynamic_area_extra_exit).  If
++   the areas can't be made, malloc uses the heap as before.
++
++   Only with the heap in a dynamic area; not ARMEABISupport's mmap,
++   whose areas were left behind at exit (OpenTTD, 2026-10-01).
++   UnixLib$MallocArea sets the threshold in MB (1 to 1024, default 16);
++   0 turns it off.  Called with malloc's lock held, or at exit.
++
++   A forked child shares the parent's areas (__dynamic_area_refcount is
++   above 1 until it execs or exits): there, nothing is made, removed or
++   resized, so the child can't take away a block its parent still has,
++   or leave areas that no exit removes; its large requests use the heap.  */
++#define BIG_AREAS_MAX 64
++#define BIG_DEFAULT_MB 16
++
++struct big_area
++{
++  int num;
++  unsigned int base, size, max;
++  unsigned int block;		/* address of the block it is part of */
++};
++static struct big_area big_areas[BIG_AREAS_MAX];
++static int big_area_count;
++static char big_area_name[48];
++int __heap_big_blocks;
++
++unsigned int
++__heap_big_threshold (void)
++{
++  char v[16];
++  int len = 0;
++  unsigned int mb = BIG_DEFAULT_MB;
++
++  if (_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$MallocArea",
++	     v, sizeof (v) - 1, 0, 3, &len) == NULL
++      && len > 0 && len < (int) sizeof (v))
++    {
++      unsigned int u = 0;
++      int i;
++      for (i = 0; i < len && v[i] >= '0' && v[i] <= '9'; i++)
++	u = u * 10 + (v[i] - '0');
++      if (i > 0 && u <= 1024)
++	mb = u;
++    }
++  return mb << 20;
++}
++
++/* Remove areas FROM to the end of the list.  */
++static void
++big_remove_tail (int from)
++{
++  while (big_area_count > from)
++    {
++      big_area_count--;
++      _swix (OS_DynamicArea, _INR(0,1), 1, big_areas[big_area_count].num);
++    }
++}
++
++/* Make an area of up to WANT bytes' maximum at BASE (-1: where RISC OS
++   likes), holding nothing yet.  Returns its index, or -1.  */
++static int
++big_make_area (int base, unsigned int want)
++{
++  unsigned int got_base, max;
++  int num;
++
++  if (big_area_count >= BIG_AREAS_MAX)
++    return -1;
++  if (big_area_name[0] == '\0')
++    {
++      const char *name = NULL;
++      unsigned int i;
++      if (heap_list_init () != 0
++	  || _swix (OS_DynamicArea, _INR(0,1) | _OUT(8), 2,
++		    heap_areas[0].num, &name) != NULL)
++	name = NULL;
++      for (i = 0; name && name[i] >= ' ' && i < sizeof (big_area_name) - 7;
++	   i++)
++	big_area_name[i] = name[i];
++      strcpy (big_area_name + i, i ? " Block" : "Block");
++    }
++  /* Ask for WANT; if refused, less (RISC OS may cap it), down to 1 MB.  */
++  for (;;)
++    {
++      max = 0;
++      if (_swix (OS_DynamicArea, _INR(0,8) | _OUT(1) | _OUT(3) | _OUT(5),
++		 0, -1, 0, base, 0x80, want, 0, 0, big_area_name,
++		 &num, &got_base, &max) == NULL)
++	break;
++      want /= 2;
++      if (want < (1u << 20))
++	return -1;
++    }
++  if ((base != -1 && got_base != (unsigned int) base) || max == 0)
++    {
++      _swix (OS_DynamicArea, _INR(0,1), 1, num);
++      return -1;
++    }
++  big_areas[big_area_count].num = num;
++  big_areas[big_area_count].base = got_base;
++  big_areas[big_area_count].size = 0;
++  big_areas[big_area_count].max = max;
++  big_areas[big_area_count].block = 0;
++  return big_area_count++;
++}
++
++/* Change area I's size by DELTA bytes (page multiples).  0 or -1.  */
++static int
++big_change (int i, int delta)
++{
++  unsigned int moved = 0;
++
++  if (delta == 0)
++    return 0;
++  if (_swix (OS_ChangeDynamicArea, _INR(0,1) | _OUT(1), big_areas[i].num,
++	     delta, &moved) != NULL)
++    return -1;
++  big_areas[i].size += delta;
++  if (moved != (unsigned int) (delta < 0 ? -delta : delta))
++    {
++      /* Partly done: give back a partial growth.  */
++      unsigned int real = 0;
++      if (_swix (OS_DynamicArea, _INR(0,1) | _OUT(2), 2, big_areas[i].num,
++		 &real) == NULL)
++	big_areas[i].size = real;
++      return -1;
++    }
++  return 0;
++}
++
++void *
++__heap_big_map (unsigned int size)
++{
++  int first = big_area_count, i;
++  unsigned int start = 0, done = 0;
++
++  if (__ul_global.dynamic_num == -1 || size == 0
++      || __dynamic_area_refcount > 1)
++    return (void *) -1;
++  while (done < size)
++    {
++      unsigned int want = size - done;
++      i = big_make_area (done ? (int) (start + done) : -1, want);
++      if (i < 0)
++	goto fail;
++      if (done == 0)
++	start = big_areas[i].base;
++      /* Fill it (all of it, unless it's the last), so the next one
++	 follows on directly.  */
++      if (want > big_areas[i].max)
++	want = big_areas[i].max;
++      if (big_change (i, (int) want) != 0)
++	goto fail;
++      done += want;
++      if (done < size && big_areas[i].base + big_areas[i].max <= big_areas[i].base)
++	goto fail;		/* at the top of the address space */
++    }
++  for (i = first; i < big_area_count; i++)
++    big_areas[i].block = start;
++  __heap_big_blocks++;
++  return (void *) start;
++
++fail:
++  big_remove_tail (first);
++  return (void *) -1;
++}
++
++/* The first and one past the last index of BLOCK's areas, or -1.  */
++static int
++big_find (unsigned int block, int *end)
++{
++  int i, j;
++
++  for (i = 0; i < big_area_count; i++)
++    if (big_areas[i].block == block)
++      {
++	for (j = i; j < big_area_count && big_areas[j].block == block; j++)
++	  ;
++	*end = j;
++	return i;
++      }
++  return -1;
++}
++
++int
++__heap_big_unmap (void *addr)
++{
++  int i, end, j;
++
++  i = big_find ((unsigned int) addr, &end);
++  if (i < 0)
++    return -1;
++  /* In a forked child the entry stays too: after a vfork this list is
++     the parent's, and the parent's exit removes the areas.  */
++  if (__dynamic_area_refcount > 1)
++    return 0;
++  for (j = i; j < end; j++)
++    _swix (OS_DynamicArea, _INR(0,1), 1, big_areas[j].num);
++  memmove (&big_areas[i], &big_areas[end],
++	   (big_area_count - end) * sizeof (big_areas[0]));
++  big_area_count -= end - i;
++  __heap_big_blocks--;
++  return 0;
++}
++
++/* Only the block's last area changes, so the block stays where it is.  */
++void *
++__heap_big_remap (void *addr, unsigned int new_size)
++{
++  int i, end, last, j;
++  unsigned int before = 0;
++
++  i = big_find ((unsigned int) addr, &end);
++  if (i < 0 || __dynamic_area_refcount > 1)
++    return (void *) -1;
++  last = end - 1;
++  for (j = i; j < last; j++)
++    before += big_areas[j].size;
++  if (new_size <= before || new_size - before > big_areas[last].max)
++    return (void *) -1;
++  if (big_change (last, (int) (new_size - before)
++			- (int) big_areas[last].size) != 0)
++    return (void *) -1;
++  return addr;
++}
++
 +/* Called by __dynamic_area_exit: remove the heap's other areas (the
 +   current one, __ul_global.dynamic_num, is removed by the caller).  */
 +void
@@ -15746,12 +16641,14 @@ index bce2b558..3eff247a 100644
 +  heap_area_count = 0;
 +  __unixlib_exit_trace ("heap areas removed; main area next",
 +			__ul_global.dynamic_num);
++  /* 2026 (P37): and large blocks' areas still allocated.  */
++  big_remove_tail (0);
 +}
 +
  /* brk function for dynamic areas.  */
  static int
  brk_da (unsigned int addr)
-@@ -89,35 +293,80 @@ brk_da (unsigned int addr)
+@@ -89,35 +531,80 @@ brk_da (unsigned int addr)
        return __set_errno (EINVAL);
      }
  
@@ -15847,7 +16744,7 @@ index bce2b558..3eff247a 100644
      }
  
    /* At this point, we know that we can always satisfy a request to
-@@ -139,8 +388,14 @@ brk_da (unsigned int addr)
+@@ -139,8 +626,14 @@ brk_da (unsigned int addr)
        mem->dabreak = addr;
  
        /* See if we can give some memory back to the system by
@@ -15864,7 +16761,7 @@ index bce2b558..3eff247a 100644
  
        /* Align size down to multiple of 32K, thereby sticking to the
  	 rule that we provide a small buffer space to reduce the number
-@@ -319,6 +574,50 @@ sbrk (intptr_t delta)
+@@ -319,6 +812,50 @@ sbrk (intptr_t delta)
      }
  }
  
@@ -15915,7 +16812,7 @@ index bce2b558..3eff247a 100644
  /* sbrk for internal UnixLib callers (i.e. malloc) that are aware that
     space allocated may not be contiguous.  No need to be thread safe
     as the internal callers should already have ensured that context switching
-@@ -363,8 +662,42 @@ __internal_sbrk (int incr)
+@@ -363,8 +900,42 @@ __internal_sbrk (int incr)
        /* Dynamic areas are in use.  */
        unsigned int oldbrk = mem->dabreak;
  
@@ -21111,7 +22008,7 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..bebe1d16 100644
+index 7f47f19a..0d2c29f3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -16,6 +16,7 @@
@@ -21132,7 +22029,7 @@ index 7f47f19a..bebe1d16 100644
  #include <internal/machine-gmon.h>
  #include <pthread.h>
  
-@@ -45,8 +49,40 @@ static void convert_command_line (struct proc *process, const char *cli,
+@@ -45,8 +49,65 @@ static void convert_command_line (struct proc *process, const char *cli,
  
  static void __badr (void) __attribute__ ((__noreturn__));
  
@@ -21143,7 +22040,32 @@ index 7f47f19a..bebe1d16 100644
 +static int exit_heap_gone, exit_agains;
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +volatile int __ul_exit_begun;	/* (P31) */
++struct __pthread_thread *__ul_exit_thread;	/* (P41) */
 +unsigned int __ul_exit_munmaps, __ul_exit_munmap_bytes;
++#endif
++
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++/* 2026 (P38): remove the heap's areas, and say in the exit trace whether
++   they went.  __dynamic_area_exit removes them only when no forked child
++   still shares them (__dynamic_area_refcount reaches 0); otherwise they
++   are kept, and the count says how many share them still.  Also how many
++   large blocks (P37) were still allocated.  For Strada's areas left
++   after one session (5 Dec).  */
++static void
++exit_trace_heap (int again)
++{
++  unsigned int big = (unsigned int) __heap_big_blocks;
++  __dynamic_area_exit ();
++  unsigned int left = __dynamic_area_refcount;
++  if (left == 0)
++    __ul_mwc_trace (again ? "exit again: heap freed (large blocks)"
++			  : "exit: heap freed (large blocks)", big, 0);
++  else
++    __ul_mwc_trace (again ? "exit again: heap kept, shared with a forked "
++			    "child (still sharing, large blocks)"
++			  : "exit: heap kept, shared with a forked child "
++			    "(still sharing, large blocks)", left, big);
++}
 +#endif
 +
 +/* 2026 (P27): exit () or _Exit () reached again once the exit's teardown
@@ -21173,7 +22095,7 @@ index 7f47f19a..bebe1d16 100644
  
  static struct proc ___u;
  struct proc *__u = &___u;	/* current process */
-@@ -98,6 +134,8 @@ __hexstrtochar (const char *nptr)
+@@ -98,6 +159,8 @@ __hexstrtochar (const char *nptr)
    return result;
  }
  
@@ -21182,7 +22104,7 @@ index 7f47f19a..bebe1d16 100644
  /* Free any remaining memory and file descriptors associated with a process */
  void
  __free_process (struct __sul_process *process)
-@@ -114,7 +152,26 @@ __free_process (struct __sul_process *process)
+@@ -114,7 +177,26 @@ __free_process (struct __sul_process *process)
  
  	  file_desc = (struct __unixlib_fd *)((char *)(process->file_descriptors) + i * process->fdsize);
  	  if (file_desc->devicehandle)
@@ -21210,7 +22132,7 @@ index 7f47f19a..bebe1d16 100644
  	}
  
        sulproc->sul_free (sulproc->pid, process->file_descriptors);
-@@ -168,12 +225,50 @@ __free_process (struct __sul_process *process)
+@@ -168,12 +250,50 @@ __free_process (struct __sul_process *process)
  
     No calls to 'brk', 'sbrk' or 'malloc' should occur before calling
     this function.  */
@@ -21261,7 +22183,7 @@ index 7f47f19a..bebe1d16 100644
  #ifdef DEBUG
    debug_printf ("-- __unixinit: new process\n");
  #endif
-@@ -336,12 +431,48 @@ __unixinit (void)
+@@ -336,12 +456,65 @@ __unixinit (void)
  void
  exit (int status)
  {
@@ -21270,6 +22192,23 @@ index 7f47f19a..bebe1d16 100644
 +  /* 2026 (P17): on another core, core 0 ends the program.  */
 +  __ul_mwc_exit_if_aux (1, status);
 +  __ul_exit_begun = 1;		/* (P31) */
++  /* 2026 (P41): from here on the thread ticker doesn't take this core
++     away from the exit to run another thread of the program, which
++     still happens when this thread waits (a join, a mutex, a condition)
++     as before.  An atexit handler that closes the Wimp task (riscos-gtk's
++     does) could otherwise be preempted by a Wimp pump thread whose next
++     Wimp_Poll, no longer a task's, never returns: the program stopped
++     part-way through its exit with its files open, the desktop carrying
++     on (stg2test exitfn, 5 Dec; seen from the trace mid-write and from
++     MWCUpTrace).  UnixLib$ExitPin set to 0 keeps the old behaviour.  */
++  {
++    char v[4];
++    int len = 0;
++    if (!(_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$ExitPin",
++		 v, sizeof (v) - 1, 0, 3, &len) == NULL
++	  && len == 1 && v[0] == '0'))
++      __ul_exit_thread = __pthread_running_thread;
++  }
 +  /* 2026 (P24): with UnixLib$MWCTrace set, each step of the exit is
 +     traced (core 0 only; nothing otherwise), to place a program that
 +     stops while exiting.  */
@@ -21310,7 +22249,7 @@ index 7f47f19a..bebe1d16 100644
  
    _Exit (status);
  }
-@@ -351,41 +482,295 @@ exit (int status)
+@@ -351,41 +524,299 @@ exit (int status)
  void
  _Exit (int status)
  {
@@ -21368,7 +22307,10 @@ index 7f47f19a..bebe1d16 100644
 +    *p++ = tmp[--n];
 +  return p;
 +}
-+
+ 
+-  /* Only return codes between 0 and 127 are valid.  128 to 255 are
+-     reserved for the run-time library internals.  */
+-  status = status & 0x7f;
 +static char *
 +trace_str (char *p, const char *s, char *end)
 +{
@@ -21469,16 +22411,13 @@ index 7f47f19a..bebe1d16 100644
 +  __exit_status (__W_EXITCODE (0, SIGKILL));
 +}
  
--  /* Only return codes between 0 and 127 are valid.  128 to 255 are
--     reserved for the run-time library internals.  */
--  status = status & 0x7f;
+-  _exit (__W_EXITCODE (status, 0));
 +/* W35: functions to call however the program ends (see
 +   <unixlib/local.h>).  */
 +#define AT_ANY_EXIT_MAX 8
 +static void (*at_any_exit[AT_ANY_EXIT_MAX]) (void);
 +static int at_any_exit_count;
- 
--  _exit (__W_EXITCODE (status, 0));
++
 +int
 +__unixlib_at_any_exit (void (*fn) (void))
 +{
@@ -21554,7 +22493,11 @@ index 7f47f19a..bebe1d16 100644
 +	    if (!exit_heap_gone)
 +	      {
 +		exit_heap_gone = 1;
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++		exit_trace_heap (1);
++#else
 +		__dynamic_area_exit ();
++#endif
 +	      }
 +	    __env_riscos ();
 +	    __pthread_prog_fini ();
@@ -21614,7 +22557,7 @@ index 7f47f19a..bebe1d16 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +808,10 @@ _exit (int return_code)
+@@ -423,6 +854,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -21625,7 +22568,7 @@ index 7f47f19a..bebe1d16 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -432,15 +821,54 @@ _exit (int return_code)
+@@ -432,15 +867,54 @@ _exit (int return_code)
    /* Re-enable Escape (in case SIGINT handler fired in ttyicanon) */
    if (!gbl->escape_disabled)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
@@ -21642,10 +22585,10 @@ index 7f47f19a..bebe1d16 100644
 +  __pthread_vfp_main_context ();
 +  exit_trace ("vfp done", 0);
 +  exit_heap_gone = 1;
-   __dynamic_area_exit ();
-+  exit_trace ("dynamic areas done", 0);
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
-+  __ul_mwc_trace ("exit: heap freed", 0, 0);
++  exit_trace_heap (0);
++#else
+   __dynamic_area_exit ();
 +#endif
    __env_riscos ();
 +  exit_trace ("handlers restored; to sul_exit", __ul_split ());

@@ -5,6 +5,20 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc31-web34 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc26 to rc31:** fwrite fix (rc26), the
+  exit trace says whether heap areas were freed or kept (P38), the exit
+  pin (P41: an exiting thread isn't switched away from), the aux-thread
+  malloc cache (P39/P40/P43), lock statistics (P42).
+- **Not taken: P37's own areas for 16 MB+ blocks (`UL_BIG_AREAS` off).**
+  W42 already maps blocks of 64 KB and over through UnixLib's own mmap
+  areas, each big one in its own area.
+- Conflicts: `pthread/context.c` (P41's check before W45's urgent pick;
+  `next` stays declared where web22 has it), `pthinit.c` and `brk.c`
+  (both sides kept), `unix.c` (P38's `exit_trace_heap` does the area
+  removal), docs.
+
 ## 5.0.3.13-rc25-web33 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc25 (P34):** `fread` refills its buffer on
@@ -179,6 +193,63 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc31 (2026-12-05, pre-release, tag v5.0.3.13-rc31)
+
+5.0.3.13-rc30 plus P43. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded, the full set gives the same results as rc30.
+
+- **The malloc cache for threads on other cores is deeper, and moves blocks to and from the heap in batches** (P43).
+  - **What changed:** up to 64 blocks per size, and at most 1 MB per thread. A free that finds its size full gives half back in one go, and a miss fetches half a size's worth.
+  - **The gain:** 4 threads freeing in bursts went from 388 ms to 102 ms, with 14 times fewer takings of the library lock.
+
+## 5.0.3.13-rc30 (2026-12-05, pre-release, tag v5.0.3.13-rc30)
+
+5.0.3.13-rc29 plus P42. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded, the full set gives the same results as rc29.
+
+- **New, opt-in: `UnixLib$LockStats` set to a file name** writes, at exit, how often threads on other cores took UnixLib's big lock, from where in the program (the 40 busiest callers, as addresses), and how often they had to sleep for it (P42).
+  - **It also writes the malloc cache's counts:** hits, misses, and frees not kept.
+  - **Without the variable,** nothing changes.
+
+## 5.0.3.13-rc29 (2026-12-05, pre-release, tag v5.0.3.13-rc29)
+
+5.0.3.13-rc28 plus P40 and P41. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded: `Stage2` (including 48 traced exit runs), `UpCall6`, `MWCModes` (with the new `mallocsv` cases), the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **The per-thread malloc cache for threads on other cores now also keeps blocks of up to 16 KB** (P40), in size classes that match how vectors grow.
+  - **The gain:** 4 threads allocating vector-like sizes went from 212 ms to 45 ms (the work alone takes 34 ms).
+- **Fixed: a program could stop part-way through its exit,** with its files open (P41). This happened when an atexit handler closed the Wimp task and the thread ticker then switched to the program's Wimp pump thread.
+  - **The fix:** the thread running `exit ()` is no longer preempted. Other threads still run when it waits.
+  - **`UnixLib$ExitPin`** set to `0` keeps the old behaviour.
+
+## 5.0.3.13-rc28 (2026-12-05, pre-release, tag v5.0.3.13-rc28)
+
+5.0.3.13-rc27 plus P39. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded: `Stage2`, `UpCall6`, `MWCModes` (with the new `tcache` case), the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` give the same results as rc27.
+
+- **Threads on other cores (MWC) now keep small freed blocks in a cache of their own** and reuse them without the library lock (P39).
+  - **The gain:** 4 threads doing malloc/free with a little work between went from 197 ms to 39 ms (the work alone takes 34 ms).
+  - **What's unchanged:** core-0 threads and programs without MWC.
+  - **`UnixLib$MallocCache` set to `0`** turns it off.
+
+## 5.0.3.13-rc27 (2026-12-05, pre-release, tag v5.0.3.13-rc27)
+
+5.0.3.13-rc26 plus P37 and P38. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.35 loaded: `Stage2`, `UpCall6`, `MWCModes` (with the new `bigblock` cases), the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` give the same results as rc26.
+- **One sequence was left out:** `stg2test` with the trace on, after the dynamic-area runs. It sometimes hangs, on rc26 too, with MWC 0.35 (see P38).
+
+- **Large malloc blocks (16 MB and up) get dynamic areas of their own** when the heap is in a dynamic area (P37).
+  - **The fix:** a 128 MB block no longer needs room directly after the heap.
+  - **The areas go away** with `free` or at exit.
+  - **`UnixLib$MallocArea`** sets the threshold in MB; `0` turns it off.
+- **With `UnixLib$MWCTrace` set, the exit trace now says whether the heap's areas were removed or kept for a forked child,** and how many large blocks were still allocated (P38).
+
+## 5.0.3.13-rc26 (2026-12-05, pre-release, tag v5.0.3.13-rc26)
+
+5.0.3.13-rc25 plus P35 and P36. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.34 loaded: `Stage2`, `UpCall6`, `MWCModes` (with the new `lines` and `mallocs` cases), the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.
+
+- **Text files written a line at a time are much faster** (P35).
+  - **A newline no longer flushes a fully buffered file stream.** Only line-buffered streams and stdin/stdout/stderr flush per line.
+  - **The gain:** 20,000 `fprintf` lines went from 453–927 ms to 41–92 ms.
+- **Threads on other cores that wait for the library lock spin for a few microseconds before sleeping** (P36).
+  - **Futex sleeps under contended `malloc` drop about a hundredfold.**
+  - **`malloc` is still serialized,** so 4 threads calling it together aren't faster.
+
 ## 5.0.3.13-rc25 (2026-12-05, pre-release, tag v5.0.3.13-rc25)
 
 5.0.3.13-rc24 plus P34. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.30 loaded: `Stage2`, `UpCall6`, `MWCModes` (with the new `stdio` case), the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch` pass.

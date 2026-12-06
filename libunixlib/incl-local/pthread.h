@@ -165,9 +165,18 @@ struct __pthread_thread
   /* 2026 (P22): MWC's saved context (r0-r15 first) while this aux thread
      is suspended (pthread_suspend_thread); NULL otherwise.  At the end.  */
   const unsigned int *mwc_ctx;
+
+  /* 2026 (P39): this aux thread's cache of small freed blocks
+     (stdlib/alloc.c), or NULL.  Only the thread itself uses it; given
+     back to the heap when the thread's node is freed.  At the end.  */
+  struct __ul_tcache *mwc_tcache;
 };
 
 extern pthread_t __pthread_running_thread; /* Currently running thread */
+
+/* 2026 (P41): the core-0 thread running exit (), from the start of the
+   exit, or NULL.  The switcher doesn't preempt it (unix/unix.c).  */
+extern struct __pthread_thread *__ul_exit_thread;
 
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__) \
     && !defined(__UL_RAW_RUNNING_THREAD)

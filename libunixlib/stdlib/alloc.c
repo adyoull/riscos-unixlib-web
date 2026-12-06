@@ -1318,6 +1318,11 @@ void     public_mSTATs(void);
    and those were observed to leak (and not be released at program exit).
    Large blocks now come from the normal heap (the <prog>$Heap dynamic
    area), which UnixLib removes when the program exits.  */
+/* 2026 (P37): ... but with the heap in a dynamic area, a request of at
+   least __heap_big_threshold () bytes (16 MB) gets dynamic areas of its
+   own from UnixLib (sys/brk.c), removed by free () and at exit; not
+   ARMEABISupport's mmap.  Up to 32 such blocks at once.  If the areas
+   can't be made, the request comes from the heap as before.  */
 #if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_MAX)
 /* W42: -1 = decide at the first large request: when UnixLib's own mmap
    area is in use (sys/mman-pmp.c, W29), whose pages are given back by
@@ -1326,6 +1331,10 @@ void     public_mSTATs(void);
    areas never shrink); with ARMEABISupport's mmap (*Set UnixLib$MMap
    armeabi) they stay in the heap, as above.  */
 #define DEFAULT_MMAP_MAX       (-1)
+/* web34: P37's areas for large blocks (UL_BIG_AREAS) are left off here:
+   W42 already maps large blocks (64 KB and over) through UnixLib's own
+   mmap areas, each big one in an area of its own, and given back when
+   freed.  */
 #endif
 
 #ifndef DEFAULT_MMAP_MAX
@@ -2047,6 +2056,11 @@ static __inline void malloc_init_state(mstate av)
   av->top_pad        = DEFAULT_TOP_PAD;
   av->n_mmaps_max    = DEFAULT_MMAP_MAX;
   av->mmap_threshold = DEFAULT_MMAP_THRESHOLD;
+#ifdef UL_BIG_AREAS
+  av->mmap_threshold = __heap_big_threshold ();
+  if (av->mmap_threshold == 0)
+    av->n_mmaps_max = 0;
+#endif
   av->trim_threshold = DEFAULT_TRIM_THRESHOLD;
 
 #if MORECORE_CONTIGUOUS
@@ -2483,7 +2497,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
     /* Don't try if size wraps around 0 */
     if ((CHUNK_SIZE_T)(size) > (CHUNK_SIZE_T)(nb)) {
 
+#ifdef UL_BIG_AREAS
+      mm = (char*)__heap_big_map(size);
+#else
       mm = (char*)(MMAP(0, size, PROT_READ|PROT_WRITE, MAP_PRIVATE));
+#endif
 
       if (mm != (char*)(MORECORE_FAILURE)) {
 
@@ -3420,7 +3438,11 @@ void free_unlocked (void *state, void * mem)
       INTERNAL_SIZE_T offset = p->prev_size;
       av->n_mmaps--;
       av->mmapped_mem -= (size + offset);
+#ifdef UL_BIG_AREAS
+      ret = __heap_big_unmap((char*)p - offset);
+#else
       ret = munmap((char*)p - offset, size + offset);
+#endif
       /* munmap returns non-zero on failure */
       assert(ret == 0);
 #endif
@@ -3707,7 +3729,11 @@ void *realloc_unlocked (void *state, void * oldmem, size_t bytes)
     if (oldsize == newsize - offset)
       return oldmem;
 
+#ifdef UL_BIG_AREAS
+    cp = (char*)__heap_big_remap((char*)oldp - offset, newsize);
+#else
     cp = (char*)mremap((char*)oldp - offset, oldsize + offset, newsize, MREMAP_MAYMOVE);
+#endif
 
     if (cp != (char*)MORECORE_FAILURE) {
 
@@ -3976,6 +4002,277 @@ void __ul_malloc_no_trim (void *state)
 }
 
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+/* 2026 (P39): a small cache of freed blocks for each thread on another
+   core (MWC aux threads), as glibc's tcache.
+
+   malloc's lock is UnixLib's big lock, so with several aux threads
+   calling malloc and free every call waited for the others: CuraEngine's
+   slicing loop (5 Dec) spent 4-5 times as long per allocation with 4
+   threads as with 1, and couldn't scale past about 1.3 times.  Now an
+   aux thread's free of a small block (a chunk of up to TC_MAX_CHUNK
+   bytes; P40: and larger ones, below) keeps it in the thread's own
+   cache, a number of each size (tc_limit, P43), and its malloc of that
+   size takes one back, without the lock.  A malloc that finds none takes
+   the lock as before, and also takes more blocks of the size for the
+   cache (tc_refill_unlocked).
+
+   To dlmalloc a cached block is still in use, so nothing else changes:
+   any thread may free or realloc a block from any other.  Only the
+   thread itself touches its cache, so it needs no lock (a signal handler
+   that mallocs isn't allowed for anyway).  Threads on core 0, and
+   programs without MWC, don't use it.  The cache is given back to the
+   heap when the thread's node is freed (pthread/mwcrun.c, aux_free).
+   UnixLib$MallocCache set to 0 turns it off.  */
+#include <internal/identity.h>
+#include <internal/mwc.h>
+#include <swis.h>
+
+#define TC_BINS 64
+#define TC_MAX_CHUNK (MINSIZE + (TC_BINS - 1) * MALLOC_ALIGNMENT)
+
+/* 2026 (P40): and larger blocks, requests of up to 16 KB, in classes a
+   quarter of a power of two apart (chunk sizes, so 8 more than the round
+   request sizes std::vector growth tends to ask for).  A freed block goes
+   in the largest class it can hold, and a request takes from the
+   smallest class that holds it.  CuraEngine (5 Dec): 6.7% of its slicing
+   loop's allocations were over 512 bytes, each a trip through the lock
+   for the malloc and another for the free.  */
+#define TC_LBINS 20
+static const unsigned short tc_lbound[TC_LBINS] =
+{
+  640 + 8, 768 + 8, 896 + 8, 1024 + 8, 1280 + 8, 1536 + 8, 1792 + 8,
+  2048 + 8, 2560 + 8, 3072 + 8, 3584 + 8, 4096 + 8, 5120 + 8, 6144 + 8,
+  7168 + 8, 8192 + 8, 10240 + 8, 12288 + 8, 14336 + 8, 16384 + 8
+};
+#define TC_LMAX_CHUNK (16384 + 8)
+#define TC_LMAX_REQ 16384
+
+/* 2026 (P43): deeper, and moved to and from the heap in batches.
+   CuraEngine (5 Dec, rc30's LockStats): it frees a layer's blocks in a
+   burst, far more of one size than the cache kept (16, or 4 above 512
+   bytes), so 1.9 million frees a slice went one by one through the lock,
+   and the next layer's mallocs then missed.  Now each size keeps up to
+   64 blocks (chunks up to 264 bytes), 32 (to 520) or 8 (above), and at
+   most TC_BYTES_CAP bytes in all.  A free that finds its size full gives
+   half of that size back to the heap under one taking of the lock, and
+   a malloc that misses takes half a size's worth at once (as tcmalloc
+   and jemalloc do).  */
+#define TC_BYTES_CAP (1u << 20)
+
+static __inline unsigned int
+tc_limit (unsigned int idx)
+{
+  return idx < 32 ? 64 : idx < TC_BINS ? 32 : 8;
+}
+
+struct __ul_tcache
+{
+  void *head[TC_BINS + TC_LBINS];
+  unsigned char count[TC_BINS + TC_LBINS];
+  unsigned int bytes;		/* (P43) the chunk sizes kept, in all */
+};
+
+static int tc_state;		/* 0 not read, 1 off, 2 on */
+
+/* (P42) Counts for UnixLib$LockStats: hits, misses, blocks kept, frees
+   that found their size full (P43: and gave half back), frees of blocks
+   too big or mmapped, and (P43) blocks given back in those batches.
+   Only counted when the stats are on.  */
+extern int __ul_lock_stats_on;
+static unsigned int tc_n[7];
+#define TC_COUNT_EV(i) \
+  do { if (__ul_lock_stats_on) __atomic_fetch_add (&tc_n[i], 1, __ATOMIC_RELAXED); } while (0)
+
+void
+__ul_tcache_stats (unsigned int *out)
+{
+  for (int i = 0; i < 7; i++)
+    out[i] = tc_n[i];
+}
+
+/* The calling aux thread, if it has (or may have) a cache.  */
+static __inline pthread_t
+tc_thread (void)
+{
+  if (__ul_mwc_tpreg < 0)
+    return NULL;
+  return __ul_mwc_thread ();
+}
+
+/* The size a malloc of BYTES takes from, or -1; *REQ is the request to
+   make of the heap for a block of it (for a large size, a whole class's
+   worth, so the block goes back to the same size when freed).  */
+static __inline int
+tc_req_idx (size_t bytes, size_t *req)
+{
+  if (bytes > TC_LMAX_REQ)
+    return -1;
+  CHUNK_SIZE_T nb = request2size (bytes);
+  if (nb <= TC_MAX_CHUNK)
+    {
+      *req = bytes;
+      return (nb - MINSIZE) / MALLOC_ALIGNMENT;
+    }
+  unsigned int k = 0;
+  while (k < TC_LBINS && tc_lbound[k] < nb)
+    k++;
+  if (k == TC_LBINS)
+    return -1;
+  *req = tc_lbound[k] - 2 * SIZE_SZ;
+  return TC_BINS + k;
+}
+
+/* The size a freed chunk of SIZE goes to, or -1.  */
+static __inline int
+tc_free_idx (CHUNK_SIZE_T size)
+{
+  if (size < MINSIZE)
+    return -1;
+  if (size <= TC_MAX_CHUNK)
+    return (size - MINSIZE) / MALLOC_ALIGNMENT;
+  /* (P40) The largest class it can serve.  Not blocks much bigger than
+     the last class (dlmalloc may give a few bytes more).  */
+  if (size < tc_lbound[0] || size > TC_LMAX_CHUNK + 64)
+    return -1;
+  unsigned int k = TC_LBINS - 1;
+  while (tc_lbound[k] > size)
+    k--;
+  return TC_BINS + k;
+}
+
+static __inline void *
+tc_pop (struct __ul_tcache *tc, int idx)
+{
+  void *m = tc->head[idx];
+  if (m != NULL)
+    {
+      tc->head[idx] = *(void **) m;
+      tc->count[idx]--;
+      tc->bytes -= chunksize (mem2chunk (m));
+    }
+  return m;
+}
+
+static __inline void
+tc_push (struct __ul_tcache *tc, int idx, void *mem, CHUNK_SIZE_T size)
+{
+  *(void **) mem = tc->head[idx];
+  tc->head[idx] = mem;
+  tc->count[idx]++;
+  tc->bytes += size;
+}
+
+/* Room for one more of SIZE in IDX?  */
+static __inline int
+tc_room (const struct __ul_tcache *tc, int idx, CHUNK_SIZE_T size)
+{
+  return tc->count[idx] < tc_limit (idx)
+	 && tc->bytes + size <= TC_BYTES_CAP;
+}
+
+/* With the lock held: make the thread's cache if it has none yet.  */
+static struct __ul_tcache *
+tc_make_unlocked (mstate av, pthread_t t)
+{
+  if (tc_state == 0)
+    {
+      char v[4];
+      int len = 0;
+      tc_state = 2;
+      if (_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$MallocCache",
+		 v, sizeof (v) - 1, 0, 3, &len) == NULL
+	  && len == 1 && v[0] == '0')
+	tc_state = 1;
+    }
+  if (tc_state != 2)
+    return NULL;
+  struct __ul_tcache *tc = malloc_unlocked (av, sizeof (*tc));
+  if (tc != NULL)
+    {
+      memset (tc, 0, sizeof (*tc));
+      t->mwc_tcache = tc;
+    }
+  return tc;
+}
+
+/* With the lock held, after a miss on IDX: take half a size's worth of
+   blocks of REQ bytes from the heap for the cache.  */
+static void
+tc_refill_unlocked (mstate av, struct __ul_tcache *tc, int idx, size_t req)
+{
+  unsigned int want = tc_limit (idx) / 2;
+  for (unsigned int i = 0; i < want; i++)
+    {
+      void *m = malloc_unlocked (av, req);
+      if (m == NULL)
+	break;
+      CHUNK_SIZE_T size = chunksize (mem2chunk (m));
+      int j = tc_free_idx (size);
+      if (j < 0 || !tc_room (tc, j, size))
+	{
+	  free_unlocked (av, m);
+	  break;
+	}
+      tc_push (tc, j, m, size);
+    }
+}
+
+/* With the lock held: MEM's size IDX is full (or the cache's bytes are):
+   give half of IDX back to the heap, and more if the bytes still don't
+   allow MEM, then keep MEM.  */
+static void
+tc_flush_put_unlocked (mstate av, struct __ul_tcache *tc, int idx,
+		       void *mem, CHUNK_SIZE_T size)
+{
+  unsigned int n = (tc->count[idx] + 1) / 2;
+  while (n-- > 0)
+    {
+      void *m = tc_pop (tc, idx);
+      if (m == NULL)
+	break;
+      free_unlocked (av, m);
+      TC_COUNT_EV (6);
+    }
+  /* Over the byte limit: give back from the largest sizes first.  */
+  for (int j = TC_BINS + TC_LBINS - 1;
+       j >= 0 && tc->bytes + size > TC_BYTES_CAP; )
+    {
+      void *m = tc_pop (tc, j);
+      if (m == NULL)
+	{
+	  j--;
+	  continue;
+	}
+      free_unlocked (av, m);
+      TC_COUNT_EV (6);
+    }
+  if (tc_room (tc, idx, size))
+    tc_push (tc, idx, mem, size);
+  else
+    free_unlocked (av, mem);
+}
+
+void
+__ul_tcache_release_unlocked (pthread_t t)
+{
+  struct __ul_tcache *tc = t->mwc_tcache;
+  mstate av = __ul_global.malloc_state;
+
+  if (tc == NULL)
+    return;
+  t->mwc_tcache = NULL;
+  for (int i = 0; i < TC_BINS + TC_LBINS; i++)
+    for (void *m = tc->head[i]; m != NULL; )
+      {
+	void *next = *(void **) m;
+	free_unlocked (av, m);
+	m = next;
+      }
+  free_unlocked (av, tc);
+}
+#endif
+
 /* Standard C malloc interface functions.  Note that we explicitly
    disable contexting switching rather than use a mutex here, because
    the internal pthread code uses the malloc functions to reserve space
@@ -3987,6 +4284,39 @@ void *__malloc (size_t bytes)
   struct ul_global *gbl = &__ul_global;
 
   void *ptr;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  pthread_t t = tc_thread ();
+  if (t != NULL)
+    {
+      /* (P39) An aux thread: its own cache first, without the lock.  */
+      size_t req = bytes;
+      int idx = tc_req_idx (bytes, &req);
+      struct __ul_tcache *tc = t->mwc_tcache;
+      if (tc != NULL && idx >= 0)
+	{
+	  ptr = tc_pop (tc, idx);
+	  if (ptr != NULL)
+	    {
+	      TC_COUNT_EV (0);
+	      return ptr;
+	    }
+	  TC_COUNT_EV (1);
+	}
+      __pthread_disable_ints ();
+      if (tc == NULL && tc_state != 1)
+	tc = tc_make_unlocked (gbl->malloc_state, t);
+      if (tc != NULL && idx >= 0)
+	{
+	  ptr = malloc_unlocked (gbl->malloc_state, req);
+	  if (ptr != NULL)
+	    tc_refill_unlocked (gbl->malloc_state, tc, idx, req);	/* (P43) */
+	}
+      else
+	ptr = malloc_unlocked (gbl->malloc_state, bytes);
+      __pthread_enable_ints ();
+      return ptr;
+    }
+#endif
   if (gbl->pthread_system_running)
     __pthread_disable_ints ();
   ptr = malloc_unlocked (gbl->malloc_state, bytes);
@@ -4000,6 +4330,42 @@ void __free (void *ptr)
 {
   struct ul_global *gbl = &__ul_global;
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* (P39) An aux thread keeps a small block in its own cache.  */
+  if (ptr != NULL)
+    {
+      pthread_t t = tc_thread ();
+      struct __ul_tcache *tc = t != NULL ? t->mwc_tcache : NULL;
+      if (tc != NULL)
+	{
+	  mchunkptr p = mem2chunk (ptr);
+	  if (chunk_is_mmapped (p))
+	    TC_COUNT_EV (5);
+	  else
+	    {
+	      CHUNK_SIZE_T size = chunksize (p);
+	      int idx = tc_free_idx (size);
+	      if (idx < 0)
+		TC_COUNT_EV (4);
+	      else if (tc_room (tc, idx, size))
+		{
+		  tc_push (tc, idx, ptr, size);
+		  TC_COUNT_EV (2);
+		  return;
+		}
+	      else
+		{
+		  /* (P43) Full: give half back in one taking.  */
+		  TC_COUNT_EV (3);
+		  __pthread_disable_ints ();
+		  tc_flush_put_unlocked (gbl->malloc_state, tc, idx, ptr, size);
+		  __pthread_enable_ints ();
+		  return;
+		}
+	    }
+	}
+    }
+#endif
   if (gbl->pthread_system_running)
     __pthread_disable_ints ();
   free_unlocked (gbl->malloc_state, ptr);

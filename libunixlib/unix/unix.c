@@ -56,7 +56,32 @@ static struct __sul_process *exit_proc;
 static int exit_heap_gone, exit_agains;
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 volatile int __ul_exit_begun;	/* (P31) */
+struct __pthread_thread *__ul_exit_thread;	/* (P41) */
 unsigned int __ul_exit_munmaps, __ul_exit_munmap_bytes;
+#endif
+
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+/* 2026 (P38): remove the heap's areas, and say in the exit trace whether
+   they went.  __dynamic_area_exit removes them only when no forked child
+   still shares them (__dynamic_area_refcount reaches 0); otherwise they
+   are kept, and the count says how many share them still.  Also how many
+   large blocks (P37) were still allocated.  For Strada's areas left
+   after one session (5 Dec).  */
+static void
+exit_trace_heap (int again)
+{
+  unsigned int big = (unsigned int) __heap_big_blocks;
+  __dynamic_area_exit ();
+  unsigned int left = __dynamic_area_refcount;
+  if (left == 0)
+    __ul_mwc_trace (again ? "exit again: heap freed (large blocks)"
+			  : "exit: heap freed (large blocks)", big, 0);
+  else
+    __ul_mwc_trace (again ? "exit again: heap kept, shared with a forked "
+			    "child (still sharing, large blocks)"
+			  : "exit: heap kept, shared with a forked child "
+			    "(still sharing, large blocks)", left, big);
+}
 #endif
 
 /* 2026 (P27): exit () or _Exit () reached again once the exit's teardown
@@ -436,6 +461,23 @@ exit (int status)
   /* 2026 (P17): on another core, core 0 ends the program.  */
   __ul_mwc_exit_if_aux (1, status);
   __ul_exit_begun = 1;		/* (P31) */
+  /* 2026 (P41): from here on the thread ticker doesn't take this core
+     away from the exit to run another thread of the program, which
+     still happens when this thread waits (a join, a mutex, a condition)
+     as before.  An atexit handler that closes the Wimp task (riscos-gtk's
+     does) could otherwise be preempted by a Wimp pump thread whose next
+     Wimp_Poll, no longer a task's, never returns: the program stopped
+     part-way through its exit with its files open, the desktop carrying
+     on (stg2test exitfn, 5 Dec; seen from the trace mid-write and from
+     MWCUpTrace).  UnixLib$ExitPin set to 0 keeps the old behaviour.  */
+  {
+    char v[4];
+    int len = 0;
+    if (!(_swix (OS_ReadVarVal, _INR(0,4) | _OUT(2), "UnixLib$ExitPin",
+		 v, sizeof (v) - 1, 0, 3, &len) == NULL
+	  && len == 1 && v[0] == '0'))
+      __ul_exit_thread = __pthread_running_thread;
+  }
   /* 2026 (P24): with UnixLib$MWCTrace set, each step of the exit is
      traced (core 0 only; nothing otherwise), to place a program that
      stops while exiting.  */
@@ -716,7 +758,11 @@ __exit_status (int return_code)
 	    if (!exit_heap_gone)
 	      {
 		exit_heap_gone = 1;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+		exit_trace_heap (1);
+#else
 		__dynamic_area_exit ();
+#endif
 	      }
 	    __env_riscos ();
 	    __pthread_prog_fini ();
@@ -834,10 +880,10 @@ __exit_status (int return_code)
   __pthread_vfp_main_context ();
   exit_trace ("vfp done", 0);
   exit_heap_gone = 1;
-  __dynamic_area_exit ();
-  exit_trace ("dynamic areas done", 0);
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
-  __ul_mwc_trace ("exit: heap freed", 0, 0);
+  exit_trace_heap (0);
+#else
+  __dynamic_area_exit ();
 #endif
   __env_riscos ();
   exit_trace ("handlers restored; to sul_exit", __ul_split ());

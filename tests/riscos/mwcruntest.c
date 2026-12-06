@@ -23,6 +23,32 @@
                4 KB pieces, and fwrites one in 4 KB pieces: the data and
                ftell are right, and the SWIs forwarded to core 0 are
                counted (about 16 per MB with 64 KB buffers).
+     bursts    (P43) 4 aux threads each, 50 times, malloc 2,000 blocks of
+               8 bytes to 4 KB, check them, and free them all: a burst of
+               frees as CuraEngine's layers make.  Prints the time; run with
+               and without UnixLib$MallocCache 0, and with UnixLib$LockStats.
+     mallocsv  (P40) as mallocs, with sizes doubling from 24 bytes to 12 KB
+               as growing vectors ask for.
+     mallocs   (P36) 4 aux threads each make 100,000 malloc/free pairs, as
+               against one thread doing one share: prints the slowdown per
+               pair and the futex sleeps (the big lock).
+     bigblock  (P37) blocks of 16 MB and more get dynamic areas of their
+               own ("... Block"): a 128 MB malloc (two areas: 128 MB and
+               a page), a 20 MB calloc (zeroed), realloc in place (shrink)
+               and moving (grow), one from an aux thread; after the frees
+               no Block areas are left.
+     bigoff    (P37) with UnixLib$MallocArea 0: a 32 MB malloc makes no
+               Block area.
+     bigleak   (P37) a 20 MB block not freed before exit; then run
+               bigcount: none of this program's Block areas are left.
+     tcache    (P39) 4 aux threads, 3 rounds: each mallocs blocks of 1 to
+               600 bytes (P40: a quarter up to 20 KB) and fills them, frees some itself, reallocs and
+               callocs some, and passes the rest to the next thread to
+               check and free; then the threads end (their caches go back
+               to the heap) and new ones start.  Every block's contents
+               are checked.
+     lines     (P35) this thread writes 20,000 text lines with fprintf to a
+               file (64 KB buffer): prints the time; checks the file.
      slotgrow  an aux thread mallocs and fills 24 MB in 64 KB blocks, so
                the heap grows the wimpslot from the worker (riscos-mesa's
                GL thread, 3 Dec: a translation fault in sysmalloc).  Run
@@ -32,6 +58,7 @@
 #include <swis.h>
 #include <ucontext.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -797,6 +824,499 @@ stdio_mode (void)
   return bad != 0;
 }
 
+/* ---- mallocs: malloc/free from several aux threads at once (P36) ----- */
+
+static unsigned int
+mwc_stat (int word)
+{
+  int num;
+  unsigned int buf[128];
+  if (!mwc || _swix (OS_SWINumberFromString, _IN(1) | _OUT(0), "MWC_ReadStats", &num))
+    return 0;
+  if (_swix (num | (1 << 17), _INR(0,1), buf, sizeof buf))
+    return 0;
+  return buf[word];
+}
+
+#define MALLOC_PAIRS 100000
+
+static int malloc_work;		/* busy loops between pairs */
+static int malloc_vec;		/* (P40) sizes as growing vectors: 24 B to 12 KB */
+static volatile unsigned int malloc_sink;
+
+static void *
+malloc_worker (void *arg)
+{
+  unsigned int seed = (unsigned int) (long) arg;
+  void *keep[16] = { 0 };
+  long bad = 0;
+  for (int i = 0; i < MALLOC_PAIRS; i++)
+    {
+      seed = seed * 1103515245 + 12345;
+      if (malloc_work < 0)
+	{
+	  unsigned int y = seed;
+	  for (int w = 0; w < -malloc_work; w++)
+	    y = y * 69069 + 1;
+	  malloc_sink += y;
+	  continue;
+	}
+      size_t n = malloc_vec ? (size_t) 24 << ((seed >> 16) % 10)
+			    : 16 + ((seed >> 16) & 255);
+      int k = (seed >> 8) & 15;
+      free (keep[k]);
+      keep[k] = malloc (n);
+      if (keep[k] == NULL)
+	bad++;
+      else
+	((char *) keep[k])[0] = (char) i;
+      unsigned int x = seed;
+      for (int w = 0; w < malloc_work; w++)
+	x = x * 69069 + 1;
+      malloc_sink += x;
+    }
+  for (int k = 0; k < 16; k++)
+    free (keep[k]);
+  if (tp () == NULL)
+    bad += 1000000;		/* not on another core */
+  return (void *) bad;
+}
+
+static int
+mallocs_mode (int work)
+{
+  pthread_t t[4];
+  void *r;
+  long bad = 0;
+  malloc_work = work;
+  long long t0 = now_ns ();
+  make (&t[0], malloc_worker, (void *) 1L);
+  pthread_join (t[0], &r);
+  bad += (long) r;
+  long long one = now_ns () - t0;
+  unsigned int f0 = mwc_stat (10);
+  t0 = now_ns ();
+  for (int i = 0; i < 4; i++)
+    make (&t[i], malloc_worker, (void *) (long) (i + 2));
+  for (int i = 0; i < 4; i++)
+    {
+      pthread_join (t[i], &r);
+      bad += (long) r;
+    }
+  long long four = now_ns () - t0;
+  unsigned int f1 = mwc_stat (10);
+  printf ("mallocs (%d loops between): %d pairs: 1 aux thread %lld ms; 4 at once %lld ms "
+	  "(%.2f of the one-thread time; 1.0 = no slower per pair); futex sleeps %u\n",
+	  work, MALLOC_PAIRS, one / 1000000, four / 1000000,
+	  one ? (double) four / one : 0.0, f1 - f0);
+  if (bad >= 1000000)
+    printf ("(some threads ran on this core: %ld)\n", bad / 1000000);
+  /* The same loops with no malloc, to show what the cores give.  */
+  malloc_work = -work;
+  t0 = now_ns ();
+  for (int i = 0; i < 4; i++)
+    make (&t[i], malloc_worker, (void *) (long) (i + 2));
+  for (int i = 0; i < 4; i++)
+    pthread_join (t[i], &r);
+  printf ("mallocs: the 4 threads with the work loops only: %lld ms\n", (now_ns () - t0) / 1000000);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad != 0;
+}
+
+/* ---- lines: line-by-line text output to a file (P35) ----------------- */
+
+static int
+lines_mode (void)
+{
+  long long t0 = now_ns ();
+  FILE *f = fopen (STDIO_FILE, "w");
+  if (f == NULL)
+    {
+      printf ("FAIL: fopen\n");
+      return 1;
+    }
+  for (int i = 0; i < 20000; i++)
+    fprintf (f, "%d %d %d\n", i, i * 3, i * 7);
+  fclose (f);
+  long long w = now_ns () - t0;
+  f = fopen (STDIO_FILE, "r");
+  int bad = f == NULL;
+  for (int i = 0; f && i < 20000; i++)
+    {
+      int a, b, c;
+      if (fscanf (f, "%d %d %d", &a, &b, &c) != 3 || a != i || b != i * 3 || c != i * 7)
+	{
+	  bad++;
+	  break;
+	}
+    }
+  if (f)
+    fclose (f);
+  remove (STDIO_FILE);
+  printf ("lines: 20000 lines with fprintf: %lld ms\n%s\n", w / 1000000, bad ? "FAIL" : "PASS");
+  return bad != 0;
+}
+
+/* ---- (P37) large blocks in areas of their own ------------------------ */
+
+/* This program's Block areas ("<heap name> Block"): how many, and
+   whether ADDR (if not 0) is in one.  */
+static int
+block_areas (const void *addr, int *in)
+{
+  int n = 0, area = -1;
+  if (in)
+    *in = 0;
+  for (;;)
+    {
+      if (_swix (OS_DynamicArea, _INR(0,1) | _OUT(1), 3, area, &area) != NULL
+	  || area == -1)
+	break;
+      unsigned int base = 0, size = 0;
+      const char *name = NULL;
+      if (_swix (OS_DynamicArea, _INR(0,1) | _OUT(2) | _OUT(3) | _OUT(8), 2,
+		 area, &size, &base, &name) != NULL || name == NULL)
+	continue;
+      size_t l = strlen (name);
+      if (strncmp (name, "mwcruntest", 10) != 0 || l < 6
+	  || strcmp (name + l - 6, " Block") != 0)
+	continue;
+      n++;
+      if (in && addr && (unsigned int) addr - base < size)
+	*in = 1;
+    }
+  return n;
+}
+
+static void *
+big_worker (void *arg)
+{
+  int *bad = arg;
+  unsigned char *p = malloc (40u << 20);
+  int in;
+  if (p == NULL || (block_areas (p, &in), !in))
+    (*bad)++;
+  if (p)
+    {
+      p[0] = 1;
+      p[(40u << 20) - 1] = 2;
+      free (p);
+    }
+  return NULL;
+}
+
+static int
+bigblock_mode (void)
+{
+  int bad = 0, in, n;
+  size_t big = 128u << 20;
+
+  unsigned char *a = malloc (big);
+  n = block_areas (a, &in);
+  printf ("bigblock: 128 MB at %p: %d Block areas, in one: %d\n", a, n, in);
+  if (a == NULL || !in || n < 1)
+    bad++;
+  if (a)
+    {
+      memset (a, 0x5a, big);
+      if (a[0] != 0x5a || a[big - 1] != 0x5a)
+	bad++;
+    }
+
+  unsigned char *c = calloc (20, 1u << 20);
+  block_areas (c, &in);
+  if (c == NULL || !in)
+    bad++;
+  else
+    for (size_t i = 0; i < (20u << 20); i += 4093)
+      if (c[i])
+	{
+	  bad++;
+	  break;
+	}
+  if (c)
+    {
+      memset (c, 0x33, 20u << 20);
+      unsigned char *c2 = realloc (c, 17u << 20);	/* shrink: in place */
+      printf ("bigblock: realloc 20 to 17 MB: %s\n",
+	      c2 == c ? "in place" : "moved");
+      if (c2 != c || c2[(17u << 20) - 1] != 0x33)
+	bad++;
+      c = c2;
+      unsigned char *c3 = realloc (c, 30u << 20);	/* grow: may move */
+      printf ("bigblock: realloc 17 to 30 MB: %s\n",
+	      c3 == c ? "in place" : "moved");
+      if (c3 == NULL || c3[0] != 0x33 || c3[(17u << 20) - 1] != 0x33)
+	bad++;
+      else
+	c = c3;
+      free (c);
+    }
+  free (a);
+
+  /* Small blocks still come from the heap.  */
+  void *s = malloc (1u << 20);
+  block_areas (s, &in);
+  if (s == NULL || in)
+    bad++;
+  free (s);
+
+  pthread_t t;
+  if (make (&t, big_worker, &bad) == 0)
+    pthread_join (t, NULL);
+  else
+    bad++;
+
+  n = block_areas (NULL, NULL);
+  printf ("bigblock: Block areas after the frees: %d\n", n);
+  if (n != 0)
+    bad++;
+  printf ("bigblock: %d wrong\n%s\n", bad, bad ? "FAIL" : "PASS");
+  return bad != 0;
+}
+
+static int
+bigoff_mode (void)
+{
+  int in;
+  void *p = malloc (32u << 20);
+  int n = block_areas (p, &in);
+  printf ("bigoff: 32 MB at %p, Block areas %d\n", p, n);
+  int bad = p == NULL || n != 0 || in;
+  free (p);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+static int
+bigleak_mode (void)
+{
+  int in;
+  void *p = malloc (20u << 20);
+  block_areas (p, &in);
+  printf ("bigleak: 20 MB in a Block area: %d; exiting without free\n", in);
+  printf ("%s\n", in ? "PASS" : "FAIL");
+  return !in;
+}
+
+static int
+bigcount_mode (void)
+{
+  int n = block_areas (NULL, NULL);
+  printf ("bigcount: mwcruntest Block areas left: %d\n%s\n", n,
+	  n ? "FAIL" : "PASS");
+  return n != 0;
+}
+
+/* ---- (P39) aux threads' malloc caches -------------------------------- */
+
+#define TC_THREADS 4
+#define TC_BLOCKS 2000
+static unsigned char *tc_pass[TC_THREADS][TC_BLOCKS];
+static size_t tc_pass_len[TC_THREADS][TC_BLOCKS];
+static volatile int tc_bad;
+static volatile int tc_arrived;
+
+static void
+tc_fill (unsigned char *p, size_t n, unsigned int seed)
+{
+  for (size_t i = 0; i < n; i++)
+    p[i] = (unsigned char) (seed + i * 7);
+}
+
+static int
+tc_check (const unsigned char *p, size_t n, unsigned int seed)
+{
+  for (size_t i = 0; i < n; i++)
+    if (p[i] != (unsigned char) (seed + i * 7))
+      return 0;
+  return 1;
+}
+
+static void *
+tc_worker (void *arg)
+{
+  int me = (int) (intptr_t) arg, bad = 0;
+  unsigned int r = 12345 + me * 777;
+  unsigned char *mine[64];
+  size_t mylen[64];
+  int nmine = 0;
+
+  for (int i = 0; i < TC_BLOCKS; i++)
+    {
+      r = r * 1103515245 + 12345;
+      /* (P40) one in four up to 20 KB.  */
+      size_t n = ((r >> 20) & 3) == 0 ? 1 + (r >> 8) % 20000
+				      : 1 + (r >> 8) % 600;
+      unsigned char *p;
+      if ((r & 7) == 0)
+	{
+	  p = calloc (1, n);
+	  if (p)
+	    for (size_t k = 0; k < n; k++)
+	      if (p[k])
+		{
+		  bad++;
+		  break;
+		}
+	}
+      else
+	p = malloc (n);
+      if (p == NULL)
+	{
+	  bad++;
+	  continue;
+	}
+      tc_fill (p, n, (unsigned int) n + me);
+      if ((r >> 4) % 3 == 0)
+	{
+	  tc_pass[me][i] = p;	/* for the next thread */
+	  tc_pass_len[me][i] = n;
+	  continue;
+	}
+      if (nmine == 64)
+	{
+	  int k = (r >> 12) % 64;
+	  if (!tc_check (mine[k], mylen[k], (unsigned int) mylen[k] + me))
+	    bad++;
+	  if ((r >> 3) & 1)
+	    {
+	      size_t m = 1 + (r >> 16) % (((r >> 22) & 1) ? 18000 : 700);
+	      unsigned char *q = realloc (mine[k], m);
+	      if (q == NULL)
+		bad++;
+	      else
+		{
+		  size_t keep = m < mylen[k] ? m : mylen[k];
+		  if (!tc_check (q, keep, (unsigned int) mylen[k] + me))
+		    bad++;
+		  free (q);
+		}
+	    }
+	  else
+	    free (mine[k]);
+	  mine[k] = mine[--nmine];
+	  mylen[k] = mylen[nmine];
+	}
+      mine[nmine] = p;
+      mylen[nmine++] = n;
+    }
+  __atomic_fetch_add (&tc_arrived, 1, __ATOMIC_SEQ_CST);
+  while (__atomic_load_n (&tc_arrived, __ATOMIC_SEQ_CST) < TC_THREADS)
+    sched_yield ();
+  int from = (me + TC_THREADS - 1) % TC_THREADS;
+  for (int i = 0; i < TC_BLOCKS; i++)
+    if (tc_pass[from][i])
+      {
+	if (!tc_check (tc_pass[from][i], tc_pass_len[from][i],
+		       (unsigned int) tc_pass_len[from][i] + from))
+	  bad++;
+	free (tc_pass[from][i]);
+	tc_pass[from][i] = NULL;
+      }
+  for (int k = 0; k < nmine; k++)
+    {
+      if (!tc_check (mine[k], mylen[k], (unsigned int) mylen[k] + me))
+	bad++;
+      free (mine[k]);
+    }
+  if (tp () == NULL && mwc)
+    bad += 1000;		/* not on another core */
+  __atomic_fetch_add (&tc_bad, bad, __ATOMIC_SEQ_CST);
+  return NULL;
+}
+
+static int
+tcache_mode (void)
+{
+  long long t0 = now_ns ();
+  for (int round = 0; round < 3; round++)
+    {
+      pthread_t t[TC_THREADS];
+      tc_arrived = 0;
+      for (int i = 0; i < TC_THREADS; i++)
+	if (make (&t[i], tc_worker, (void *) (intptr_t) i) != 0)
+	  tc_bad++;
+      for (int i = 0; i < TC_THREADS; i++)
+	pthread_join (t[i], NULL);
+    }
+  /* Core 0 still allocates and frees normally afterwards.  */
+  for (int i = 0; i < 1000; i++)
+    {
+      void *p = malloc (1 + i % 500);
+      if (p == NULL)
+	tc_bad++;
+      free (p);
+    }
+  printf ("tcache: 3 rounds of %d threads x %d blocks in %lld ms, %d wrong\n%s\n",
+	  TC_THREADS, TC_BLOCKS, (now_ns () - t0) / 1000000, tc_bad,
+	  tc_bad ? "FAIL" : "PASS");
+  return tc_bad != 0;
+}
+
+/* ---- (P43) bursts of frees ------------------------------------------- */
+
+#define BURST_BLOCKS 2000
+static volatile int burst_bad;
+
+static void *
+burst_worker (void *arg)
+{
+  unsigned int r = 777 + (unsigned int) (intptr_t) arg * 9173;
+  unsigned char **b = malloc (BURST_BLOCKS * sizeof (*b));
+  int bad = 0;
+  if (b == NULL)
+    {
+      __atomic_fetch_add (&burst_bad, 1, __ATOMIC_SEQ_CST);
+      return NULL;
+    }
+  for (int round = 0; round < 50; round++)
+    {
+      for (int i = 0; i < BURST_BLOCKS; i++)
+	{
+	  r = r * 1103515245 + 12345;
+	  size_t n = (r & 3) ? 8 + ((r >> 8) % 120) : (size_t) 24 << ((r >> 16) % 8);
+	  b[i] = malloc (n);
+	  if (b[i] == NULL)
+	    {
+	      bad++;
+	      continue;
+	    }
+	  b[i][0] = (unsigned char) i;
+	  b[i][n - 1] = (unsigned char) (i >> 3);
+	  b[i][1 < n ? 1 : 0] = (unsigned char) i;
+	}
+      for (int i = 0; i < BURST_BLOCKS; i++)
+	if (b[i])
+	  {
+	    if (b[i][0] != (unsigned char) i)
+	      bad++;
+	    free (b[i]);
+	  }
+    }
+  free (b);
+  if (tp () == NULL && mwc)
+    bad += 1000;
+  __atomic_fetch_add (&burst_bad, bad, __ATOMIC_SEQ_CST);
+  return NULL;
+}
+
+static int
+bursts_mode (void)
+{
+  long long t0 = now_ns ();
+  pthread_t t[4];
+  for (int i = 0; i < 4; i++)
+    if (make (&t[i], burst_worker, (void *) (intptr_t) i) != 0)
+      burst_bad++;
+  for (int i = 0; i < 4; i++)
+    pthread_join (t[i], NULL);
+  printf ("bursts: 4 threads x 50 x %d blocks in %lld ms, %d wrong\n%s\n",
+	  BURST_BLOCKS, (now_ns () - t0) / 1000000, burst_bad,
+	  burst_bad ? "FAIL" : "PASS");
+  return burst_bad != 0;
+}
+
 int
 main (int argc, char **argv)
 {
@@ -819,6 +1339,27 @@ main (int argc, char **argv)
   pthread_t t[8];
   void *r;
 
+  if (strcmp (mode, "lines") == 0)
+    return lines_mode ();
+  if (strcmp (mode, "bursts") == 0)
+    return bursts_mode ();
+  if (strcmp (mode, "tcache") == 0)
+    return tcache_mode ();
+  if (strcmp (mode, "bigblock") == 0)
+    return bigblock_mode ();
+  if (strcmp (mode, "bigoff") == 0)
+    return bigoff_mode ();
+  if (strcmp (mode, "bigleak") == 0)
+    return bigleak_mode ();
+  if (strcmp (mode, "bigcount") == 0)
+    return bigcount_mode ();
+  if (strncmp (mode, "mallocsv", 8) == 0)
+    {
+      malloc_vec = 1;
+      return mallocs_mode (atoi (mode + 8));
+    }
+  if (strncmp (mode, "mallocs", 7) == 0)
+    return mallocs_mode (atoi (mode + 7));
   if (strcmp (mode, "stdio") == 0)
     return stdio_mode ();
   if (strcmp (mode, "slotgrow") == 0)

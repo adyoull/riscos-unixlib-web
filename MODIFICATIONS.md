@@ -1923,6 +1923,202 @@ So the exit had been switched away from, and a fault had happened on core 0. Two
 
 - **The full set passes:** `Stage2`, `UpCall6`, `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch`.
 
+### P35. `fwrite` flushes on a newline only for line-buffered streams and descriptors 0–2 (`stdio/fwrite.c`) - commit `02c0b22`
+
+**Problem.** In the buffered path, a write ending in `\n` called `__flsbuf` on **every** stream, not only line-buffered ones. A text file written a line at a time cost one `OS_GBPB` per line, whatever its buffer size; from a thread on another core each is a SWI forwarded to core 0. SolveSpace's StepConv took 15 s for 50,000 lines (5 Dec).
+
+**Change.** The newline flush now happens only when the stream is line buffered, or its descriptor is 0, 1 or 2. So output redirected to a file still appears line by line, and isn't lost if the program then dies by a signal. Memory streams (`fd == -1`) never flushed and still don't. Full buffers and `fflush`/`fclose` behave as before.
+
+**Verification.**
+- **Host test** (`tests/host/stdio`, now 24 checks): a fully buffered file stream writing `"ab\n"`, `"cd\n"` makes 0 flushes; a line-buffered stream makes 1; descriptor 1 makes 1.
+- **Pi 4, MWC 0.30/0.34, `mwcruntest lines`** (new): 20,000 `fprintf` lines to a file, read back and checked. rc25: 453–927 ms; P35: 41–92 ms.
+
+### P36. An aux thread spins longer for the big lock before sleeping (`pthread/mwcrun.c`) - commit `02c0b22`
+
+**Problem.** `bkl_lock_aux` spun 100 `yield`s (well under a microsecond) once, then slept on the futex on every later try. With four threads calling `malloc` (held for under a microsecond) almost every contended call became a futex sleep and wake. CuraEngine saw about 1.1 million a slice, and 4 threads were slower per item than 1.
+
+**Change.** An aux thread now spins up to 4000 `yield`s (about 10–20 µs on a Pi 4). It reads the lock word without storing, so the cache line isn't fought over, and tries the compare-and-swap only when the word is free. It spins again after each wake. When core 0 holds the lock it may be descheduled, so the limit stays 100 then.
+
+**Verification.**
+- **Pi 4, MWC 0.34, `mwcruntest mallocs<N>`** (new): 100,000 malloc/free pairs per thread, 1 aux thread vs 4 at once, with N busy loops between.
+
+  | loops between | futex sleeps rc25 → P36 | 4 threads, ms rc25 → P36 |
+  |---|---|---|
+  | 0 | 10,566 → 95 | 229 → 191 |
+  | 100 | 4,128 → 92 | 234 → 246 |
+  | 400 | 1,360 → 68 | 262 → 240 |
+
+- **Futex sleeps drop about a hundredfold. Throughput barely changes,** because the one lock still serializes `malloc`. A per-thread cache for aux threads would be the real fix for that.
+- **The full set passes,** with return codes identical to rc25: `Stage2`, `UpCall6`, `MWCModes`, the fork and exit tests, `MWCRun`, `MWCStack`, `MWCAsk`, `ErrnoLoc`, `LockKeys`, `Preempt` and `FirstTouch`.
+
+### P37. Large malloc blocks get dynamic areas of their own (`stdlib/alloc.c`, `sys/brk.c`, `incl-local/unistd.h`) - commit `de0b740`
+
+**Problem.** Strada's 128 MB zlib buffer (Octane, 5 Dec) failed with "Out of memory" once other areas sat after the heap.
+- **Why:** a large request always came from the heap (dlmalloc's mmap path was off on ARMEABI, because ARMEABISupport's `mmap#N` areas were left behind at exit). A block can't cross the gap between heap segments, so a large one needed that much room directly after the heap.
+
+**Change.**
+- **The threshold:** with the heap in a dynamic area, a request of at least 16 MB goes through dlmalloc's mmap path, now backed by UnixLib's own areas (`__heap_big_map`), not ARMEABISupport's mmap.
+  - **The areas:** one area wherever RISC OS puts it, named `<heap name> Block`. If one area can't be that big, a few side by side.
+  - **`free`** removes them. **`realloc`** resizes the last area in place when it can, and otherwise moves the block as before.
+  - **At exit,** `__dynamic_area_extra_exit` removes any left.
+  - **If the areas can't be made,** the request comes from the heap as before.
+  - **Up to 32 such blocks at once.**
+- **`UnixLib$MallocArea`** sets the threshold in MB (1 to 1024); `0` turns it off. Read once, when malloc starts up.
+- **Not without a dynamic-area heap,** and not in a forked child while it shares its parent's areas (`__dynamic_area_refcount` above 1). There nothing is made, removed or resized, so a child can't take away its parent's block; its large requests use the heap.
+
+**Verification.**
+- **Pi 4, MWC 0.35:**
+  - **`mwcruntest bigblock`:** a 128 MB malloc lands in a Block area and can be written end to end; a 20 MB calloc comes back zeroed; realloc from 20 to 17 MB stays in place, and from 17 to 30 MB moves with the data kept; a 1 MB malloc still comes from the heap; an aux thread mallocs and frees 40 MB. No Block areas are left after the frees.
+  - **`bigoff`:** with `UnixLib$MallocArea 0`, or without a dynamic-area heap, a 32 MB malloc makes no Block area.
+  - **`bigleak` then `bigcount`:** a 20 MB block not freed before exit leaves no area behind.
+  - **The exit trace** reports the block still allocated: "heap freed (large blocks) 1".
+- **The rest of the set** gives the same results as rc26 (see P38 for the one sequence left out).
+
+### P38. The exit trace says whether the heap's areas were removed (`unix/unix.c`) - commit `de0b740`
+
+**Problem.** Strada once found about 450 MB of one task's heap and mmap areas left after a session (5 Dec), and couldn't tell which exit path had left them.
+
+**Change.** With `UnixLib$MWCTrace` set:
+- **When the areas are removed,** the line reads "exit: heap freed (large blocks)" and gives the number of P37 blocks still allocated.
+- **When they're kept,** the line says the heap was kept because a forked child still shares it, with the share count. `__dynamic_area_exit` removes the areas only when `__dynamic_area_refcount` reaches 0.
+- **The "exit again" path (P27)** reports the same way.
+
+**Verification.** Seen in the Pi traces above ("heap freed (large blocks) 00000000 00000000" for each normal exit).
+
+**A hang found while testing rc27 that rc26 also has.**
+- **The sequence:** four `stg2test` runs with a dynamic-area heap (exit, exitfn, and the two aux-thread faults), then `stg2test exitfn` with the trace on.
+- **What happens:** the traced run sometimes stops in a file call during its exit, leaving its output and trace files open (the trace file 4–7 MB).
+- **It isn't new:** rc26 does it too (1 of 3 tries on MWC 0.35), and it's in code P37 and P38 don't change. The first hang came at a different point each time.
+- **rc27's full run** therefore did the dynamic-area runs and the rest of the set separately, and left out the traced `stg2test` runs after them. The traced `stg2test` runs passed on their own.
+- **Passed to Multicore** for MWC 0.35.
+- **Since found and fixed in UnixLib:** see P41.
+
+### P39. A small malloc cache for each thread on another core (`stdlib/alloc.c`, `pthread/mwcrun.c`, `pthread/newnode.c`, `incl-local/pthread.h`, `incl-local/internal/mwc.h`) - commit `020eaa1`
+
+**Problem.** malloc's lock is UnixLib's big lock, so with several aux threads calling malloc and free, every call waited for the others.
+- **After P36**, the waits spin instead of sleeping, but the lock still serializes the calls.
+- **CuraEngine's slicing loop on rc26** (5 Dec) took 4–5 times as long per allocation with 4 threads as with 1, so it couldn't scale past about 1.3 times.
+
+**Change** (as glibc's tcache):
+- **`free` on an aux thread** of a small block (a chunk of up to 520 bytes) keeps it in the thread's own cache, up to 16 of each size.
+- **`malloc` of that size** on the same thread takes one back, without the lock.
+- **A malloc that finds none** takes the lock as before, and also takes up to 4 more blocks of the size for the cache.
+- **What doesn't change:**
+  - To dlmalloc, a cached block is still in use, so any thread may free or realloc a block from any other.
+  - Only the thread itself touches its cache, so the cache needs no lock.
+  - calloc, realloc and memalign go through the locked path as before.
+  - Threads on core 0, and programs without MWC, don't use the cache.
+- **The cache is made** on the thread's first locked malloc. **It goes back to the heap** when the thread's node is freed (`aux_free`).
+- **`UnixLib$MallocCache` set to `0`** turns it off.
+- **`struct __pthread_thread`** has a new internal field, `mwc_tcache`, at the end.
+
+**Verification.** Pi 4, MWC 0.36:
+- **`mwcruntest tcache`** (new):
+  - 4 aux threads, 3 rounds of new threads;
+  - mallocs of 1–600 bytes, callocs checked for zeros, reallocs, and blocks passed to another thread to check and free;
+  - every block's contents checked;
+  - 0 wrong, three times, and with the cache off.
+  - **A first version** indexed past the cache for requests of 513–519 bytes (chunk 528): `tcache` and `mwcruntest 99` faulted. This was fixed before release.
+- **`mwcruntest mallocs<N>`:** 100,000 malloc/free pairs per thread, 4 threads.
+
+  | loops between | rc27, 4 threads | P39, 4 threads | the work alone |
+  |---|---|---|---|
+  | 0 | 181 ms, 85 futex sleeps | 5 ms, 1 | — |
+  | 100 | 197 ms, 98 | 39 ms, 0 | 34 ms |
+  | 400 | 196 ms, 64 | 139 ms, 1 | 134 ms |
+
+  With the cache off, the mallocs100 run matches rc27 (196 ms).
+- **The rest of the set:** the same results as rc27 (run as in P38, with the traced `stg2test` runs first, on a fresh boot).
+
+### P40. The aux-thread malloc cache also keeps blocks of up to 16 KB (`stdlib/alloc.c`) - commit `8f91221`
+
+**Problem.** With rc28, CuraEngine's 4-thread slice fell from 7.0 s to 4.7 s, but its slicing loop still did twice the single-thread work.
+- **Its size histogram** (5 Dec): 6.7% of the loop's 6.4 million allocations were over 512 bytes, about 425,000 a slice. These are `std::vector` buffers growing.
+- **Each one** was a trip through the big lock for the malloc and another for the free.
+
+**Change.**
+- **New classes:** above P39's 64 exact bins (chunks up to 520 bytes), 20 classes a quarter of a power of two apart, for requests up to 16 KB. Their chunk sizes run from 648 to 16392, which is 8 more than the round request sizes (640, 768 … 16384) that vector growth asks for.
+- **Placement:** a freed block goes in the largest class it can serve. A request takes from the smallest class that can serve it, so a block may be up to a class larger than asked for.
+- **Limits:** 4 kept per class, and no extra blocks fetched on a miss. That's at most about 0.5 MB per thread.
+
+**Verification.** Pi 4, MWC 0.36:
+- **`mwcruntest tcache`** now uses a quarter of its blocks up to 20 KB, and reallocs up to 18 KB: 0 wrong, three times, and with the cache off.
+- **`mwcruntest mallocsv<N>`** (new: sizes 24 bytes to 12 KB, doubling as vectors grow), 4 threads × 100,000 pairs:
+
+  | loops between | cache off | P40 | the work alone |
+  |---|---|---|---|
+  | 0 | 198 ms | 13 ms | — |
+  | 100 | 212 ms | 45 ms | 34 ms |
+  | 400 | 206 ms | 153 ms | 134 ms |
+
+- **The rest of the set** gives the same results as rc28.
+
+### P41. The thread switcher doesn't preempt a thread running `exit ()` (`unix/unix.c`, `pthread/context.c`, `incl-local/pthread.h`) - commit `678ebea`
+
+**Problem.** The intermittent hang noted under P38 (a traced `stg2test exitfn`/`exitmap`, rc26 to rc28, any MWC version).
+- **What was seen:**
+  - the program stopped part-way through its exit, at a different point each time (atexit handlers, `.fini_array`, after "streams closed", after "exit: status");
+  - its files were left open, one with a write half done (the file extended, never written);
+  - core 0 sat idle in the Wimp, the desktop carried on, and MWCUpTrace saw no UpCall 6.
+- **The cause:**
+  - In `exitfn`, an aux thread calls `exit (3)`, which runs on core 0 on the MWC idle thread. The program's main thread is a Wimp pump.
+  - The atexit handler (as riscos-gtk's) calls `Wimp_CloseDown`.
+  - Until P24 holds switching off in `__exit_status`, the thread ticker could switch to the pump thread. Its next `Wimp_Poll`, no longer a task's, never returned to the program.
+  - It needed a switch to land in that window. The trace's file calls made that more likely.
+
+**Change.**
+- **`exit ()` records the core-0 thread running it** (`__ul_exit_thread`) as the exit begins.
+- **`__pthread_context_switch` leaves that thread running** while it can go on.
+- **Other threads still run when it waits** (a join, a mutex, a condition variable), as before, so atexit handlers that wait for threads still work. A handler that busy-waits with `sched_yield` for another core-0 thread would now spin, the same caveat as P33.
+- **`UnixLib$ExitPin` set to `0`** keeps the old behaviour.
+
+**Verification.** Pi 4, MWC 0.36, on a fresh boot:
+- **Repeated traced runs:** 48 traced `stg2test exitfn`/`exitmap` runs, 16 of them straight after the faulting dynamic-area runs that used to precede the hang, 0 hangs. Before the change, about one in three hung.
+- **The rest of the set:** run in its old order (traced `stg2test` first, the dynamic-area runs, then the rest), it gives the same results as rc28.
+
+### P42. `UnixLib$LockStats`: which calls threads on other cores still take the big lock for (`pthread/mwcrun.c`, `pthread/_ints.s`, `pthread/pthinit.c`, `stdlib/alloc.c`) - commit `1bb19ab`
+
+**Problem.** With rc29, CuraEngine's 4-thread slice still did about 1.9 times the single-thread work, with about 125,000 futex sleeps a slice. Their thread pool accounted for almost none of them (5 Dec). Nothing showed which UnixLib calls their threads were still queueing for.
+
+**Change.** With `UnixLib$LockStats` naming a file (read once, by the first aux thread to take the lock):
+- **Every outermost taking of the big lock by an aux thread is counted,** by the code that took it, with the number of times it slept for it.
+  - **The code that took it** is the caller of `__pthread_disable_ints`, or of a `PTHREAD_UNSAFE` function's protection (`_ints.s` now passes the caller's return address to `__ul_bkl_protect_slow`).
+  - **The table** has 128 slots and is updated with the lock held.
+- **The malloc cache counts** its hits, misses, blocks kept, and frees not kept (class full, too big, or mmapped). These are counted only while the stats are on.
+- **At exit,** `__pthread_prog_fini` appends the totals, the cache counts and the 40 busiest callers (as addresses, to look up in the program's symbol map) to the file. It uses the file SWIs only, after the heap has gone, as P26 does.
+- **Without the variable,** each taking costs one extra load and compare.
+
+**Verification.** Pi 4, MWC 0.36:
+- **`mwcruntest mallocsv100`:** 15,233 takings, all `malloc`/`free` misses. The cache: 492,394 hits, 7,601 misses, 7,456 frees not kept because the class was full.
+- **`mwcruntest 99`:** 303,580 takings, led by `pthread_mutex_lock`/`unlock` and `__pthread_lock_*` (86,064 with 6,022 sleeps; 85,493; 52,378 …).
+- **The rest of the set:** the same results as rc29.
+
+### P43. The aux-thread malloc cache is deeper, and moves blocks to and from the heap in batches (`stdlib/alloc.c`, `pthread/mwcrun.c`) - commit `5b8a69d`
+
+**Problem.** rc30's `UnixLib$LockStats` on CuraEngine (5 Dec), 4 threads, per slice:
+- **Takings:** 2.47 million takings of the big lock by aux threads, 1.74 million of them from `free` and 0.72 million from `malloc`. Mutexes accounted for about 3,000.
+- **The cache:** 1.93 million frees found their size already full (16 kept, or 4 above 512 bytes), against 91% hits.
+- **Why:** CuraEngine frees a layer's polylines and vectors in a burst, far more of one size than the cache kept, so most of the burst went one by one through the lock. The next layer's mallocs then missed.
+
+**Change** (as tcmalloc and jemalloc do):
+- **Deeper sizes:** each size keeps up to 64 blocks (chunks up to 264 bytes), 32 (to 520) or 8 (the larger classes), and at most 1 MB per thread in all.
+- **Batched frees:** a free that finds its size full gives half of that size back to the heap under **one** taking of the lock. If the thread's bytes are still over the limit, it also gives back from the largest sizes. Then it keeps the block.
+- **Batched mallocs:** a malloc that misses takes half a size's worth (32, 16 or 4 blocks) under its one taking.
+- **Larger classes:** a miss on a larger class asks the heap for the whole class size, so the block returns to the same class when freed.
+- **LockStats** also counts the blocks given back.
+
+**Verification.** Pi 4, MWC 0.36:
+- **`mwcruntest bursts`** (new): 4 aux threads each, 50 times, malloc 2,000 blocks of 8 bytes to 3 KB, then free them all.
+
+  | | time | big-lock takings | frees not kept / given back |
+  |---|---|---|---|
+  | rc30 | 388 ms | 446,165 | 348,888 frees not kept |
+  | P43 | **102 ms** | **31,773** | 16,743 batches of 283,520 blocks |
+  | P43, cache off | 216 ms | — | — |
+
+- **`tcache`, `mallocs`, `mallocsv`:** as rc30.
+- **The rest of the set:** the same results as rc30.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.
