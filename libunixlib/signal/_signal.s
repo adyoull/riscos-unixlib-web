@@ -819,8 +819,9 @@ __h_cback:
 	B	__h_cback_common
 
 return_quickly:
-	@ 2026 (W40): a profile is being made (pthread/context.c): note the
-	@ pc (a1 here on both ways in), which no switch will sample.
+	@ 2026 (P58, from riscos-unixlib-web W40): a profile is being made
+	@ (pthread/context.c): note the pc (a1 here on both ways in), which
+	@ no switch will sample.  a2-a4 are reloaded from the block below.
 	LDR	a3, .L9b		@=__pthread_prof_ring
  PICEQ "LDR	a3, [r11, a3]"
 	LDR	a2, [a3, #0]		@ enabled
@@ -861,7 +862,7 @@ pv_return_quickly:
 	WORD	_DYNAMIC		@ .L9+12 (2026; weak)
 #endif
 .L9b:
-	WORD	__pthread_prof_ring	@ 2026 (W40)
+	WORD	__pthread_prof_ring	@ 2026 (P58)
 
 	@ This is the common entry point for many of the RISC OS exception
 	@ handlers.  On entry, assume that all registers are corrupted.
@@ -1049,10 +1050,11 @@ __h_exit:
 	@ can not be trusted as we come here when OS_Exit is called
 	@ and this can be from anywhere (including the <Alt><Break>
 	@ TaskManager implementation).
-	@ W47: on the main thread's stack, from its top, when there is one
-	@ (ARM EABI). No thread runs again after this, so its frames can go;
-	@ the 4 KB signal handler stack, which nothing checks, was too small
-	@ for the way out (Strada's network task overran it and hung).
+	@ 2026 (P59, from riscos-unixlib-web W47, W47b): on the main thread's
+	@ stack, from its top, when there is one.  No thread runs again after
+	@ this, so its frames can go; the 4 KB signal handler stack, which
+	@ nothing checks, was too small for the way out (Strada's network
+	@ task overran it and hung).
 	PIC_LOAD a4
 	LDR	a3, .Lmainstacktop	@=__ul_main_stack_top
  PICEQ "LDR	a3, [a4, a3]"
@@ -1062,8 +1064,8 @@ __h_exit:
 	MOVNE	fp, #0
 	BLEQ	__setup_signalhandler_stack
 
-	@ W47: ended as SIGKILL would (unix/unix.c): no atexit functions,
-	@ static destructors or stdio flush. This used to be exit (EXIT_FAILURE).
+	@ Ended as SIGKILL would (unix/unix.c): no atexit functions, static
+	@ destructors or stdio flush.  This used to be exit (EXIT_FAILURE).
 	B	__unixlib_exit_handler
 .Lmainstacktop:
 	WORD	__ul_main_stack_top

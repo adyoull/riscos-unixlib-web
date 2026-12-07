@@ -582,9 +582,9 @@ no_dynamic_area:
 #endif
 #endif
 
-	@ W47: the top of the main thread's stack, for the exit handler
-	@ (signal/_signal.s __h_exit): below the main VFP context's space,
-	@ which the exit handler uses.
+	@ 2026 (P59, from riscos-unixlib-web W47b): the top of the main
+	@ thread's stack, for the exit handler (signal/_signal.s __h_exit):
+	@ below the main VFP context's space, which the exit handler uses.
 	LDR	a4, ___ul_main_stack_top
  PICEQ "LDR	a4, [v4, a4]"
 	STR	sp, [a4]
@@ -888,7 +888,7 @@ error_table:
 error_table_end:
 	DECLARE_OBJECT error_table
 
-	@ W47: the top of the main thread's stack (0 until it is made).
+	@ 2026 (P59): the top of the main thread's stack (0 until it is made).
 	.global	__ul_main_stack_top
 	.hidden	__ul_main_stack_top
 __ul_main_stack_top:

@@ -6,10 +6,9 @@
 #define __UL_RAW_RUNNING_THREAD 1
 
 #include <stdlib.h>
-#include <unistd.h>
-#include <string.h>
 #include <stdio.h>
-#include <unixlib/local.h>
+#include <string.h>
+#include <unistd.h>
 #include <errno.h>
 #include <time.h>
 #include <pthread.h>
@@ -93,11 +92,14 @@ __pthread_cleanup_idle (pthread_t node)
 #endif
 }
 
-/* 2026 (W27): a sampling profile, for finding where a program's time
-   goes on a real machine.  Off unless the system variable
+/* 2026 (P58, from riscos-unixlib-web W27, W40, W43): a sampling profile,
+   for finding where a program's time goes on a real machine.  Off unless the system variable
    UnixLib$Profile is set when the program starts; its value is the
    start of a file name, and "<value><pid>" is written when the program
-   exits normally.
+   ends, however it ends (W43; here from __exit_status, unix/unix.c,
+   while the heap is still there).  Only threads on core 0 are sampled
+   (MWC's aux threads aren't switched by the ticker), and a program
+   with one thread has no switches to sample.
 
    Each time the thread ticker's callback switches threads (every
    centisecond or so that the program is running in user mode with more
@@ -131,11 +133,12 @@ struct __pthread_prof_ring __pthread_prof_ring;
 static unsigned prof_ring_tail;
 static char prof_name[200];
 
-static void
-prof_write (void)
+void
+__pthread_prof_write (void)
 {
   struct prof_entry *t = prof_table;
-  if (t == NULL)
+  /* (Not in a forked child: the table is its parent's.)  */
+  if (t == NULL || __dynamic_area_refcount > 1)
     return;
   prof_table = NULL;			/* no more samples */
   __pthread_prof_ring.enabled = 0;
@@ -169,10 +172,9 @@ __pthread_prof_init (void)
   prof_table = t;
   prof_ring_tail = __pthread_prof_ring.head;
   __pthread_prof_ring.enabled = 1;
-  /* W43: however the program ends: WebKit's processes leave by _exit,
-     which doesn't run atexit's functions, so they wrote no profile.  */
-  if (__unixlib_at_any_exit (prof_write) != 0)
-    atexit (prof_write);
+  /* W43: written however the program ends (__pthread_prof_write, from
+     __exit_status): WebKit's processes leave by _exit, which doesn't run
+     atexit's functions.  */
 }
 
 static void
@@ -262,7 +264,7 @@ __pthread_context_switch (void)
   __pthread_running_thread->thread_errno = errno;
 #endif
 
-  /* 2026 (W27): the profile, if one is being made.  */
+  /* 2026 (P58): the profile, if one is being made.  */
   if (prof_table != NULL && __pthread_running_thread->saved_context != NULL)
     prof_sample (__pthread_running_thread->saved_context);
 

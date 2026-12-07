@@ -8,7 +8,13 @@
    file alone; a shared writable mapping is written back by msync and by
    munmap; a read-only mapping can't be written (mprotect gave it the
    protection asked for: checked by reading it back only); and no "mmap#N"
-   area was made by this program.  */
+   area was made by this program.
+
+   (riscos-unixlib 5.0.3.13, P57: from the web tree, and checks of P57's
+   changes: the descriptor closed before munmap still has the mapping
+   written back; munmap of the middle of a shared mapping writes it back
+   and keeps both ends; "fmaptest exit" leaves a written shared mapping
+   for the exit to write back, and "fmaptest check" then looks.)  */
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -75,6 +81,38 @@ main (int argc, char **argv)
   int holding;
   int mmaps_before = areas ("mmap#", NULL, &holding);
 
+  /* (P57) The exit writes back a shared mapping left mapped.  */
+  if (argc > 1 && !strcmp (argv[1], "exit"))
+    {
+      snprintf (name, sizeof name, "%s.fmapexit",
+		getenv ("Wimp$ScrapDir") ? getenv ("Wimp$ScrapDir") : "/tmp");
+      int fd = open (name, O_RDWR | O_CREAT | O_TRUNC, 0666);
+      char z[5000];
+      memset (z, '.', sizeof z);
+      write (fd, z, sizeof z);
+      char *p = mmap (NULL, sizeof z, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+      if (p == MAP_FAILED)
+	return 1;
+      close (fd);
+      memcpy (p + 4000, "EXIT", 4);
+      printf ("fmaptest exit: wrote EXIT at 4000, exiting without munmap\n");
+      return 0;
+    }
+  if (argc > 1 && !strcmp (argv[1], "check"))
+    {
+      snprintf (name, sizeof name, "%s.fmapexit",
+		getenv ("Wimp$ScrapDir") ? getenv ("Wimp$ScrapDir") : "/tmp");
+      char b[5000] = "";
+      int fd = open (name, O_RDONLY);
+      int n = fd >= 0 ? read (fd, b, sizeof b) : -1;
+      if (fd >= 0)
+	close (fd);
+      remove (name);
+      CHECK (n == 5000 && !memcmp (b + 4000, "EXIT", 4),
+	     "the exit wrote the mapping back (%d bytes)", n);
+      return failures != 0;
+    }
+
   /* 10000 bytes: two pages and a bit.  */
   enum { N = 10000 };
   static char data[N], buf[N];
@@ -134,6 +172,39 @@ main (int argc, char **argv)
       CHECK (munmap (p, N) == 0, "munmap");
       read_back (fd, buf, N);
       CHECK (!memcmp (buf + 5000, "ZZZZZZZZZZ", 10), "munmap wrote it back");
+    }
+  /* (P57) The descriptor closed first: munmap still writes back.  */
+  p = mmap (NULL, N, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  CHECK (p != MAP_FAILED, "shared writable mapping, then its fd closed");
+  if (p != MAP_FAILED)
+    {
+      close (fd);
+      memset (p + 100, 'C', 10);
+      CHECK (munmap (p, N) == 0, "munmap");
+      fd = open (name, O_RDWR);
+      read_back (fd, buf, N);
+      CHECK (!memcmp (buf + 100, "CCCCCCCCCC", 10),
+	     "munmap wrote it back after the close");
+    }
+
+  /* (P57) munmap of the middle page: written back, both ends kept.  */
+  p = mmap (NULL, 3 * 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  CHECK (p != MAP_FAILED, "shared writable mapping of three pages");
+  if (p != MAP_FAILED)
+    {
+      memset (p + 4096, 'M', 10);
+      CHECK (munmap (p + 4096, 4096) == 0, "munmap of the middle page");
+      read_back (fd, buf, N);
+      CHECK (!memcmp (buf + 4096, "MMMMMMMMMM", 10), "the middle written back");
+      memset (p, 'F', 10);
+      memset (p + 8192, 'L', 10);
+      munmap (p, 4096);
+      munmap (p + 8192, 4096);
+      read_back (fd, buf, N);
+      CHECK (!memcmp (buf, "FFFFFFFFFF", 10)
+	     && !memcmp (buf + 8192, "LLLLLLLLLL", 10),
+	     "both ends still written back by their munmaps");
+      CHECK (buf[N - 1] == data[N - 1], "the file's length unchanged");
     }
   close (fd);
   remove (name);

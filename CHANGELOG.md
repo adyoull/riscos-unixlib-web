@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc41-web40 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc39 to rc41:** W41 `pread`/`pwrite`
+  (P55), W38 `UnixLib$MMapTrace` (P56), W33 file mappings reworked (P57:
+  `pread64`/`pwrite64`, a `dup` per shared writable mapping, partial
+  `munmap`, `mremap`, write-back at exit), the profiler W27/W40/W43 (P58,
+  written from `__exit_status`), W47 Alt+Break's Stop (P59), and
+  `__unixlib_mmap_cache_mb` (P60, asked for by Strada).
+- Taken from the main tree: the W33 code in `sys/mman-armeabi.c` (our old
+  table, `own_file_add`/`own_file_sync` and the five-argument `mmap_log`
+  removed), the profiler in `pthread/context.c` (no `__unixlib_at_any_exit
+  (prof_write)` registration now), the W47 hunks in `_signal.s`,
+  `_syslib.s` and `unix.c` (the ticker stopped only if running),
+  `fmaptest.c` and `stoptest.c`.
+- Kept from this tree: W35's `__unixlib_at_any_exit` and its call in
+  `__exit_status`, W47's `__unixlib_exit_trace`, W21/W31 shared memory,
+  `shm-own.c`; `tests/riscos/build.sh` lists both trees' tests.
+
 ## 5.0.3.13-rc38-web39 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc38 (P54):** our own-area mmap
@@ -249,6 +267,27 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc41 (2026-12-07, pre-release, tag v5.0.3.13-rc41)
+
+5.0.3.13-rc40 plus P60. libtool `-version-info` 15:0:10 (unchanged). On the owner's Pi 4 with MWC 0.40 loaded, the tests give the same results as rc40.
+
+- **A program can set its own limit for the mmap page cache** with `int __unixlib_mmap_cache_mb = <MB>;` (P60). `UnixLib$MMapCache` still overrides it.
+
+## 5.0.3.13-rc40 (2026-12-07, pre-release, tag v5.0.3.13-rc40)
+
+5.0.3.13-rc39 plus P59. libtool `-version-info` 15:0:10 (unchanged). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc39.
+
+- **Fixed: stopping a busy UnixLib program with Alt+Break's Stop crashed it or hung the desktop** (P59, from riscos-unixlib-web). It now ends as SIGKILL would. Its threads are stopped, and no atexit functions run and there is no stdio flush. The program's areas, files and sockets are still released, and shared file mappings are written back.
+
+## 5.0.3.13-rc39 (2026-12-07, pre-release, tag v5.0.3.13-rc39)
+
+5.0.3.13-rc38 plus P55 to P58, all from riscos-unixlib-web. libtool `-version-info` 15:0:10 (new interfaces). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc38.
+
+- **New: `pread`, `pwrite`, `pread64`, `pwrite64`** (P55). They're atomic between threads.
+- **File mappings no longer leave an ARMEABISupport "mmap#0" area behind** (P57). A mapping of a file is read into the program's own area, and a shared writable one is written back by `munmap`, `msync` and the exit.
+- **New: `UnixLib$MMapTrace`** traces the mmap calls (P56).
+- **New: `UnixLib$Profile`** writes a sampling profile when the program ends (P58).
+
 ## 5.0.3.13-rc38 (2026-12-07, pre-release, tag v5.0.3.13-rc38)
 
 5.0.3.13-rc37 plus P54. libtool `-version-info` 14:0:9 (new interfaces). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc37.

@@ -671,19 +671,17 @@ __unixlib_exit_handler (void)
 {
   __unixlib_stopped = 1;
 
-  /* The main thread's VFP context, before any VFP instruction: after the
-     Watchdog's error box the task's context isn't the active one, and the
-     first VFP instruction on the way out (a 64-bit store in __fsclose)
-     was an undefined instruction: SIGILL, then an exit within the exit,
-     for ever (Strada's network task).  */
+  /* W47b: the main thread's VFP context, before any VFP instruction:
+     after the Watchdog's error box the task's context isn't the active
+     one, and the first VFP instruction on the way out was an undefined
+     instruction: SIGILL, then an exit within the exit.  */
   __pthread_vfp_main_context ();
-  exit_trace ("stopped from outside (Alt+Break)", 0);
 
   /* No more thread switches.  __pthread_prog_fini then skips this, and
      still detaches from PThreadTicker and frees the RMA block.  */
-  __pthread_stop_ticker ();
+  if (__ul_global.pthread_system_running)
+    __pthread_stop_ticker ();
   __ul_global.pthread_system_running = 0;
-  exit_trace ("ticker stopped", 0);
 
   __exit_status (__W_EXITCODE (0, SIGKILL));
 }
@@ -819,8 +817,15 @@ __exit_status (int return_code)
      there.  */
   {
     extern void __ul_malloc_stats_exit (void);
-    __ul_malloc_stats_exit ();
+    if (!__unixlib_stopped)	/* (P59) */
+      __ul_malloc_stats_exit ();
   }
+#if !defined(__TARGET_SCL__)
+  /* 2026 (P58): UnixLib$Profile's file, however the program ends (P59:
+     not when stopped from outside: it uses stdio and the heap).  */
+  if (!__unixlib_stopped)
+    __pthread_prof_write ();
+#endif
 
 #ifndef __ARM_EABI__
   /* Disable profiling. If profiling was not enabled, then this function
@@ -896,6 +901,14 @@ __exit_status (int return_code)
   exit_trace ("escape done", 0);
 
   exit_trace ("free_process", 0);
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  {
+    /* 2026 (P57): shared file mappings written back while their
+       descriptors are still open.  */
+    extern void __ul_mmap_files_exit (void);
+    __ul_mmap_files_exit ();
+  }
+#endif
   __free_process (sulproc);
   exit_trace ("free_process done", 0);
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)

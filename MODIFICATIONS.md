@@ -2340,6 +2340,116 @@ The 1 ms waits are unchanged (1,003–1,004 µs on core 0, 1,213–1,218 µs on 
   - `heapfulltest`: with the heap capped at 8 MB, 200 MB of 64 KB blocks, twice.
 - **The full set gives the same results as rc37.**
 
+### P55. `pread`, `pwrite`, `pread64`, `pwrite64` (`unix/pread.c`, `unix/dev.c`, `include/unistd.h`) - commit `45b8ea1`
+
+**Problem.** UnixLib had no `pread` or `pwrite`. Programs had to `lseek`, `read` and `lseek` back, and another thread could move the position in between. SQLite and other libraries use `pread`/`pwrite` when they're there.
+
+**Change (from riscos-unixlib-web W41, by Andrew Youll).**
+- **How it works:** read or write at an offset without moving the descriptor's position. The switcher is held off while `OS_GBPB` 3 or 1 runs and the file pointer is put back, so other threads never see the position move.
+- **RISC OS files only:** other descriptors give `ESPIPE`, as POSIX says. A position remembered past the end of the file isn't touched.
+- **libtool `-version-info` 15:0:10.**
+
+**Verification.** Pi 4, MWC 0.40, `preadtest` (from the web tree), all checks ok:
+- the position is unchanged after a `pread` and after a `pwrite`;
+- the end of the file gives 0 or the rest;
+- an offset of -1 gives `EINVAL`;
+- a `pwrite` past the end fills the gap with zeros;
+- a pipe gives `ESPIPE`;
+- three threads' `pread`s and a sequential reader on one descriptor all read the right bytes.
+
+### P56. `UnixLib$MMapTrace` (`sys/mman-armeabi.c`) - commit `90ffd52`
+
+**Change (from riscos-unixlib-web W38).**
+- **`*Set UnixLib$MMapTrace 1`** traces every `mmap`, `munmap`, `mprotect`, `madvise` and `mremap` on stderr, with its arguments and result.
+- **Written with `write ()`, not stdio:** each line is formatted into a buffer of its own first. malloc maps through here (P54) with its lock held, and a stdio buffer made now would go back into malloc.
+
+**Verification.** `pmptest` with the trace on: 16 lines, each mapping's arguments and result.
+
+### P57. File mappings in the own area (`sys/mman-armeabi.c`, `unix/unix.c`) - commit `90ffd52`
+
+**Problem.** Every program that mapped a file (fontconfig's caches, SQLite) left a 100 MB ARMEABISupport "mmap#0" area behind until a restart.
+
+**Change (from riscos-unixlib-web W33).**
+- **What it does:** a mapping of one of UnixLib's RISC OS files lives in the own area (P54), read in with `pread64`. A shared writable mapping is written back with `pwrite64` by `munmap`, by `msync`, and at exit (before the descriptors close).
+- **Changes from W33:**
+  - the descriptor's position never moves;
+  - a shared writable mapping keeps a dup of its descriptor, so closing the original (as POSIX allows) or reusing its number doesn't lose or misdirect the write-back;
+  - `munmap` of part of one keeps the rest, and a hole splits it in two;
+  - `mremap` follows it;
+  - `EACCES` for a descriptor not open as the mapping needs;
+  - only the mapped bytes are written back;
+  - when the table of 64 is full, the mapping goes to ARMEABISupport as before.
+
+**Verification.** Pi 4, `fmaptest` (from the web tree, with checks added), all ok:
+- private and shared mappings are in the own area, hold the file's bytes, and read zeros past its end;
+- writing a private mapping leaves the file alone;
+- `msync` and `munmap` write a shared one back;
+- the write-back still happens after the descriptor was closed;
+- `munmap` of the middle page writes it back, and both ends are still written back by their own `munmap`s;
+- the file's length is unchanged;
+- no "mmap#N" area is made;
+- `fmaptest exit` leaves a written shared mapping, and `fmaptest check` finds it written back by the exit.
+
+### P58. `UnixLib$Profile`: a sampling profile (`pthread/context.c`, `signal/_signal.s`, `unix/unix.c`) - commit `90ffd52`
+
+**Change (from riscos-unixlib-web W27, W40, W43).**
+- **`*Set UnixLib$Profile <prefix>`** writes "<prefix><pid>" when the program ends, however it ends. It's written from `__exit_status` here; W35's `__unixlib_at_any_exit` isn't in this tree.
+- **The samples:** each ticker thread switch counts the interrupted pc, lr and three likely return addresses, weighted by the time since the last.
+- **Ticks the switcher can't switch at** (pc outside the program: JIT code, ROM) are noted by `signal/_signal.s` and counted one each.
+- **Limits:** only threads on core 0 are sampled, and a single-threaded program has no switches to sample.
+- **The file:**
+  - a `ref` line (the address of `__pthread_context_switch`);
+  - a `total` line;
+  - then one line per sample point: pc, lr, centiseconds, count and the three callers.
+
+**Verification.** Pi 4, `mwcruntest profile` (two threads spinning for 1 s on core 0, then `_exit`) and `profcheck`: 104 cs in all, the heaviest line 46 cs in the spin loop.
+
+### P59. Alt+Break's Stop ends the program as SIGKILL would (`signal/_signal.s`, `sys/_syslib.s`, `unix/unix.c`, `unix/dev.c`) - commit `874187b`
+
+**Problem.**
+- **How Stop reaches UnixLib:** the Wimp's Watchdog (Alt+Break, Stop) stops the current task with `OS_Exit` from a callback. So UnixLib's exit handler was entered with whichever thread was running stopped anywhere: inside malloc, or holding a lock.
+- **What it did then:** it called `exit (EXIT_FAILURE)` on the 4 KB signal handler stack. That ran the atexit functions, C++ destructors and the stdio flush, with the other threads still being switched to.
+- **The result:** on the Pi with rc39, a busy threaded program stopped that way died of "EMT trap … ARMEABISupport could not handle an abort", and left a fault box to dismiss. Strada's tasks hung the desktop.
+
+**Change (from riscos-unixlib-web W47 and W47b, by Andrew Youll).**
+- **`__h_exit` moves to the top of the main thread's stack,** recorded at start-up (`__ul_main_stack_top`), then calls `__unixlib_exit_handler`.
+- **`__unixlib_exit_handler`** makes the main VFP context active, stops thread switching, and calls `__exit_status` with SIGKILL's status.
+- **What `__exit_status` still does:**
+  - stops threads on other cores (P17);
+  - closes the descriptors, so sockets end;
+  - writes back shared file mappings (P57);
+  - releases the dynamic areas and the handlers.
+- **Left out, because they'd use the heap** (`__unixlib_stopped`): no atexit functions or stdio flush, the `UnixLib$MallocStats` and `UnixLib$Profile` files, and an unlinked file's removal.
+
+**Verification.** Pi 4, MWC 0.40, `stoptest` (from the web tree), stopped by Alt+Break and Stop through TestAgent, then `stoptest check`.
+- **The program:** a Wimp task that holds the machine for 30 s while 3 threads malloc, one writes a stdio stream, one maps and unmaps memory and writes a shared file mapping, and one holds a mutex for ever.
+- **With P59** (twice):
+  - the desktop came straight back, StopTest was gone, and there was no fault box;
+  - the atexit function didn't run, and no StopTest area was left;
+  - the shared file mapping was written back on the way out.
+- **The same program linked with rc39:** the fault box above.
+- **The full set gives the same results as rc39.**
+
+### P60. `__unixlib_mmap_cache_mb`: a program's own limit for the mmap page cache (`sys/mman-pmp.c`) - commit `ef2d6ea`
+
+**Problem.** In Strada's stage-2 Octane run (web39 = rc38, 7 Dec), P54's page cache sat at its 32 MB limit for most of the run.
+- **Hits:** 24% of maps came from the cache.
+- **SWIs:** OS_DynamicArea calls fell from 11,747 to 3,324, not to nearly none.
+
+Strada asked for a way to set the limit from the program, as it already sets its area size.
+
+**Change.**
+- **The program's own limit:** `int __unixlib_mmap_cache_mb = <MB>;` in the program sets it (0 turns the cache off, at most 4096).
+- **The environment still wins:** `UnixLib$MMapCache` overrides it, for trying other sizes.
+- **The default stays 32 MB.**
+
+**Verification.** Pi 4, MWC 0.40, `mcachetest` (new), which sets 4 MB:
+- 8 MB unmapped left 4,096 KB cached;
+- with `UnixLib$MMapCache 16`, 8,192 KB;
+- then 200 maps of 2 MB all came from the cache, with no SWI.
+
+`mapcache`, `pmptest`, `bigmaptest`, `heapfulltest`, RunK0 and RunL3 give the same results as rc40.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.
