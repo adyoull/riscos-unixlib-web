@@ -5,6 +5,18 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc37-web38 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc37 (P53):** malloc's large bins keep a
+  ring of sizes (`fd_nextsize`/`bk_nextsize`, as glibc), so ordering and
+  searching a bin visit each size once rather than each chunk, and there
+  are 128 bins (8 per power of two from 256 bytes to 64 KB). Asked for by
+  Strada: Speedometer's slowdown was the large-bin walk (rc36's statistics:
+  1,400-1,750 steps an insert or search with 30,000-62,000 free chunks).
+- `alloc.c` merged without conflicts alongside W42 (blocks of 64 KB and
+  over in UnixLib's own mmap areas).
+- Conflicts: README's version line, this file and the patches only.
+
 ## 5.0.3.13-rc36-web37 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc36 (P52):** malloc statistics
@@ -219,6 +231,14 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc37 (2026-12-07, pre-release, tag v5.0.3.13-rc37)
+
+5.0.3.13-rc36 plus P53. libtool `-version-info` 13:0:8 (unchanged). On the owner's Pi 4 with MWC 0.38 loaded, the full set gives the same results as rc36.
+
+- **malloc no longer slows down as a long-running program's heap fragments** (P53). In each large bin, only the first chunk of each size is visited when keeping the bin in order and searching it, not every chunk. That's glibc's way. There are also 128 bins, not 96.
+  - A heap with 20,000 free chunks of 1,000 sizes took 19 steps an insert and a search, against about 1,450.
+  - Strada's Speedometer runs had reached 1,750.
+
 ## 5.0.3.13-rc36 (2026-12-07, pre-release, tag v5.0.3.13-rc36)
 
 5.0.3.13-rc35 plus P52. libtool `-version-info` 13:0:8 (new interfaces). On the owner's Pi 4 with MWC 0.38 loaded, the full set gives the same results as rc35.
