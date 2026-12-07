@@ -5,6 +5,24 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc38-web39 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc38 (P54):** our own-area mmap
+  (W29/W34/W36/W37/W47c), W42 and W48 now come from the main tree, with a
+  cache of freed pages (`UnixLib$MMapCache`, default 32 MB): `munmap` of
+  read/write pages keeps them mapped and `mmap` reuses them with no SWI;
+  misses map and unmap up to 128 pages a SWI. Asked for by Strada: in
+  stage 2, 11,747 `OS_DynamicArea` calls an Octane run went to core 0.
+- Taken from rc38: `sys/mman-pmp.c` and `stdlib/alloc.c` (P37's areas for
+  blocks of 16 MB and over are on again; blocks of 64 KB to 16 MB go to the
+  own area). The default area size is rc38's 64 MB (was 96 here); Strada
+  sets its own (`__unixlib_mmap_area_mb`).
+- Kept from this tree: `sys/mman-armeabi.c` (W33 file maps, W21/W31 shared
+  memory, W47 exit traces, `mmap_log`), `sys/shm-own.c` in `Makefile.am`,
+  `tests/riscos/build.sh` and our `bigmaptest.c` (with W35's check).
+- Conflicts: those files, README's version line, this file and the
+  patches.
+
 ## 5.0.3.13-rc37-web38 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc37 (P53):** malloc's large bins keep a
@@ -231,6 +249,15 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc38 (2026-12-07, pre-release, tag v5.0.3.13-rc38)
+
+5.0.3.13-rc37 plus P54. libtool `-version-info` 14:0:9 (new interfaces). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc37.
+
+- **Anonymous `mmap` uses areas of the program's own, removed at exit** (P54, from riscos-unixlib-web). Before, it used ARMEABISupport's "mmap#N" areas, which stayed until a restart. `*Set UnixLib$MMap armeabi` gives the old way.
+- **malloc maps blocks of 64 KB and over in those areas,** so `free` gives their memory back to RISC OS (P54).
+- **Freed pages are cached (32 MB, `UnixLib$MMapCache`) and reused with no SWI** (P54). 2,000 malloc/free pairs of 100 KB–2 MB on another core took 0.6 s, against 3.5 s without the cache.
+- **New: `mallopt`,** with the `M_` constants in `<malloc.h>` (P54).
+
 ## 5.0.3.13-rc37 (2026-12-07, pre-release, tag v5.0.3.13-rc37)
 
 5.0.3.13-rc36 plus P53. libtool `-version-info` 13:0:8 (unchanged). On the owner's Pi 4 with MWC 0.38 loaded, the full set gives the same results as rc36.

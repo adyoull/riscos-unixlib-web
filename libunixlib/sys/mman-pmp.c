@@ -1,7 +1,11 @@
-/* Anonymous memory mappings in UnixLib's own dynamic area (W29).
+/* Anonymous memory mappings in UnixLib's own dynamic area.
    Copyright (c) 2026 UnixLib Developers.
 
-   riscos-unixlib-web only.  mmap (MAP_ANON, without MAP_SHARED), with
+   2026 (P54): from riscos-unixlib-web (W29, W34, W36, W37, W42, W47c;
+   the web tree's file mappings, W33, and thread stacks, W30, stay
+   there), with a cache of freed pages (see pmp_cache below).
+
+   mmap (MAP_ANON, without MAP_SHARED), with
    munmap, mprotect, madvise, msync and mremap on such mappings, are
    served from a Physical Memory Pool dynamic area that this program owns,
    instead of ARMEABISupport's mmap areas:
@@ -25,16 +29,14 @@
    used; pages are claimed with "kernel picks" (-2) and released after
    they are unmapped.
 
-   Mappings of UnixLib's own files are here too (W33, mman-armeabi.c:
-   read in, and written back when shared and writable), and (W34)
-   MAP_SHARED|MAP_ANON.  Not here (still ARMEABISupport's): shared memory
-   between tasks (shm_open; UnixLib's own shared area serves that, W31)
-   and ARMEABISupport's own shared files.  Thread stacks are here too (W30,
-   pthread/ownstack.c), except the main and signal handler stacks.
+   MAP_SHARED|MAP_ANON is here too (W34).  Not here (still
+   ARMEABISupport's): file mappings and shared memory between tasks.
 
    *Set UnixLib$MMap armeabi before a program starts gives the old way, to
    compare.  A program may set its area's largest size with
-   `int __unixlib_mmap_area_mb = <megabytes>;' (default 96).
+   `int __unixlib_mmap_area_mb = <megabytes>;' (default 64; it was 96 in
+   the web tree: each area holds its maximum of address space, and a
+   browser's eight ran the machine out of it, 7 Dec).
 
    W34: when the area is full, or a mapping is bigger than it, another
    area is made ("<name> mmap 2", ...: up to PMP_AREAS, each the default
@@ -74,7 +76,9 @@ extern int __unixlib_mmap_area_mb __attribute__ ((weak));
 extern const char *const __dynamic_da_name __attribute__ ((weak));
 
 #define PAGE 4096u
-#define BATCH 64		/* page list entries per SWI */
+#define BATCH 128		/* page list entries per SWI */
+#define DEFAULT_AREA_MB 64
+#define DEFAULT_CACHE_MB 32
 
 /* What each logical page of the area is.  */
 enum
@@ -82,9 +86,14 @@ enum
   PG_FREE = 0,			/* not part of any mapping */
   PG_RESERVED = 1,		/* part of a mapping, no page behind it */
   PG_MAPPED = 2,		/* part of a mapping, page mapped */
-  PG_HIDDEN = 3			/* PROT_NONE: page kept (contents too), not
+  PG_HIDDEN = 3,		/* PROT_NONE: page kept (contents too), not
 				   mapped in, so any access faults */
+  PG_CACHED = 4			/* (P54) not part of any mapping, but its
+				   page is kept, mapped read/write */
 };
+
+/* (P54) Free for a new mapping.  */
+#define PG_AVAIL(k) ((k) == PG_FREE || (k) == PG_CACHED)
 
 #define PMP_AREAS 8
 
@@ -96,6 +105,7 @@ struct pmp
   unsigned phys_max;		/* the pool's maximum physical size */
   unsigned char *kind;		/* per page: PG_* */
   unsigned char *prot;		/* per page: the PROT_* given */
+  unsigned hint;		/* (P54) no page below this is PG_AVAIL */
 };
 
 static int pmp_state;		/* 0 not tried, 1 in use, -1 not available */
@@ -105,6 +115,32 @@ static unsigned pmp_default_pages;
 static unsigned *pmp_handler;	/* the areas' handler, in the RMA */
 static int pmp_ap[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static char pmp_name[32];
+
+/* 2026 (P54): the cache of freed pages.
+
+   Every page munmap gave back cost two SWIs (OS_DynamicArea 22 and 21:
+   map out, release), and every page mmap took cost two or three (21, 22,
+   and 22 again for a protection other than read/write).  With malloc
+   mapping blocks of 64 KB and over here (W42), a program that keeps
+   making and freeing such blocks made thousands of them; a thread on
+   another core waits for core 0 for each (Strada, stage 2: 11,747 calls
+   and 1.1 s of waiting per Octane run, MWC 0.40's table, 7 Dec).
+
+   So munmap of read/write pages keeps them (PG_CACHED: still claimed,
+   still mapped) and mmap takes cached pages before fresh ones, zeroing
+   them, with no SWI.  When more than the limit is cached, pages are
+   given back, highest first, down to three quarters of it, in lists of
+   up to BATCH pages a SWI.  *Set UnixLib$MMapCache <MB> before a
+   program starts sets the limit (default 32 MB); 0 turns the cache
+   off.  */
+static unsigned pmp_cache_max;	/* pages */
+static unsigned pmp_cached;	/* pages PG_CACHED now */
+
+/* (P54) Counts, for UnixLib$MallocStats (stdlib/alloc.c).  */
+static struct
+{
+  unsigned mmaps, munmaps, hits, pages_in, pages_out, swis;
+} pst;
 
 /* The access privilege for PROT_* bits (OS_Memory 18).  Privileged
    modes get the same access as user mode, so a SWI given a buffer in a
@@ -186,6 +222,7 @@ pmp_add (unsigned pages)
   void *base;
   int max;
   unsigned phys = 256;
+  pst.swis++;
   if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
 	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
 	     pmp_handler, 0, name, phys, &area, &base, &max))
@@ -211,6 +248,7 @@ pmp_add (unsigned pages)
   a->phys_max = phys;
   a->kind = kind;
   a->prot = kind + pages;
+  a->hint = 0;
   adding = 0;
   return a;
 }
@@ -227,10 +265,21 @@ pmp_open (void)
     return 0;
 
   unsigned mb = (&__unixlib_mmap_area_mb && __unixlib_mmap_area_mb > 0)
-		? (unsigned) __unixlib_mmap_area_mb : 96;
+		? (unsigned) __unixlib_mmap_area_mb : DEFAULT_AREA_MB;
   if (mb > 1024)
     mb = 1024;
   pmp_default_pages = mb * (1024 * 1024 / PAGE);
+
+  /* (P54) The cache's limit.  */
+  const char *cache = getenv ("UnixLib$MMapCache");
+  unsigned cmb = DEFAULT_CACHE_MB;
+  if (cache && *cache >= '0' && *cache <= '9')
+    {
+      cmb = 0;
+      while (*cache >= '0' && *cache <= '9' && cmb < 4096)
+	cmb = cmb * 10 + (*cache++ - '0');
+    }
+  pmp_cache_max = cmb * (1024 * 1024 / PAGE);
 
   void *code;
   if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6,
@@ -306,6 +355,7 @@ pmp_grow_phys (struct pmp *a, unsigned top)
     return 1;
   unsigned want = ((top + 255) & ~255u) - a->phys_max;
   unsigned got = 0;
+  pst.swis++;
   _swix (OS_DynamicArea, _INR (0, 2) | _OUT (2), 23, a->area, want, &got);
   a->phys_max += got;
   return top <= a->phys_max;
@@ -323,6 +373,7 @@ pmp_list (struct pmp *a, int reason, unsigned (*list)[3], unsigned n)
   while (left > 0)
     {
       int *was = at;
+      pst.swis++;
       _kernel_oserror *e = _swix (OS_DynamicArea, _INR (0, 3) | _OUTR (2, 3),
 				  reason, a->area, at, left, &at, &left);
       if (e)
@@ -340,8 +391,17 @@ pmp_list (struct pmp *a, int reason, unsigned (*list)[3], unsigned n)
   return 1;
 }
 
+/* (P54) Pages from INDEX on may be free again.  */
+static inline void
+pmp_hint (struct pmp *a, unsigned index)
+{
+  if (index < a->hint)
+    a->hint = index;
+}
+
 /* Give pages FIRST..FIRST+N-1 memory, mapped with PROT, zeroed.  Pages
-   already mapped keep their contents and take PROT.  */
+   already mapped keep their contents and take PROT.  (P54) Cached pages
+   are zeroed and used as they are (given PROT if it isn't read/write).  */
 static int
 pmp_commit (struct pmp *a, unsigned first, unsigned n, int prot)
 {
@@ -383,8 +443,21 @@ pmp_commit (struct pmp *a, unsigned first, unsigned n, int prot)
 	      list[k][2] = ap_fill;
 	    }
 	  if (!pmp_list (a, 22, list, run))
-	    return 0;
+	    {
+	      /* (P54) Claimed but not mapped: give them back (the caller's
+		 release only gives back pages it knows are mapped).  */
+	      for (unsigned k = 0; k < run; k++)
+		list[k][1] = (unsigned) -1, list[k][2] = 0;
+	      pmp_list (a, 21, list, run);
+	      return 0;
+	    }
+	  pst.pages_in += run;
 	  memset (a->base + (size_t) (first + i) * PAGE, 0, run * PAGE);
+	  for (unsigned k = 0; k < run; k++)
+	    {
+	      a->kind[first + i + k] = PG_MAPPED;
+	      a->prot[first + i + k] = prot;
+	    }
 	  if (ap != ap_fill)
 	    {
 	      for (unsigned k = 0; k < run; k++)
@@ -392,10 +465,32 @@ pmp_commit (struct pmp *a, unsigned first, unsigned n, int prot)
 	      if (!pmp_list (a, 22, list, run))
 		return 0;
 	    }
+	  i += run;
+	  continue;
+	}
+      /* (P54) A run of cached pages: read/write already; zeroed.  */
+      while (i + run < n && run < BATCH
+	     && a->kind[first + i + run] == PG_CACHED)
+	run++;
+      if (run)
+	{
+	  memset (a->base + (size_t) (first + i) * PAGE, 0, run * PAGE);
+	  pmp_cached -= run;
 	  for (unsigned k = 0; k < run; k++)
 	    {
 	      a->kind[first + i + k] = PG_MAPPED;
 	      a->prot[first + i + k] = prot;
+	    }
+	  if (ap != ap_fill)
+	    {
+	      for (unsigned k = 0; k < run; k++)
+		{
+		  list[k][0] = first + i + k;
+		  list[k][1] = first + i + k;
+		  list[k][2] = ap;
+		}
+	      if (!pmp_list (a, 22, list, run))
+		return 0;
 	    }
 	  i += run;
 	  continue;
@@ -422,7 +517,7 @@ pmp_commit (struct pmp *a, unsigned first, unsigned n, int prot)
 }
 
 /* Take the memory from pages FIRST..FIRST+N-1; they become KIND
-   (PG_RESERVED or PG_FREE).  */
+   (PG_RESERVED or PG_FREE).  (P54) Cached pages too.  */
 static void
 pmp_release (struct pmp *a, unsigned first, unsigned n, int kind)
 {
@@ -434,20 +529,22 @@ pmp_release (struct pmp *a, unsigned first, unsigned n, int kind)
       while (i < n && ng < BATCH)
 	{
 	  int was = a->kind[first + i];
-	  if (was == PG_MAPPED)
+	  if (was == PG_MAPPED || was == PG_CACHED)
 	    {
 	      unmap[nu][0] = first + i;
 	      unmap[nu][1] = (unsigned) -1;
 	      unmap[nu][2] = 0;
 	      nu++;
 	    }
-	  if (was == PG_MAPPED || was == PG_HIDDEN)
+	  if (was == PG_MAPPED || was == PG_HIDDEN || was == PG_CACHED)
 	    {
 	      give[ng][0] = first + i;
 	      give[ng][1] = (unsigned) -1;
 	      give[ng][2] = 0;
 	      ng++;
 	    }
+	  if (was == PG_CACHED)
+	    pmp_cached--;
 	  a->kind[first + i] = kind;
 	  a->prot[first + i] = PROT_NONE;
 	  i++;
@@ -457,17 +554,86 @@ pmp_release (struct pmp *a, unsigned first, unsigned n, int kind)
 	pmp_list (a, 22, unmap, nu);
       if (ng)
 	pmp_list (a, 21, give, ng);
+      pst.pages_out += ng;
+    }
+  if (kind == PG_FREE)
+    pmp_hint (a, first);
+}
+
+/* (P54) Cached pages beyond the limit go back to RISC OS, the highest
+   first, down to three quarters of it.  */
+static void
+pmp_trim (void)
+{
+  if (pmp_cached <= pmp_cache_max)
+    return;
+  unsigned target = pmp_cache_max - pmp_cache_max / 4;
+  for (int i = pmp_count - 1; i >= 0 && pmp_cached > target; i--)
+    {
+      struct pmp *a = &pmps[i];
+      unsigned p = a->pages;
+      while (p > 0 && pmp_cached > target)
+	{
+	  if (a->kind[p - 1] != PG_CACHED)
+	    {
+	      p--;
+	      continue;
+	    }
+	  unsigned end = p;
+	  while (p > 0 && a->kind[p - 1] == PG_CACHED
+		 && end - (p - 1) <= pmp_cached - target)
+	    p--;
+	  pmp_release (a, p, end - p, PG_FREE);
+	}
     }
 }
 
-/* A free run of N pages, or -1.  */
+/* (P54) munmap of pages FIRST..FIRST+N-1: read/write pages are cached
+   (if the cache is on), the rest given back.  */
+static void
+pmp_uncommit (struct pmp *a, unsigned first, unsigned n)
+{
+  unsigned i = 0;
+  while (i < n)
+    {
+      unsigned run = 0;
+      while (i + run < n && pmp_cache_max
+	     && a->kind[first + i + run] == PG_MAPPED
+	     && a->prot[first + i + run] == (PROT_READ | PROT_WRITE))
+	run++;
+      if (run)
+	{
+	  for (unsigned k = 0; k < run; k++)
+	    {
+	      a->kind[first + i + k] = PG_CACHED;
+	      a->prot[first + i + k] = PROT_NONE;
+	    }
+	  pmp_cached += run;
+	  pmp_hint (a, first + i);
+	  i += run;
+	  continue;
+	}
+      while (i + run < n
+	     && !(pmp_cache_max && a->kind[first + i + run] == PG_MAPPED
+		  && a->prot[first + i + run] == (PROT_READ | PROT_WRITE)))
+	run++;
+      pmp_release (a, first + i, run, PG_FREE);
+      i += run;
+    }
+  pmp_trim ();
+}
+
+/* A free run of N pages, or -1.  (P54) Cached pages count as free; the
+   search starts at the area's hint.  */
 static int
 pmp_find (struct pmp *a, unsigned n)
 {
+  while (a->hint < a->pages && !PG_AVAIL (a->kind[a->hint]))
+    a->hint++;
   unsigned run = 0;
-  for (unsigned p = 0; p < a->pages; p++)
+  for (unsigned p = a->hint; p < a->pages; p++)
     {
-      run = a->kind[p] == PG_FREE ? run + 1 : 0;
+      run = PG_AVAIL (a->kind[p]) ? run + 1 : 0;
       if (run == n)
 	return (int) (p + 1 - n);
     }
@@ -520,10 +686,19 @@ __pmp_mmap (void *addr, size_t len, int prot, int flags)
     }
   if (first >= 0)
     {
+      unsigned cached = 0;
       for (unsigned k = 0; k < n; k++)
 	if (a->kind[first + k] == PG_FREE)
 	  a->kind[first + k] = PG_RESERVED;
-      /* PROT_NONE: address space only, no memory behind it.  */
+	else if (a->kind[first + k] == PG_CACHED)
+	  cached++;
+      pst.mmaps++;
+      if (cached == n && prot != PROT_NONE)
+	pst.hits++;
+      /* PROT_NONE: address space only, no memory behind it (P54: cached
+	 pages there go back).  */
+      if (prot == PROT_NONE && cached)
+	pmp_release (a, first, n, PG_RESERVED);
       if (prot == PROT_NONE || pmp_commit (a, first, n, prot))
 	result = a->base + (size_t) first * PAGE;
       else
@@ -553,7 +728,8 @@ __pmp_munmap (void *addr, size_t len, int *result)
     }
   unsigned first = ((char *) addr - a->base) / PAGE;
   __pthread_disable_ints ();
-  pmp_release (a, first, (len + PAGE - 1) / PAGE, PG_FREE);
+  pst.munmaps++;
+  pmp_uncommit (a, first, (len + PAGE - 1) / PAGE);	/* (P54) */
   __pthread_enable_ints ();
   *result = 0;
   return 1;
@@ -569,7 +745,7 @@ __pmp_mprotect (void *addr, size_t len, int prot, int *result)
   unsigned n = (len + PAGE - 1) / PAGE;
   __pthread_disable_ints ();
   for (unsigned k = 0; k < n; k++)
-    if (a->kind[first + k] == PG_FREE)
+    if (PG_AVAIL (a->kind[first + k]))
       {
 	__pthread_enable_ints ();
 	*result = __set_errno (ENOMEM);
@@ -650,19 +826,23 @@ __pmp_mremap (void *addr, size_t old_len, size_t new_len, int may_move,
   __pthread_disable_ints ();
   if (new_n <= old_n)
     {
-      pmp_release (a, first + new_n, old_n - new_n, PG_FREE);
+      pmp_uncommit (a, first + new_n, old_n - new_n);	/* (P54) */
       *result = addr;
       __pthread_enable_ints ();
       return 1;
     }
   /* Grow in place if the pages after it are free.  */
   unsigned k = old_n;
-  while (k < new_n && first + k < a->pages && a->kind[first + k] == PG_FREE)
+  while (k < new_n && first + k < a->pages && PG_AVAIL (a->kind[first + k]))
     k++;
   if (k == new_n)
     {
       for (k = old_n; k < new_n; k++)
-	a->kind[first + k] = PG_RESERVED;
+	if (a->kind[first + k] == PG_FREE)
+	  a->kind[first + k] = PG_RESERVED;
+      /* (P54) cached pages: kept for the commit, or given back.  */
+      if (prot == PROT_NONE)
+	pmp_release (a, first + old_n, new_n - old_n, PG_RESERVED);
       if (prot == PROT_NONE || pmp_commit (a, first + old_n, new_n - old_n, prot))
 	*result = addr;
       else
@@ -695,6 +875,26 @@ __pmp_mremap (void *addr, size_t old_len, size_t new_len, int may_move,
   return 1;
 }
 
+/* (P54) For UnixLib$MallocStats: OUT [0] mmaps, [1] munmaps, [2] mmaps
+   served wholly from the cache, [3] pages taken from RISC OS, [4] pages
+   given back, [5] SWIs, [6] pages cached now, [7] areas.  0 if the own
+   area isn't in use.  */
+int
+__pmp_stats (unsigned int *out)
+{
+  if (pmp_state <= 0)
+    return 0;
+  out[0] = pst.mmaps;
+  out[1] = pst.munmaps;
+  out[2] = pst.hits;
+  out[3] = pst.pages_in;
+  out[4] = pst.pages_out;
+  out[5] = pst.swis;
+  out[6] = pmp_cached;
+  out[7] = pmp_count;
+  return 1;
+}
+
 /* At exit (from __munmap_all, also after a fatal signal): the areas and
    their handler go.  */
 void
@@ -711,14 +911,13 @@ __pmp_mmap_exit (void)
      2 MB in a few runs of a test claiming 340 MB).  */
   for (int i = 0; i < pmp_count; i++)
     {
-      extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
+      extern void __ul_mwc_trace (const char *, unsigned int, unsigned int);
       struct pmp *a = &pmps[i];
-      __unixlib_exit_trace ("pmp release, pages", (int) a->pages);
+      __ul_mwc_trace ("exit: own mmap area: pages, cached", a->pages,
+		      pmp_cached);
       pmp_release (a, 0, a->pages, PG_FREE);
-      __unixlib_exit_trace ("pmp shrink, phys_max", (int) a->phys_max);
       if (a->phys_max)
 	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
-      __unixlib_exit_trace ("pmp remove area", a->area);
       _swix (OS_DynamicArea, _INR (0, 1), 1, a->area);
       _swix (OS_Module, _INR (0, 2), 7, 0, a->kind);
       a->kind = a->prot = NULL;

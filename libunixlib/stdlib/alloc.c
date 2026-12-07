@@ -52,11 +52,6 @@
 /* Support multiple threads.  */
 #define USE_MALLOC_LOCK 1
 
-#ifdef __ARM_EABI__
-/* W42: 1 if mmap is served from UnixLib's own area (sys/mman-pmp.c) */
-extern int __pmp_available (void);
-#endif
-
 /*
   This is a version (aka dlmalloc) of malloc/free/realloc written by
   Doug Lea and released to the public domain.  Use, modify, and
@@ -1273,14 +1268,6 @@ void     public_mSTATs(void);
 
 #define M_MMAP_THRESHOLD      -3
 
-/* W42: 64 KB, not 256 KB: a long-running program (a web browser's
-   JavaScript heap) frees many blocks of 64-256 KB, and only mapped
-   blocks go back to RISC OS.  A mapping is whole pages, so at most
-   4 KB of the 64 KB is wasted.  */
-#if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_THRESHOLD)
-#define DEFAULT_MMAP_THRESHOLD (64 * 1024)
-#endif
-
 #ifndef DEFAULT_MMAP_THRESHOLD
 #define DEFAULT_MMAP_THRESHOLD (256 * 1024)
 #endif
@@ -1311,17 +1298,27 @@ void     public_mSTATs(void);
    ARMEABISupport's mmap.  Up to 32 such blocks at once.  If the areas
    can't be made, the request comes from the heap as before.  */
 #if defined(__ARM_EABI__) && !defined(DEFAULT_MMAP_MAX)
-/* W42: -1 = decide at the first large request: when UnixLib's own mmap
-   area is in use (sys/mman-pmp.c, W29), whose pages are given back by
-   munmap and which is removed when the program exits, large blocks are
-   mapped (and so given back to RISC OS when freed: the heap's dynamic
-   areas never shrink); with ARMEABISupport's mmap (*Set UnixLib$MMap
-   armeabi) they stay in the heap, as above.  */
-#define DEFAULT_MMAP_MAX       (-1)
-/* web34: P37's areas for large blocks (UL_BIG_AREAS) are left off here:
-   W42 already maps large blocks (64 KB and over) through UnixLib's own
-   mmap areas, each big one in an area of its own, and given back when
-   freed.  */
+#define DEFAULT_MMAP_MAX       (32)
+#define UL_BIG_AREAS 1
+/* 2026 (P54, from riscos-unixlib-web W42): and blocks of UL_MAP_MIN
+   bytes and over that the heap's top can't take are mapped in UnixLib's
+   own mmap area (sys/mman-pmp.c), so that free gives their memory back
+   (the heap's areas never shrink but at the top); its cache of freed
+   pages makes most such maps and frees cost no SWI.  Not with
+   *Set UnixLib$MMap armeabi, nor if the area can't be made.  */
+#define UL_MAP_MIN (64 * 1024)
+extern int __pmp_available (void);
+extern int __heap_big_blocks;	/* sys/brk.c (P37) */
+extern int __pmp_mmap_holds (const void *addr, size_t len);
+static int ul_map_state;	/* 0 not decided, 1 on, -1 off */
+static CHUNK_SIZE_T ul_map_min = UL_MAP_MIN;
+static int
+ul_map_on (void)
+{
+  if (ul_map_state == 0)
+    ul_map_state = __pmp_available () ? 1 : -1;
+  return ul_map_state > 0;
+}
 #endif
 
 #ifndef DEFAULT_MMAP_MAX
@@ -2531,15 +2528,19 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
     rather than expanding top.
   */
 
-#if defined(__ARM_EABI__)
-  /* W42: see DEFAULT_MMAP_MAX */
-  if (av->n_mmaps_max < 0
-      && (CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold))
-    av->n_mmaps_max = __pmp_available () ? 65536 : 0;
-#endif
-
+#ifdef UL_BIG_AREAS
+  /* 2026 (P37, P54): an area of its own for a block of
+     __heap_big_threshold () (16 MB) and over (P37 counts them against
+     n_mmaps_max); else the own mmap area for one of ul_map_min (64 KB)
+     and over.  */
+  int ul_big = (CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold)
+	       && __heap_big_blocks < av->n_mmaps_max;
+  if (ul_big
+      || ((CHUNK_SIZE_T)(nb) >= ul_map_min && ul_map_on ())) {
+#else
   if ((CHUNK_SIZE_T)(nb) >= (CHUNK_SIZE_T)(av->mmap_threshold) &&
       (av->n_mmaps < av->n_mmaps_max)) {
+#endif
 
     char* mm;             /* return value from mmap call*/
 
@@ -2554,7 +2555,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
     if ((CHUNK_SIZE_T)(size) > (CHUNK_SIZE_T)(nb)) {
 
 #ifdef UL_BIG_AREAS
-      mm = (char*)__heap_big_map(size);
+      mm = ul_big ? (char*)__heap_big_map(size) : (char*)(MORECORE_FAILURE);
+      if (mm == (char*)(MORECORE_FAILURE) && ul_map_on ())
+        mm = (char*)(MMAP(0, size, PROT_READ|PROT_WRITE, MAP_PRIVATE));
 #else
       mm = (char*)(MMAP(0, size, PROT_READ|PROT_WRITE, MAP_PRIVATE));
 #endif
@@ -3544,6 +3547,8 @@ void free_unlocked (void *state, void * mem)
       av->mmapped_mem -= (size + offset);
 #ifdef UL_BIG_AREAS
       ret = __heap_big_unmap((char*)p - offset);
+      if (ret != 0)	/* (P54) not a P37 block: the own mmap area's */
+        ret = munmap((char*)p - offset, size + offset);
 #else
       ret = munmap((char*)p - offset, size + offset);
 #endif
@@ -3837,6 +3842,11 @@ void *realloc_unlocked (void *state, void * oldmem, size_t bytes)
 
 #ifdef UL_BIG_AREAS
     cp = (char*)__heap_big_remap((char*)oldp - offset, newsize);
+    /* (P54) a block in the own mmap area grows or shrinks there */
+    if (cp == (char*)MORECORE_FAILURE
+        && __pmp_mmap_holds ((char*)oldp - offset, oldsize + offset))
+      cp = (char*)mremap((char*)oldp - offset, oldsize + offset, newsize,
+                         MREMAP_MAYMOVE);
 #else
     cp = (char*)mremap((char*)oldp - offset, oldsize + offset, newsize, MREMAP_MAYMOVE);
 #endif
@@ -4605,11 +4615,11 @@ int __malloc_trim (size_t bytes)
 }
 weak_alias (__malloc_trim, malloc_trim)
 
-/* W48: mallopt, declared above but never defined in UnixLib's copy of
-   dlmalloc. Strada keeps freed memory in its heap with it: blocks of
-   256 KB or more went to mmap, and 256 KB free at the heap's top was
-   trimmed, so pages went back and forth from RISC OS (about 0.1 ms each on
-   a busy Pi 4).  Returns 1 if PARAM is known and VALUE acceptable.  */
+/* 2026 (P54, from riscos-unixlib-web W48): mallopt, declared above but
+   never defined in UnixLib's copy of dlmalloc.  M_MMAP_THRESHOLD sets the
+   size from which blocks are mapped in the own mmap area (64 KB;
+   P54), M_MMAP_MAX the number of blocks in areas of their own (P37) and
+   0 stops both.  Returns 1 if PARAM is known and VALUE acceptable.  */
 int __mallopt (int param, int value)
 {
   struct ul_global *gbl = &__ul_global;
@@ -4638,11 +4648,20 @@ int __mallopt (int param, int value)
     case M_MMAP_THRESHOLD:
       if (value < 0)
 	ok = 0;
+#ifdef UL_BIG_AREAS
+      else
+	ul_map_min = value < (int) MINSIZE ? MINSIZE : value;
+#else
       else
 	av->mmap_threshold = value;
+#endif
       break;
     case M_MMAP_MAX:
       av->n_mmaps_max = value;
+#ifdef UL_BIG_AREAS
+      if (value <= 0)
+	ul_map_state = -1;
+#endif
       break;
     default:
       ok = 0;
@@ -4836,6 +4855,35 @@ mst_line (mstate av, char *line, const char *when)
   p = mst_u (p, mst.sbrks - mst_prev.sbrks);
   p = mst_s (p, " failed ");
   p = mst_u (p, mst.sbrk_fails - mst_prev.sbrk_fails);
+#ifdef UL_BIG_AREAS
+  {
+    /* (P54) The own mmap area, since the last line.  */
+    extern int __pmp_stats (unsigned int *);
+    static unsigned int prev[8];
+    unsigned int v[8];
+    if (__pmp_stats (v))
+      {
+	p = mst_s (p, "\n  own mmap: maps ");
+	p = mst_u (p, v[0] - prev[0]);
+	p = mst_s (p, " (from the cache ");
+	p = mst_u (p, v[2] - prev[2]);
+	p = mst_s (p, ") unmaps ");
+	p = mst_u (p, v[1] - prev[1]);
+	p = mst_s (p, " pages taken ");
+	p = mst_u (p, v[3] - prev[3]);
+	p = mst_s (p, " given back ");
+	p = mst_u (p, v[4] - prev[4]);
+	p = mst_s (p, " SWIs ");
+	p = mst_u (p, v[5] - prev[5]);
+	p = mst_s (p, "; cached ");
+	p = mst_m (p, v[6] * 4096);
+	p = mst_s (p, ", areas ");
+	p = mst_u (p, v[7]);
+	for (int i = 0; i < 8; i++)
+	  prev[i] = v[i];
+      }
+  }
+#endif
   p = mst_s (p, "; requests failed ");
   p = mst_u (p, mst.fails);
   if (mst.fails)
@@ -4892,7 +4940,7 @@ mst_now (void)
   return (long long) ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
-static char mst_buf[640];
+static char mst_buf[800];
 
 /* With malloc's lock held, from malloc_unlocked: every 4096 calls, look
    at the time.  */
@@ -4994,7 +5042,7 @@ weak_alias (__mallinfo, mallinfo)
 void __malloc_stats (void)
 {
   struct ul_global *gbl = &__ul_global;
-  static char buf[640];
+  static char buf[800];
   if (gbl->malloc_state == NULL)
     return;
   if (gbl->pthread_system_running)
