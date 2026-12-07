@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..756b452d 100644
+index e887b17a..3ac6132a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -622,6 +622,7 @@ netlib_src = \
@@ -165,7 +165,7 @@ index e887b17a..756b452d 100644
 +unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 +$(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 +
-+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 13:0:8 -Wl,--version-script -Wl,$(top_srcdir)/vscript
++libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 15:0:10 -Wl,--version-script -Wl,$(top_srcdir)/vscript
  
  libm_la_SOURCES = libm-support/libm.c
  
@@ -1783,7 +1783,7 @@ index 00000000..4363ea24
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f578713..53380d00 100644
+index 9f578713..802c2927 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1878,10 +1878,10 @@ index 9f578713..53380d00 100644
 +   _exit takes a plain exit code.  */
 +extern void __exit_status (int __status) __attribute__ ((__noreturn__));
 +
-+/* riscos-unixlib-web W47: the program is being stopped from outside
-+   (OS_Exit with UnixLib's exit handler in place: the Wimp's Alt+Break
-+   Stop).  Ends it as SIGKILL would; __unixlib_stopped is then 1, for the
-+   releases on the way out that would otherwise use the heap.  */
++/* 2026 (P59, from riscos-unixlib-web W47): the program is being stopped
++   from outside (OS_Exit with UnixLib's exit handler in place: the Wimp's
++   Alt+Break Stop).  Ends it as SIGKILL would; __unixlib_stopped is then
++   1, for the steps on the way out that would otherwise use the heap.  */
 +extern void __unixlib_exit_handler (void) __attribute__ ((__noreturn__));
 +extern int __unixlib_stopped attribute_hidden;
 +
@@ -1925,7 +1925,7 @@ index 00000000..3aec8d6e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61e..530fe17a 100644
+index eed3e61e..7865c817 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -101,6 +101,16 @@ struct __pthread_thread
@@ -2099,10 +2099,14 @@ index eed3e61e..530fe17a 100644
  /* Called once early in program initialisation */
  extern void __pthread_prog_init (void);
  
-@@ -216,6 +358,23 @@ extern stack_t __pthread_new_stack (pthread_t node);
+@@ -215,6 +357,26 @@ extern stack_t __pthread_new_stack (pthread_t node);
+ 
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
- 
++/* 2026 (P58): the sampling profile (context.c).  */
++extern void __pthread_prof_init (void);
++extern void __pthread_prof_write (void);
++
 +/* 2026: wait for another thread from inside a call that holds thread
 +   switching off: 1 if it yielded (or there was nothing to yield to), 0 if
 +   the hold is nested and it mustn't yield (pthread/heldwait.c).  */
@@ -2119,10 +2123,9 @@ index eed3e61e..530fe17a 100644
 +extern int __unixlib_stack_size (const void *__handle, size_t *__size,
 +				 size_t *__guard);
 +extern void *__unixlib_stack_find (const void *__addr);
-+
+ 
  /* Assembly functions */
  
- /* Prevent the callevery interrupt from initialising a context switch.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h
 index b7ed72c2..b8ae177a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h
@@ -5232,10 +5235,10 @@ index dc805261..97f00129 100644
  
    cond->waiting = NULL;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-index 43431904..41e891ce 100644
+index 43431904..9ffe0f0c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-@@ -2,7 +2,14 @@
+@@ -2,7 +2,13 @@
     Written by Martin Piper and Alex Waugh.
     Copyright (c) 2002-2010 UnixLib Developers.  */
  
@@ -5243,14 +5246,13 @@ index 43431904..41e891ce 100644
 +#define __UL_RAW_RUNNING_THREAD 1
 +
  #include <stdlib.h>
-+#include <unistd.h>
-+#include <string.h>
 +#include <stdio.h>
-+#include <unixlib/local.h>
++#include <string.h>
++#include <unistd.h>
  #include <errno.h>
  #include <time.h>
  #include <pthread.h>
-@@ -12,6 +19,7 @@
+@@ -12,6 +18,7 @@
  #include <internal/os.h>
  #include <internal/unix.h>
  #include <internal/swiparams.h>
@@ -5258,7 +5260,7 @@ index 43431904..41e891ce 100644
  
  /* #define PTHREAD_DEBUG
  #define PTHREAD_DEBUG_CONTEXT
-@@ -44,6 +52,12 @@ __pthread_cleanup_idle (pthread_t node)
+@@ -44,6 +51,12 @@ __pthread_cleanup_idle (pthread_t node)
        int context = node->saved_context->vfpcontext;
        /* Paranoia - just in case the context is active */
        _swix(VFPSupport_DestroyContext, _INR(0, 1), context & ~1, 0);
@@ -5271,7 +5273,7 @@ index 43431904..41e891ce 100644
        /* Free the memory if it wasn't stack allocated */
        if (!(context & 1))
          free_unlocked (gbl->malloc_state, (void *)context);
-@@ -57,10 +71,15 @@ __pthread_cleanup_idle (pthread_t node)
+@@ -57,10 +70,15 @@ __pthread_cleanup_idle (pthread_t node)
  #if __UNIXLIB_CHUNKED_STACK
        __free_stack_chain (node->stack);
  #else
@@ -5288,15 +5290,18 @@ index 43431904..41e891ce 100644
  
    /* Free the node if it is detached.  If it is not detached, then we
       cannot do anything until another thread joins with it.  */
-@@ -74,6 +93,160 @@ __pthread_cleanup_idle (pthread_t node)
+@@ -74,6 +92,163 @@ __pthread_cleanup_idle (pthread_t node)
  #endif
  }
  
-+/* 2026 (W27): a sampling profile, for finding where a program's time
-+   goes on a real machine.  Off unless the system variable
++/* 2026 (P58, from riscos-unixlib-web W27, W40, W43): a sampling profile,
++   for finding where a program's time goes on a real machine.  Off unless the system variable
 +   UnixLib$Profile is set when the program starts; its value is the
 +   start of a file name, and "<value><pid>" is written when the program
-+   exits normally.
++   ends, however it ends (W43; here from __exit_status, unix/unix.c,
++   while the heap is still there).  Only threads on core 0 are sampled
++   (MWC's aux threads aren't switched by the ticker), and a program
++   with one thread has no switches to sample.
 +
 +   Each time the thread ticker's callback switches threads (every
 +   centisecond or so that the program is running in user mode with more
@@ -5330,11 +5335,12 @@ index 43431904..41e891ce 100644
 +static unsigned prof_ring_tail;
 +static char prof_name[200];
 +
-+static void
-+prof_write (void)
++void
++__pthread_prof_write (void)
 +{
 +  struct prof_entry *t = prof_table;
-+  if (t == NULL)
++  /* (Not in a forked child: the table is its parent's.)  */
++  if (t == NULL || __dynamic_area_refcount > 1)
 +    return;
 +  prof_table = NULL;			/* no more samples */
 +  __pthread_prof_ring.enabled = 0;
@@ -5368,10 +5374,9 @@ index 43431904..41e891ce 100644
 +  prof_table = t;
 +  prof_ring_tail = __pthread_prof_ring.head;
 +  __pthread_prof_ring.enabled = 1;
-+  /* W43: however the program ends: WebKit's processes leave by _exit,
-+     which doesn't run atexit's functions, so they wrote no profile.  */
-+  if (__unixlib_at_any_exit (prof_write) != 0)
-+    atexit (prof_write);
++  /* W43: written however the program ends (__pthread_prof_write, from
++     __exit_status): WebKit's processes leave by _exit, which doesn't run
++     atexit's functions.  */
 +}
 +
 +static void
@@ -5449,11 +5454,11 @@ index 43431904..41e891ce 100644
  /* Round robin scheduler.
     Occurs under a callback from the call_every interrupt.  */
  void
-@@ -89,6 +262,78 @@ __pthread_context_switch (void)
+@@ -89,6 +264,78 @@ __pthread_context_switch (void)
    __pthread_running_thread->thread_errno = errno;
  #endif
  
-+  /* 2026 (W27): the profile, if one is being made.  */
++  /* 2026 (P58): the profile, if one is being made.  */
 +  if (prof_table != NULL && __pthread_running_thread->saved_context != NULL)
 +    prof_sample (__pthread_running_thread->saved_context);
 +
@@ -5528,7 +5533,7 @@ index 43431904..41e891ce 100644
    pthread_t next = __pthread_running_thread->next;
  
    /* Loop around the list looking for a thread that is running.  */
-@@ -113,7 +358,9 @@ __pthread_context_switch (void)
+@@ -113,7 +360,9 @@ __pthread_context_switch (void)
        next = __pthread_running_thread->next;
  
        /* Free up any idle threads that are found */
@@ -5539,7 +5544,7 @@ index 43431904..41e891ce 100644
          {
            if (__pthread_thread_list->state == STATE_IDLE)
              {
-@@ -130,16 +377,34 @@ __pthread_context_switch (void)
+@@ -130,16 +379,34 @@ __pthread_context_switch (void)
            next = __pthread_running_thread->next;
          }
  
@@ -5576,7 +5581,7 @@ index 43431904..41e891ce 100644
                __pthread_running_thread->state = STATE_RUNNING;
  
                /* Remove this thread from the list of threads waiting on the
-@@ -157,6 +422,9 @@ __pthread_context_switch (void)
+@@ -157,6 +424,9 @@ __pthread_context_switch (void)
                    if (thread->nextwait)
                      thread->nextwait = thread->nextwait->nextwait;
                  }
@@ -5586,7 +5591,7 @@ index 43431904..41e891ce 100644
              }
          }
  #ifdef PTHREAD_DEBUG_CONTEXT
-@@ -165,7 +433,15 @@ __pthread_context_switch (void)
+@@ -165,7 +435,15 @@ __pthread_context_switch (void)
  #endif
  
      }
@@ -9215,7 +9220,7 @@ index 00000000..62b2aa7e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 94574945..2df6672c 100644
+index 94574945..90026445 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -2,6 +2,9 @@
@@ -9364,7 +9369,7 @@ index 94574945..2df6672c 100644
    if (__pthread_running_thread == NULL)
      __unixlib_fatal ("pthreads initialisation error: out of memory");
  
-+  /* 2026 (W27): a profile, if UnixLib$Profile asks for one (context.c).  */
++  /* 2026 (P58): a profile, if UnixLib$Profile asks for one (context.c).  */
 +  __pthread_prof_init ();
 +
    mainthread.saved_context =
@@ -10962,7 +10967,7 @@ index 00000000..09a1e5a6
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
-index 2109ed1b..87342b8a 100644
+index 2109ed1b..a6992949 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 @@ -13,6 +13,78 @@
@@ -11216,12 +11221,13 @@ index 2109ed1b..87342b8a 100644
  
  	LDR	a1, [ip, #PTHREAD_CALLEVERY_CALLBACK_FLAG]
  	TST	a1, #3			@ Check escape and internet flags
-@@ -708,6 +819,25 @@ __h_cback:
+@@ -708,6 +819,26 @@ __h_cback:
  	B	__h_cback_common
  
  return_quickly:
-+	@ 2026 (W40): a profile is being made (pthread/context.c): note the
-+	@ pc (a1 here on both ways in), which no switch will sample.
++	@ 2026 (P58, from riscos-unixlib-web W40): a profile is being made
++	@ (pthread/context.c): note the pc (a1 here on both ways in), which
++	@ no switch will sample.  a2-a4 are reloaded from the block below.
 +	LDR	a3, .L9b		@=__pthread_prof_ring
 + PICEQ "LDR	a3, [r11, a3]"
 +	LDR	a2, [a3, #0]		@ enabled
@@ -11242,7 +11248,7 @@ index 2109ed1b..87342b8a 100644
  	MOV	lr, ip
  	LDR	a1, [lr, #16*4]
  	MSR	SPSR_cxsf, a1
-@@ -715,10 +845,23 @@ return_quickly:
+@@ -715,10 +846,23 @@ return_quickly:
  	MOV	a1, a1
  	LDR	lr, [lr, #15*4]
  	MOVS	pc, lr
@@ -11262,11 +11268,11 @@ index 2109ed1b..87342b8a 100644
 +	WORD	_DYNAMIC		@ .L9+12 (2026; weak)
 +#endif
 +.L9b:
-+	WORD	__pthread_prof_ring	@ 2026 (W40)
++	WORD	__pthread_prof_ring	@ 2026 (P58)
  
  	@ This is the common entry point for many of the RISC OS exception
  	@ handlers.  On entry, assume that all registers are corrupted.
-@@ -735,7 +878,8 @@ __h_cback_common:
+@@ -735,7 +879,8 @@ __h_cback_common:
  	BL	__setup_signalhandler_stack
  
  	@ Back to USR mode now we have a stack, but with IRQs disabled.
@@ -11276,7 +11282,7 @@ index 2109ed1b..87342b8a 100644
  
  	@ The USR mode registers r0-r15 and CPSR are extracted from the
  	@ callback register block while IRQs are disabled. The registers
-@@ -807,11 +951,22 @@ __h_cback_common:
+@@ -807,11 +952,22 @@ __h_cback_common:
  				@ another callback
  	MOV	lr, a1
  	LDR	a1, [lr], #4	@ Get user PSR
@@ -11299,7 +11305,7 @@ index 2109ed1b..87342b8a 100644
  	DECLARE_FUNCTION __h_cback
  
  
-@@ -840,6 +995,9 @@ __setup_signalhandler_stack:
+@@ -840,6 +996,9 @@ __setup_signalhandler_stack:
  	MOVNE	pc, lr
  
  	ADD	a1, a3, #GBL_SIGNALHANDLER_SP
@@ -11309,7 +11315,7 @@ index 2109ed1b..87342b8a 100644
  	TEQ	pc, pc
  	MOVNE	a2, pc
  	MRSEQ	a2, CPSR
-@@ -848,6 +1006,34 @@ __setup_signalhandler_stack:
+@@ -848,6 +1007,34 @@ __setup_signalhandler_stack:
  	LDMIANE	a1, {sp}^	@ Not USR mode, set USR sp
  	LDREQ	sp, [a1, #0]	@ USR mode
  	MOV	pc, lr
@@ -11344,7 +11350,7 @@ index 2109ed1b..87342b8a 100644
  .L11:
  	WORD	__ul_global
  	DECLARE_FUNCTION __setup_signalhandler_stack
-@@ -863,10 +1049,24 @@ __h_exit:
+@@ -863,10 +1050,25 @@ __h_exit:
  	@ can not be trusted as we come here when OS_Exit is called
  	@ and this can be from anywhere (including the <Alt><Break>
  	@ TaskManager implementation).
@@ -11352,10 +11358,11 @@ index 2109ed1b..87342b8a 100644
 -
 -	MOV	a1, #EXIT_FAILURE
 -	B	exit
-+	@ W47: on the main thread's stack, from its top, when there is one
-+	@ (ARM EABI). No thread runs again after this, so its frames can go;
-+	@ the 4 KB signal handler stack, which nothing checks, was too small
-+	@ for the way out (Strada's network task overran it and hung).
++	@ 2026 (P59, from riscos-unixlib-web W47, W47b): on the main thread's
++	@ stack, from its top, when there is one.  No thread runs again after
++	@ this, so its frames can go; the 4 KB signal handler stack, which
++	@ nothing checks, was too small for the way out (Strada's network
++	@ task overran it and hung).
 +	PIC_LOAD a4
 +	LDR	a3, .Lmainstacktop	@=__ul_main_stack_top
 + PICEQ "LDR	a3, [a4, a3]"
@@ -11365,15 +11372,15 @@ index 2109ed1b..87342b8a 100644
 +	MOVNE	fp, #0
 +	BLEQ	__setup_signalhandler_stack
 +
-+	@ W47: ended as SIGKILL would (unix/unix.c): no atexit functions,
-+	@ static destructors or stdio flush. This used to be exit (EXIT_FAILURE).
++	@ Ended as SIGKILL would (unix/unix.c): no atexit functions, static
++	@ destructors or stdio flush.  This used to be exit (EXIT_FAILURE).
 +	B	__unixlib_exit_handler
 +.Lmainstacktop:
 +	WORD	__ul_main_stack_top
  	DECLARE_FUNCTION __h_exit
  
  @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-@@ -908,8 +1108,7 @@ __h_sigalrm:
+@@ -908,8 +1110,7 @@ __h_sigalrm:
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
  	@ Calculate delay in csecs between successive calls
@@ -11383,7 +11390,7 @@ index 2109ed1b..87342b8a 100644
  	ADD	a1, a1, #1
  	@ Function to call
  	ADR	a2, __h_sigalrm_init
-@@ -939,6 +1138,7 @@ __h_sigalrm_init:
+@@ -939,6 +1140,7 @@ __h_sigalrm_init:
  
  #if PIC
  	.data
@@ -11391,7 +11398,7 @@ index 2109ed1b..87342b8a 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-@@ -977,8 +1177,7 @@ __h_sigvtalrm:
+@@ -977,8 +1179,7 @@ __h_sigvtalrm:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -11401,7 +11408,7 @@ index 2109ed1b..87342b8a 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigvtalrm_init
  	MOV	a3, ip
-@@ -1006,6 +1205,7 @@ __h_sigvtalrm_init:
+@@ -1006,6 +1207,7 @@ __h_sigvtalrm_init:
  
  #if PIC
  	.data
@@ -11409,7 +11416,7 @@ index 2109ed1b..87342b8a 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-@@ -1045,8 +1245,7 @@ __h_sigprof:
+@@ -1045,8 +1247,7 @@ __h_sigprof:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -11419,7 +11426,7 @@ index 2109ed1b..87342b8a 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigprof_init
  	MOV	a3, ip
-@@ -1074,6 +1273,7 @@ __h_sigprof_init:
+@@ -1074,6 +1275,7 @@ __h_sigprof_init:
  
  #if PIC
  	.data
@@ -11427,7 +11434,7 @@ index 2109ed1b..87342b8a 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-@@ -1083,6 +1283,7 @@ __h_sigprof_sema:
+@@ -1083,6 +1285,7 @@ __h_sigprof_sema:
  	DECLARE_OBJECT __h_sigprof_sema
  
  	.data
@@ -16845,7 +16852,7 @@ index 57eab3ff..eb6392f7 100644
  #ifndef __SOFTFP__
  	@ Restore floating point registers
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
-index 3f7c2740..55f12cb9 100644
+index 3f7c2740..8e6dedd5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 @@ -45,6 +45,9 @@
@@ -16978,9 +16985,9 @@ index 3f7c2740..55f12cb9 100644
  #endif
  #endif
  
-+	@ W47: the top of the main thread's stack, for the exit handler
-+	@ (signal/_signal.s __h_exit): below the main VFP context's space,
-+	@ which the exit handler uses.
++	@ 2026 (P59, from riscos-unixlib-web W47b): the top of the main
++	@ thread's stack, for the exit handler (signal/_signal.s __h_exit):
++	@ below the main VFP context's space, which the exit handler uses.
 +	LDR	a4, ___ul_main_stack_top
 + PICEQ "LDR	a4, [v4, a4]"
 +	STR	sp, [a4]
@@ -17099,7 +17106,7 @@ index 3f7c2740..55f12cb9 100644
  error_table_end:
  	DECLARE_OBJECT error_table
  
-+	@ W47: the top of the main thread's stack (0 until it is made).
++	@ 2026 (P59): the top of the main thread's stack (0 until it is made).
 +	.global	__ul_main_stack_top
 +	.hidden	__ul_main_stack_top
 +__ul_main_stack_top:
@@ -18000,10 +18007,10 @@ index cdee4d5a..5d987c62 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..5d133e74 100644
+index 14d4f3ee..00b815dd 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-@@ -5,30 +5,75 @@
+@@ -5,30 +5,280 @@
  /* sys/mman.c: Written by Peter Burwood, 1 November 1996, June 1997  */
  /* sys/mman-armeabi.c: Adapted from the above by Lee Noar, March 2021  */
  
@@ -18076,10 +18083,215 @@ index 14d4f3ee..5d133e74 100644
 +			 int may_move, void **result);
 +extern void __pmp_mmap_exit (void);
 +
++/* 2026 (P57, from riscos-unixlib-web W33): a mapping of one of UnixLib's
++   own RISC OS files lives in UnixLib's own area too (sys/mman-pmp.c, P54):
++   the file is read in, and a shared writable mapping is written back by
++   munmap, msync and the exit.  Through ARMEABISupport each program that
++   mapped a file (fontconfig's caches, SQLite) left a 100 MB "mmap#0" area
++   behind until a restart.
++
++   Changed from the web tree: the file is read and written with pread64 and
++   pwrite64 (P55), so the descriptor's position never moves and no other
++   thread sees it moved; a shared writable mapping keeps a descriptor of
++   its own (a dup), so closing the one it was made from (as POSIX allows)
++   or reusing its number doesn't lose or misdirect the write-back; a
++   munmap of part of such a mapping keeps the rest; mremap follows it;
++   the exit writes them back before the descriptors are closed; and when
++   the table of them is full, the mapping goes to ARMEABISupport as
++   before.  Only the bytes of the file the mapping covers are written back
++   (not the end of its last page).  */
++extern __ssize_t pread64 (int, void *, size_t, __off64_t);
++extern __ssize_t pwrite64 (int, const void *, size_t, __off64_t);
++extern int __pmp_mmap_holds (const void *addr, size_t len);
++
++#define OWN_FILE_MAX 64
++static struct
++{
++  char *addr;			/* NULL: free */
++  size_t len;			/* bytes of the file mapped */
++  int fd;			/* our dup of the descriptor */
++  __off64_t offset;
++} own_files[OWN_FILE_MAX];
++
++static int
++own_file_slot (void)
++{
++  for (int i = 0; i < OWN_FILE_MAX; i++)
++    if (own_files[i].addr == NULL)
++      return i;
++  return -1;
++}
++
++/* Write back what of [LO, HI) is in shared file mappings.  FORGET (munmap):
++   then drop that part of them (a mapping cut in two is kept as two).  With
++   the switcher held off.  */
++static void
++own_file_sync_1 (char *lo, char *hi, int forget)
++{
++  for (int i = 0; i < OWN_FILE_MAX; i++)
++    {
++      char *a = own_files[i].addr;
++      size_t len = own_files[i].len;
++      if (a == NULL || a + len <= lo || a >= hi)
++	continue;
++      char *from = a < lo ? lo : a;
++      char *to = a + len < hi ? a + len : hi;
++      int fd = own_files[i].fd;
++      if (!BADF (fd))
++	(void) pwrite64 (fd, from, to - from,
++			 own_files[i].offset + (from - a));
++      if (!forget)
++	continue;
++      if (from == a && to == a + len)
++	{
++	  close (fd);
++	  own_files[i].addr = NULL;
++	}
++      else if (from == a)
++	{
++	  own_files[i].addr = to;
++	  own_files[i].len = a + len - to;
++	  own_files[i].offset += to - a;
++	}
++      else if (to == a + len)
++	own_files[i].len = from - a;
++      else
++	{
++	  /* A hole in the middle: the part after it is another mapping.  */
++	  int j = own_file_slot ();
++	  int fd2 = j >= 0 ? dup (fd) : -1;
++	  if (fd2 >= 0)
++	    {
++	      own_files[j].addr = to;
++	      own_files[j].len = a + len - to;
++	      own_files[j].fd = fd2;
++	      own_files[j].offset = own_files[i].offset + (to - a);
++	    }
++	  own_files[i].len = from - a;
++	}
++    }
++}
++
++static void
++own_file_sync (void *addr, size_t len, int forget)
++{
++  __pthread_disable_ints ();
++  own_file_sync_1 (addr, (char *) addr + len, forget);
++  __pthread_enable_ints ();
++}
++
++/* At exit, before the descriptors are closed (unix/unix.c): write back
++   every shared file mapping.  Not in a forked child, whose mappings are
++   its parent's.  */
++void
++__ul_mmap_files_exit (void)
++{
++  if (__dynamic_area_refcount > 1)
++    return;
++  for (int i = 0; i < OWN_FILE_MAX; i++)
++    if (own_files[i].addr != NULL)
++      own_file_sync_1 (own_files[i].addr,
++		       own_files[i].addr + own_files[i].len, 1);
++}
++
++/* mmap of UnixLib's RISC OS file FD in the own area, or (void *) -2 to
++   go on through ARMEABISupport.  */
++static void *
++own_file_map (void *addr, size_t len, int prot, int flags, int fd,
++	      unsigned long offset)
++{
++  struct __unixlib_fd *file_desc = getfd (fd);
++  int mode = file_desc->fflag & O_ACCMODE;
++  int shared = (flags & MAP_SHARED) && (prot & PROT_WRITE);
++
++  /* POSIX: the descriptor must be open for reading, and for writing too
++     for a shared writable mapping.  */
++  if (mode == O_WRONLY || (shared && mode != O_RDWR))
++    return (void *) __set_errno (EACCES);
++
++  __pthread_disable_ints ();
++  int slot = shared ? own_file_slot () : 0;
++  if (slot >= 0 && shared)
++    own_files[slot].addr = (char *) 1;	/* taken */
++  __pthread_enable_ints ();
++  if (slot < 0)
++    return (void *) -2;			/* table full: ARMEABISupport's */
++  int keep = shared ? dup (fd) : -1;
++  if (shared && keep < 0)
++    {
++      own_files[slot].addr = NULL;
++      return (void *) -2;
++    }
++
++  void *own = __pmp_mmap (addr, len, PROT_READ | PROT_WRITE,
++			  (flags & ~MAP_SHARED) | MAP_ANON);
++  if (own == (void *) -1 && !(flags & MAP_FIXED))
++    own = (void *) -2;			/* own area full */
++  if (own == (void *) -1 || own == (void *) -2)
++    {
++      if (shared)
++	{
++	  close (keep);
++	  own_files[slot].addr = NULL;
++	}
++      return own;
++    }
++
++  size_t count = 0;
++  while (count < len)
++    {
++      __ssize_t size = pread64 (fd, (char *) own + count, len - count,
++				FILE_OFFSET (offset) + count);
++      if (size < 0)
++	{
++	  int save_errno = errno;
++	  int dummy;
++	  __pmp_munmap (own, len, &dummy);
++	  if (shared)
++	    {
++	      close (keep);
++	      own_files[slot].addr = NULL;
++	    }
++	  return (void *) __set_errno (save_errno);
++	}
++      if (size == 0)
++	break;
++      count += size;
++    }
++  /* The pages came zeroed: past the file's end stays zero.  */
++  if (shared)
++    {
++      own_files[slot].len = len;
++      own_files[slot].fd = keep;
++      own_files[slot].offset = FILE_OFFSET (offset);
++      own_files[slot].addr = own;
++    }
++  if (prot != (PROT_READ | PROT_WRITE))
++    {
++      int dummy;
++      __pmp_mprotect (own, len, prot, &dummy);
++    }
++  return own;
++}
++
++/* *Set UnixLib$MMapLog 1: each anonymous mapping that goes to
++   ARMEABISupport (and so leaves an "mmap#N" area behind) is reported on
++   stderr (from riscos-unixlib-web W33).  */
++static void
++mmap_log (const char *what, size_t len, int prot, int flags)
++{
++  static int state = -1;
++  if (state < 0)
++    state = getenv ("UnixLib$MMapLog") != NULL;
++  if (state)
++    fprintf (stderr, "UnixLib: %s: len %zu prot %d flags 0x%x\n",
++	     what, len, prot, flags);
++}
++
  void
  __init_coredump (const char *dir)
  {
-@@ -87,7 +132,15 @@ __unixlib_write_coredump (const char *dir)
+@@ -87,7 +337,15 @@ __unixlib_write_coredump (const char *dir)
  void
  __munmap_all (void)
  {
@@ -18096,7 +18308,7 @@ index 14d4f3ee..5d133e74 100644
  }
  
  /* Map addresses starting near ADDR and extending for LEN bytes.  from
-@@ -100,6 +153,149 @@ __munmap_all (void)
+@@ -100,6 +358,83 @@ __munmap_all (void)
     deallocates any previous mapping for the affected region.  */
  void *
  mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
@@ -18164,72 +18376,6 @@ index 14d4f3ee..5d133e74 100644
 +   read-only file mapping would otherwise be written back).  If
 +   ARMEABISupport refuses, the mapping is left more accessible than
 +   asked, which programs don't depend on.  */
-+/* 2026 (W33): shared, writable mappings of UnixLib's own files in
-+   UnixLib's own area, written back by munmap and msync.  */
-+#define OWN_FILE_MAX 32
-+static struct
-+{
-+  void *addr;
-+  size_t len;
-+  int fd;
-+  __off64_t offset;
-+} own_files[OWN_FILE_MAX];
-+
-+static void
-+own_file_add (void *addr, size_t len, int fd, __off64_t offset)
-+{
-+  __pthread_disable_ints ();
-+  for (int i = 0; i < OWN_FILE_MAX; i++)
-+    if (own_files[i].addr == NULL)
-+      {
-+	own_files[i].addr = addr;
-+	own_files[i].len = len;
-+	own_files[i].fd = fd;
-+	own_files[i].offset = offset;
-+	break;
-+      }
-+  __pthread_enable_ints ();
-+}
-+
-+/* Writes back what of [ADDR, ADDR+LEN) is in a shared file mapping;
-+   FORGET drops the mappings that start in it (munmap).  */
-+static void
-+own_file_sync (void *addr, size_t len, int forget)
-+{
-+  char *lo = addr, *hi = (char *) addr + len;
-+  for (int i = 0; i < OWN_FILE_MAX; i++)
-+    {
-+      char *a = own_files[i].addr;
-+      if (a == NULL || a + own_files[i].len <= lo || a >= hi)
-+	continue;
-+      char *from = a < lo ? lo : a;
-+      char *to = a + own_files[i].len < hi ? a + own_files[i].len : hi;
-+      int fd = own_files[i].fd;
-+      if (!BADF (fd))
-+	{
-+	  __off64_t oldpos = lseek64 (fd, 0, SEEK_CUR);
-+	  lseek64 (fd, own_files[i].offset + (from - a), SEEK_SET);
-+	  write (fd, from, to - from);
-+	  lseek64 (fd, oldpos, SEEK_SET);
-+	}
-+      if (forget && a >= lo)
-+	own_files[i].addr = NULL;
-+    }
-+}
-+
-+/* *Set UnixLib$MMapLog 1: each mapping that goes to ARMEABISupport (and
-+   so leaves an "mmap#N" area behind) is reported on stderr.  */
-+static void
-+mmap_log (const char *what, size_t len, int prot, int flags, int fd)
-+{
-+  static int state = -1;
-+  if (state < 0)
-+    state = getenv ("UnixLib$MMapLog") != NULL;
-+  if (state)
-+    fprintf (stderr, "UnixLib: %s: len %zu prot %d flags 0x%x fd %d\n",
-+	     what, len, prot, flags, fd);
-+}
-+
 +static void *
 +mmap_set_prot (void *result, size_t size, int prot, int fill_prot)
 +{
@@ -18246,7 +18392,7 @@ index 14d4f3ee..5d133e74 100644
  {
    struct ul_global *gbl = &__ul_global;
  
-@@ -111,37 +307,192 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -111,37 +446,155 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (flags & MAP_COPY)
      return (void *) __set_errno (ENOSYS);
  
@@ -18261,7 +18407,17 @@ index 14d4f3ee..5d133e74 100644
 +	own = (void *) -2;
 +      if (own != (void *) -2)
 +	return own;
-+      mmap_log ("anonymous mmap via ARMEABISupport", len, prot, flags, fd);
++      mmap_log ("anonymous mmap via ARMEABISupport", len, prot, flags);
++    }
++
++  /* 2026 (P57): UnixLib's own RISC OS files in UnixLib's own area.  */
++  if (fd != -1 && !(flags & MAP_ANON) && len && !BADF (fd)
++      && getfd (fd)->devicehandle->type == DEV_RISCOS)
++    {
++      void *own = own_file_map (addr, len, prot, flags, fd, offset);
++      if (own != (void *) -2)
++	return own;
++      mmap_log ("file mmap via ARMEABISupport", len, prot, flags);
 +    }
 +
    /* We don't support MAP_PRIVATE. However, we will just use MAP_SHARED instead
@@ -18313,54 +18469,7 @@ index 14d4f3ee..5d133e74 100644
 +	}
 +    }
 +
-+  /* 2026 (W33): a mapping of one of UnixLib's own files is a copy that
-+     UnixLib reads in (and writes back from munmap or msync when it is
-+     shared and writable), so it lives in UnixLib's own area too.
-+     ARMEABISupport leaves a 100 MB "mmap#0" area behind after every
-+     program that maps anything through it (fontconfig's caches, SQLite's
-+     files), and Strada's three tasks left three each run until the
-+     heap could no longer grow (Pi 4, ROL 5.31, 2026-11-18).  */
-+  if (fd != -1 && !BADF (fd) && !(flags & MAP_ANON) && len)
-+    {
-+      void *own = __pmp_mmap (addr, len, PROT_READ | PROT_WRITE,
-+			      (flags & ~MAP_SHARED) | MAP_ANON);
-+      if (own == (void *) -1 && (flags & MAP_FIXED))
-+	return own;
-+      if (own != (void *) -1 && own != (void *) -2)
-+	{
-+	  size_t mapped_size = page_align (gbl, len);
-+	  size_t count = 0;
-+	  __off64_t oldpos = lseek64 (fd, 0, SEEK_CUR);
-+	  lseek64 (fd, FILE_OFFSET (offset), SEEK_SET);
-+	  while (count < len)
-+	    {
-+	      ssize_t size = read (fd, (char *) own + count, len - count);
-+	      if (size < 0)
-+		{
-+		  int save_errno = errno;
-+		  int dummy;
-+		  __pmp_munmap (own, mapped_size, &dummy);
-+		  lseek64 (fd, oldpos, SEEK_SET);
-+		  return (void *) __set_errno (save_errno);
-+		}
-+	      if (size == 0)
-+		break;
-+	      count += size;
-+	    }
-+	  lseek64 (fd, oldpos, SEEK_SET);
-+	  /* The pages came zeroed: past the file's end stays zero.  */
-+	  if ((flags & MAP_SHARED) && (prot & PROT_WRITE))
-+	    own_file_add (own, len, fd, FILE_OFFSET (offset));
-+	  if (prot != (PROT_READ | PROT_WRITE))
-+	    {
-+	      int dummy;
-+	      __pmp_mprotect (own, mapped_size, prot, &dummy);
-+	    }
-+	  return own;
-+	}
-+    }
-+
-+  mmap_log ("mmap via ARMEABISupport", len, prot, flags, fd);
++  mmap_log ("mmap via ARMEABISupport", len, prot, flags);
 +
 +  /* 2026: UnixLib writes into an anonymous mapping (zeros) and into a
 +     mapping of a file it reads in itself, so those are mapped readable
@@ -18446,7 +18555,7 @@ index 14d4f3ee..5d133e74 100644
  
    while (count < mapped_size)
      {
-@@ -150,8 +501,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -150,8 +603,10 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
        if (size < 0)
  	{
  	  int save_errno = errno;
@@ -18458,7 +18567,7 @@ index 14d4f3ee..5d133e74 100644
  	  return (void *) __set_errno (save_errno);
  	}
        else if (size == 0)
-@@ -159,7 +512,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -159,7 +614,7 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
  
        count += size;
      }
@@ -18467,7 +18576,7 @@ index 14d4f3ee..5d133e74 100644
  
    /* Ref: http://linux.die.net/man/2/mmap
     * "For a file that is not a multiple of the page size, the remaining memory
-@@ -169,16 +522,47 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
+@@ -169,16 +624,47 @@ mmap (void * addr, size_t len, int prot, int flags, int fd, off_t offset)
    if (mapped_size - len > 0)
      memset (result + len, 0, mapped_size - len);
  
@@ -18487,8 +18596,8 @@ index 14d4f3ee..5d133e74 100644
 +  {
 +    int own;
 +    if (__pmp_mmap_holds (addr, len))
-+      own_file_sync (addr, len, 1);
-+    if (__pmp_munmap (addr, len, &own))
++      own_file_sync (addr, len, 1);	/* (P57) */
++    if (__pmp_munmap (addr, len, &own))	/* (P54) */
 +      return own;
 +    if (__unixlib_shm_own_munmap (addr, len, &own))
 +      return own;
@@ -18518,7 +18627,7 @@ index 14d4f3ee..5d133e74 100644
    _kernel_oserror *err;
    void *mmap_addr;
    size_t size;
-@@ -200,21 +584,34 @@ munmap (void * addr, size_t len)
+@@ -200,21 +686,34 @@ munmap (void * addr, size_t len)
      {
        /* The start of a previously allocated block was passed in, is it a file
         * mapping?  */
@@ -18558,7 +18667,7 @@ index 14d4f3ee..5d133e74 100644
    err = _swix(ARMEABISupport_MMapOp, _INR(0,2), ARMEABISUPPORT_MMAPOP_UNMAP,
  						addr,
  						len);
-@@ -225,15 +622,22 @@ munmap (void * addr, size_t len)
+@@ -225,15 +724,22 @@ munmap (void * addr, size_t len)
  /* Change the memory protection of the region starting at ADDR and
     extending LEN bytes to PROT.  Returns 0 if successful, -1 for errors
     (and sets errno).  */
@@ -18584,7 +18693,7 @@ index 14d4f3ee..5d133e74 100644
  
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,3), ARMEABISUPPORT_MMAPOP_PROTECT,
-@@ -250,21 +654,34 @@ mprotect (void * addr __attribute__ ((__unused__)),
+@@ -250,21 +756,34 @@ mprotect (void * addr __attribute__ ((__unused__)),
     file it maps.  Filesystem operations on a file being mapped are
     unpredictable before this is done.  */
  int
@@ -18612,15 +18721,15 @@ index 14d4f3ee..5d133e74 100644
 +  {
 +    int own;
 +    if (__pmp_mmap_holds (addr, len))
-+      own_file_sync (addr, len, 0);
-+    if (__pmp_msync (addr, len, &own))
++      own_file_sync (addr, len, 0);	/* (P57) */
++    if (__pmp_msync (addr, len, &own))	/* (P54) */
 +      return own;
 +  }
 +
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUTR(0,5),
  				     ARMEABISUPPORT_MMAPOP_GET_INFO,
  				     addr,
-@@ -282,9 +699,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -282,9 +801,7 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
    if (addr + len > mmap_addr + size)
      return __set_errno (ENOMEM);
  
@@ -18631,7 +18740,7 @@ index 14d4f3ee..5d133e74 100644
      return __set_errno (EINVAL);
  
    /* If no length specified, flush the whole mapping.  */
-@@ -294,24 +709,49 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
+@@ -294,24 +811,49 @@ msync (void * addr, size_t len, int syncflags __attribute__ ((__unused__)))
        addr = mmap_addr;
      }
  
@@ -18686,7 +18795,7 @@ index 14d4f3ee..5d133e74 100644
    int fd;
    _kernel_oserror *err;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,1)|_OUT(4),
-@@ -334,9 +774,15 @@ madvise (void * addr, size_t len, int advice)
+@@ -334,9 +876,36 @@ madvise (void * addr, size_t len, int advice)
     from ADDR.  The return value is the actual mapping address chosen or
     (void *) -1 for errors (in which case `errno' is set).  */
  
@@ -18696,15 +18805,36 @@ index 14d4f3ee..5d133e74 100644
 +mremap_1 (void * addr, size_t old_len, size_t new_len, int may_move)
  {
 +  {
++    /* (P57) A shared file mapping: written back where it shrinks, and
++       followed if it moves.  */
++    int fi = -1;
++    if (__pmp_mmap_holds (addr, old_len))
++      {
++	__pthread_disable_ints ();
++	for (int i = 0; i < OWN_FILE_MAX; i++)
++	  if (own_files[i].addr == addr)
++	    fi = i;
++	if (fi >= 0 && new_len < own_files[fi].len)
++	  {
++	    own_file_sync_1 ((char *) addr + new_len,
++			     (char *) addr + own_files[fi].len, 0);
++	    own_files[fi].len = new_len;
++	  }
++	__pthread_enable_ints ();
++      }
 +    void *own;
-+    if (__pmp_mremap (addr, old_len, new_len, may_move, &own))
-+      return own;
++    if (__pmp_mremap (addr, old_len, new_len, may_move, &own))	/* (P54) */
++      {
++	if (fi >= 0 && own != MAP_FAILED)
++	  own_files[fi].addr = own;
++	return own;
++      }
 +  }
 +
    _kernel_oserror *err;
    void *result;
    err = _swix(ARMEABISupport_MMapOp, _INR(0,4)|_OUT(0), ARMEABISUPPORT_MMAPOP_MREMAP,
-@@ -349,17 +795,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
+@@ -349,17 +918,229 @@ mremap (void * addr, size_t old_len, size_t new_len, int may_move)
    return err ? (void *)__ul_seterr (err, __errno_from_armeabisupport(err->errnum)) : result;
  }
  
@@ -18935,7 +19065,7 @@ index 14d4f3ee..5d133e74 100644
  }
  
  int shm_unlink(const char *name)
-@@ -368,6 +1026,9 @@ int shm_unlink(const char *name)
+@@ -368,6 +1149,9 @@ int shm_unlink(const char *name)
      return ENAMETOOLONG;
    _kernel_oserror *err;
  
@@ -18945,7 +19075,7 @@ index 14d4f3ee..5d133e74 100644
    err = _swix (ARMEABISupport_ShmOp, _INR(0,1), ARMEABISUPPORT_SHMOP_UNLINK,
  					        name);
  
-@@ -403,6 +1064,9 @@ int __errno_from_armeabisupport (int errnum)
+@@ -403,6 +1187,9 @@ int __errno_from_armeabisupport (int errnum)
    case ARMEABISUPPORT_ERROR_ENOMEM:
      error = ENOMEM;
      break;
@@ -18955,7 +19085,7 @@ index 14d4f3ee..5d133e74 100644
    default:
      error = EOPSYS;
      break;
-@@ -410,3 +1074,599 @@ int __errno_from_armeabisupport (int errnum)
+@@ -410,3 +1197,605 @@ int __errno_from_armeabisupport (int errnum)
  
    return error;
  }
@@ -19498,9 +19628,12 @@ index 14d4f3ee..5d133e74 100644
 +  return err ? fd_error (err) : fd;
 +}
 +
-+/* W38: *Set UnixLib$MMapTrace 1: every mmap, munmap, mprotect, madvise
-+   and mremap with its arguments and result on stderr (finding what maps
-+   over a program's code or stack).  */
++/* 2026 (P56, from riscos-unixlib-web W38): *Set UnixLib$MMapTrace 1:
++   every mmap, munmap, mprotect, madvise and mremap with its arguments and
++   result on stderr (finding what maps over a program's code or stack).
++   Formatted into a buffer of its own and written with write (), not
++   stdio: malloc maps through here (P54) with its lock held, and a stdio
++   buffer allocated now would go back into malloc.  */
 +static int
 +mmap_trace_on (void)
 +{
@@ -19511,8 +19644,10 @@ index 14d4f3ee..5d133e74 100644
 +}
 +
 +#define MMAP_TRACE(...) \
-+  do { if (mmap_trace_on ()) { int e_ = errno; \
-+       fprintf (stderr, "UnixLib mmap trace: " __VA_ARGS__); errno = e_; } } while (0)
++  do { if (mmap_trace_on ()) { int e_ = errno; char b_[160]; \
++       int n_ = snprintf (b_, sizeof (b_), "UnixLib mmap trace: " __VA_ARGS__); \
++       if (n_ > 0) write (2, b_, n_ < (int) sizeof (b_) ? n_ : (int) sizeof (b_) - 1); \
++       errno = e_; } } while (0)
 +
 +void *
 +__mmap_offset32 (void *addr, size_t len, int prot, int flags, int fd,
@@ -19552,15 +19687,16 @@ index 14d4f3ee..5d133e74 100644
 +mremap (void * addr, size_t old_len, size_t new_len, int may_move)
 +{
 +  void *r = mremap_1 (addr, old_len, new_len, may_move);
-+  MMAP_TRACE ("mremap %p %zu %zu %d -> %p\n", addr, old_len, new_len, may_move, r);
++  MMAP_TRACE ("mremap %p %zu %zu %d -> %p\n", addr, old_len, new_len,
++	      may_move, r);
 +  return r;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 00000000..aed00e20
+index 00000000..2496529a
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,929 @@
+@@ -0,0 +1,937 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -19636,6 +19772,8 @@ index 00000000..aed00e20
 +#endif
 +
 +extern int __unixlib_mmap_area_mb __attribute__ ((weak));
++/* (P60) A program's own cache limit, in MB (0 turns the cache off).  */
++extern int __unixlib_mmap_cache_mb __attribute__ ((weak));
 +extern const char *const __dynamic_da_name __attribute__ ((weak));
 +
 +#define PAGE 4096u
@@ -19695,7 +19833,7 @@ index 00000000..aed00e20
 +   given back, highest first, down to three quarters of it, in lists of
 +   up to BATCH pages a SWI.  *Set UnixLib$MMapCache <MB> before a
 +   program starts sets the limit (default 32 MB); 0 turns the cache
-+   off.  */
++   off.  (P60) Or the program's __unixlib_mmap_cache_mb.  */
 +static unsigned pmp_cache_max;	/* pages */
 +static unsigned pmp_cached;	/* pages PG_CACHED now */
 +
@@ -19833,9 +19971,15 @@ index 00000000..aed00e20
 +    mb = 1024;
 +  pmp_default_pages = mb * (1024 * 1024 / PAGE);
 +
-+  /* (P54) The cache's limit.  */
++  /* (P54) The cache's limit.  (P60) A program may set its own with
++     `int __unixlib_mmap_cache_mb = <megabytes>;' (Strada: Octane's large
++     blocks overflowed 32 MB, 7 Dec); UnixLib$MMapCache still overrides
++     it, for trying other sizes.  */
 +  const char *cache = getenv ("UnixLib$MMapCache");
 +  unsigned cmb = DEFAULT_CACHE_MB;
++  if (&__unixlib_mmap_cache_mb && __unixlib_mmap_cache_mb >= 0)
++    cmb = __unixlib_mmap_cache_mb < 4096
++	  ? (unsigned) __unixlib_mmap_cache_mb : 4096;
 +  if (cache && *cache >= '0' && *cache <= '9')
 +    {
 +      cmb = 0;
@@ -22047,7 +22191,7 @@ index c50586cc..ec4882e3 100644
    buf[0] = 3;
    if (_kernel_osword (14, (int *)buf) < 0)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..9a716062 100644
+index de312db6..aa1a7282 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -13,6 +13,7 @@
@@ -22222,9 +22366,9 @@ index de312db6..9a716062 100644
  
    char *buffer;
 -  if (file_desc->fflag & O_UNLINKED)
-+  /* W47: not while the program is being stopped from outside: the
-+     name is made in the heap, whose lock a stopped thread may hold (the
-+     file is then left, as after a crash).  */
++  /* 2026 (P59, W47): not while the program is being stopped from
++     outside: the name is made in the heap, whose lock a stopped thread
++     may hold (the file is then left, as after a crash).  */
 +  if ((file_desc->fflag & O_UNLINKED) && !__unixlib_stopped)
      buffer = __canonicalise_handle (fhandle);
    else
@@ -23438,7 +23582,7 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..11a7d427 100644
+index 7f47f19a..cf668492 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -16,6 +16,7 @@
@@ -23688,7 +23832,7 @@ index 7f47f19a..11a7d427 100644
  
    _Exit (status);
  }
-@@ -351,41 +533,316 @@ exit (int status)
+@@ -351,41 +533,321 @@ exit (int status)
  void
  _Exit (int status)
  {
@@ -23834,19 +23978,17 @@ index 7f47f19a..11a7d427 100644
 +{
 +  __unixlib_stopped = 1;
 +
-+  /* The main thread's VFP context, before any VFP instruction: after the
-+     Watchdog's error box the task's context isn't the active one, and the
-+     first VFP instruction on the way out (a 64-bit store in __fsclose)
-+     was an undefined instruction: SIGILL, then an exit within the exit,
-+     for ever (Strada's network task).  */
++  /* W47b: the main thread's VFP context, before any VFP instruction:
++     after the Watchdog's error box the task's context isn't the active
++     one, and the first VFP instruction on the way out was an undefined
++     instruction: SIGILL, then an exit within the exit.  */
 +  __pthread_vfp_main_context ();
-+  exit_trace ("stopped from outside (Alt+Break)", 0);
 +
 +  /* No more thread switches.  __pthread_prog_fini then skips this, and
 +     still detaches from PThreadTicker and frees the RMA block.  */
-+  __pthread_stop_ticker ();
++  if (__ul_global.pthread_system_running)
++    __pthread_stop_ticker ();
 +  __ul_global.pthread_system_running = 0;
-+  exit_trace ("ticker stopped", 0);
 +
 +  __exit_status (__W_EXITCODE (0, SIGKILL));
 +}
@@ -23984,8 +24126,15 @@ index 7f47f19a..11a7d427 100644
 +     there.  */
 +  {
 +    extern void __ul_malloc_stats_exit (void);
-+    __ul_malloc_stats_exit ();
++    if (!__unixlib_stopped)	/* (P59) */
++      __ul_malloc_stats_exit ();
 +  }
++#if !defined(__TARGET_SCL__)
++  /* 2026 (P58): UnixLib$Profile's file, however the program ends (P59:
++     not when stopped from outside: it uses stdio and the heap).  */
++  if (!__unixlib_stopped)
++    __pthread_prof_write ();
++#endif
 +
  #ifndef __ARM_EABI__
    /* Disable profiling. If profiling was not enabled, then this function
@@ -24013,7 +24162,7 @@ index 7f47f19a..11a7d427 100644
  
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
-@@ -423,6 +880,10 @@ _exit (int return_code)
+@@ -423,6 +885,10 @@ _exit (int return_code)
        sulproc->status.return_code = status;
        sulproc->status.core_dump = 0;
        sulproc->status.signal_exit = 0;
@@ -24024,13 +24173,22 @@ index 7f47f19a..11a7d427 100644
      }
  
    /* Reset the DDEUtils' Prefix variable to the value at startup.  */
-@@ -432,15 +893,54 @@ _exit (int return_code)
+@@ -432,15 +898,62 @@ _exit (int return_code)
    /* Re-enable Escape (in case SIGINT handler fired in ttyicanon) */
    if (!gbl->escape_disabled)
      SWI_OS_Byte (229, 0, 0, NULL, NULL);
+-
 +  exit_trace ("escape done", 0);
- 
++
 +  exit_trace ("free_process", 0);
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  {
++    /* 2026 (P57): shared file mappings written back while their
++       descriptors are still open.  */
++    extern void __ul_mmap_files_exit (void);
++    __ul_mmap_files_exit ();
++  }
++#endif
    __free_process (sulproc);
 +  exit_trace ("free_process done", 0);
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
@@ -24080,10 +24238,10 @@ index 7f47f19a..11a7d427 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
-index 606421fd..40086f2c 100644
+index 606421fd..3b915d4f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/vscript
 +++ b/gcc4/recipe/files/gcc/libunixlib/vscript
-@@ -5,6 +5,34 @@ VERSION {
+@@ -5,6 +5,35 @@ VERSION {
      that an entry is not generated for them in the PLT. */
  
      local:
@@ -24100,6 +24258,7 @@ index 606421fd..40086f2c 100644
 +     __ul_mwc_*;
 +     __ul_bkl_*;
 +     __ul_heap_info;
++     __ul_mmap_files_exit;
 +     __ul_malloc_stats_exit;
 +     __ul_upcall6_*;
 +     __ul_jmp_restore;
@@ -24118,7 +24277,7 @@ index 606421fd..40086f2c 100644
       __addenv;
       __addenv_to_env;
       __alloc_file_descriptor;
-@@ -16,12 +44,19 @@ VERSION {
+@@ -16,12 +45,19 @@ VERSION {
       __close;
       __custom*;
       __dsp*;
@@ -24138,7 +24297,7 @@ index 606421fd..40086f2c 100644
       __fd_to_name;
       __fork_pre;
       __fork_post;
-@@ -126,6 +161,11 @@ VERSION {
+@@ -126,6 +162,11 @@ VERSION {
       _vsnprintf;
  
       __pthread_prog_init;
@@ -24150,7 +24309,7 @@ index 606421fd..40086f2c 100644
       __pthread_init;
       __pthread_fatal_error;
       __pthread_new_node;
-@@ -137,6 +177,9 @@ VERSION {
+@@ -137,6 +178,9 @@ VERSION {
       __pthread_atfork_callparentchild;
       __pthread_new_stack;
       __pthread_context_switch;

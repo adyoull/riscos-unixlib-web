@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc43-web41 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc42 and rc43:** `sysconf` no longer
+  declared `const` (P61), and every thread on core 0 now has P39's
+  per-thread malloc cache (P62), the main thread included. Asked for by
+  Strada: 1M small malloc/free pairs took 380 ms on core 0 (once MWC had
+  run a thread) against 65 ms on a worker; now about 52 ms on both.
+- Conflicts: README's version line, this file, the patches and
+  `tests/riscos/build.sh` (both lists kept).
+
 ## 5.0.3.13-rc41-web40 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc39 to rc41:** W41 `pread`/`pwrite`
@@ -267,6 +277,18 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc43 (2026-12-07, pre-release, tag v5.0.3.13-rc43)
+
+5.0.3.13-rc42 plus P62. libtool `-version-info` 15:0:10 (unchanged). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc42.
+
+- **malloc and free on core 0 (the main thread too) are 3 to 7 times faster** (P62). Threads there now get the per-thread cache that threads on other cores have had since rc28. 1,000,000 free/malloc pairs of small blocks on the main thread took 52 ms, against 383 ms.
+
+## 5.0.3.13-rc42 (2026-12-07, pre-release, tag v5.0.3.13-rc42)
+
+5.0.3.13-rc41 plus P61. libtool `-version-info` 15:0:10 (unchanged). A header change; the library's code is as in rc41.
+
+- **Fixed: `sysconf` was declared `__attribute__ ((__const__))`** (P61). GCC could reuse an earlier answer, so `sysconf (_SC_NPROCESSORS_ONLN)` after `pthread_mwc_default_np (1)` could still say 1. Programs pick up the fix when they're rebuilt.
+
 ## 5.0.3.13-rc41 (2026-12-07, pre-release, tag v5.0.3.13-rc41)
 
 5.0.3.13-rc40 plus P60. libtool `-version-info` 15:0:10 (unchanged). On the owner's Pi 4 with MWC 0.40 loaded, the tests give the same results as rc40.
