@@ -2139,6 +2139,108 @@ So the exit had been switched away from, and a fault had happened on core 0. Two
 
 - **The rest of the set:** the same results as rc31.
 
+### P45. `__pthread_block` backs off when FutexWait doesn't sleep, and counts why (`pthread/mwcrun.c`) - commit `00d7927`
+
+**Problem.** Strada (6 Dec, stage 2, rc31, MWC 0.36): GLib's "gmain" thread, an aux thread made by an aux thread, sat idle in GLib's poll.
+- **What it did:** it went round `__pthread_block` for good, 26.6 million slices in 50 s, keeping a worker core busy.
+- **The samples** alternated between just after `MWC_FutexWait` and just after `MWC_Yield`, i.e. the loop's `r < 0` ("shouldn't happen") path.
+- **Before:** results 1 (value differed) and 3 (word unreadable) went round again without even yielding.
+
+**Change.**
+- **A wait that doesn't sleep backs off:**
+  - after an error or an unreadable word, it yields;
+  - after 64 rounds in a row that didn't sleep, it yields;
+  - past 4,096 such rounds it also sleeps 1 ms with a deadline (`__ul_mwc_sleep_ns`).
+- **Recording:** the results are counted (woken, differed, unreadable, timed out, errors), and the first error's number and message are kept. They're written as a line in `UnixLib$LockStats`' file (P42).
+- **The cause isn't known yet:** MWC's FutexWait is documented never to set V. Multicore has been asked what SPSR a woken FutexWait returns with.
+
+**Verification.** Pi 4, MWC 0.36:
+- **`mwcruntest nestwait`** (new): an aux thread's child waits 1.5 s on a condition variable. It woke after 1,500 ms, with LockStats showing "woken 1 … errors 0". It didn't reproduce Strada's spin.
+- **`mwcruntest 99` with LockStats:** woken 3,304, differed 7, timed out 1, errors 0.
+- **The rest of the set:** the same results as rc32.
+
+### P46. `_exit` and fatal exits are pinned and recorded before anything can switch (`unix/unix.c`) - commit `4337ba8`
+
+**Problem.** Strada (6 Dec, stage 2: WebKit's main thread on a worker) called `_exit (0)` on its worker after Octane.
+- **What the trace showed:** "exit: asked for by an aux thread", then "exit: status 0", then a second "exit: status &100" (another thread's `exit (1)`), and nothing after.
+- **What was left:** with no "heap freed" line, the task's heap and mmap areas stayed behind, about 600 MB. The next start failed with "Unable to allocate logical address space".
+- **Why:** `__exit_status` wrote its first trace line (file SWIs, where the ticker can switch threads) before recording the process as exiting, and P41's pinning applied only to `exit ()`. So another core-0 thread could run and begin a second exit that P27 didn't recognise as one.
+
+**Change.**
+- **`__exit_status` now pins the exiting thread first,** with the same rule and `UnixLib$ExitPin` as P41 (now one function, `exit_pin`).
+- **It records the process as exiting (P27's `exit_proc`) before its first trace line,** so a second exit takes P27's "leave at once" path. That path removes the heap's areas.
+
+**Verification.** Pi 4, MWC 0.36: `stg2test exit` (an aux thread's `_exit`) and the traced runs. All 16 traced runs show "exit: status" and "heap freed (large blocks)". The rest of the set gives the same results as rc33. The two-exits race wasn't reproduced here.
+
+### P47. The time of day on a thread on another core without a SWI per read (`pthread/mwcrun.c`, `time/clk_gettime.c`, `time/gettod.c`, `time/time.c`) - commit `615304f`
+
+**Problem.** `CLOCK_REALTIME`, `gettimeofday` and `time` were each an `OS_Word 14`, carried out on core 0 when called from an aux thread. Each waits for the task's turn there, typically 2–15 ms.
+- **How often WebKit reads it:** `Date.now ()`, several times a frame, and every timed wait (ParkingLot, `pthread_cond_timedwait`). A 1 ms timed wait could take tens of ms (Strada, 6 Dec).
+
+**Change.**
+- **The anchor:** on an aux thread, these read an anchor, one `OS_Word 14` reading taken by an aux thread and timed at the middle of its forwarded call. They add the counter's movement since. The anchor is kept for 10 s, then read again.
+- **Publishing:** it's published under a sequence count (a writer takes the count odd with a compare-and-swap).
+- **Precision:** better than the RISC OS clock's centisecond, and it follows the clock to within the time a forwarded call takes. A change to the clock is seen within 10 s.
+- **Core 0 is unchanged.**
+
+**Verification.** Pi 4, MWC 0.36, `mwcruntest walltime` (new): an aux thread reads all three 10,000 times each.
+- **3 SWIs to core 0,** against one per read before.
+- **9 ms in all.**
+- **Never back by more than 0 ms.** All three agree, and core 0's reading afterwards is 0–10 ms later.
+- **Unchanged:** `timedms` and the `99` clock stage are as before.
+
+### P48. With MWC on, the heap grows by at least 1 MB more than asked (`stdlib/alloc.c`) - commit `ffa2be8`
+
+**Problem.** Every heap growth is an `OS_ChangeDynamicArea`. From an aux thread, that's a SWI carried out on core 0 with the big lock held, and every other thread waits. dlmalloc's top pad was 0, so the heap grew 32 KB at a time (Strada, 6 Dec).
+
+**Change.**
+- **The top pad is 1 MB** when MWC is first used (`__ul_malloc_no_trim`), if the heap is in a dynamic area.
+- **Why only then:** trimming is already off under MWC, so this costs at most 1 MB of the heap's area. With the heap in the wimpslot it's left at 0, where a padded growth near the slot's limit could fail when the exact one fits.
+
+**Verification.** The full set (with `bursts` and `bigblock` on a dynamic-area heap) gives the same results as rc33.
+
+### P49. Counter ticks to nanoseconds by a multiply and shift (`pthread/mwcrun.c`) - commit `615304f`
+
+**Problem.** The aux monotonic clock's `ticks_to_ns` made four 64-bit divides, and Strada reads it thousands of times a second.
+
+**Change.**
+- **A multiplier is worked out once:** 10^9 · 2^24 / freq, rounded.
+- **The conversion is two 32×32 multiplies and shifts.** It stays monotonic, and the error is about 12 µs after 5 hours of counting at 54 MHz.
+- **A counter under 4 MHz** keeps the divides.
+
+**Verification.** The same results as rc33 (`99`'s clock stage, `timedms`, `walltime`).
+
+### P50. The flags are cleared before MWC's worker SWIs whose V UnixLib reads (`pthread/mwcrun.c`) - commit `932a059`
+
+**Problem.** Multicore (6 Dec, with Strada's `__pthread_block` spin):
+- **MWC's behaviour up to 0.37:** a SWI answered on the worker returned with the flags it was called with. Their test20 had `XMWC_Yield` come back with V still set 15 times in 15.
+- **The risk for UnixLib:** `futex_wait`/`futex_wake` read V after the SWI (`mvnvs r0, #0`). So a V left set by the code just before the SWI would have read as an error. MWC 0.38 clears V itself.
+
+**Change.** `futex_wait`, `futex_wait_err` (P45) and `futex_wake` clear the flags (`msr APSR_nzcvq, #0`) just before the SWI. That's correct whatever MWC version is loaded.
+
+**Verification.** Pi 4, MWC 0.38: the full set gives the same results as rc34.
+
+### P51. `pthread_cond_timedwait` never times out before its deadline on `CLOCK_MONOTONIC` (`pthread/cond.c`) - commit `542f50d`
+
+**Problem.**
+- **How the deadline is kept:** with MWC, a timed condition wait's deadline is kept in the counter's ticks (P20). Core 0's `CLOCK_MONOTONIC` (the HAL timer, interpolated) and the counter can differ by some parts per million.
+- **What showed it:** with MWC 0.38's quicker wakes, `mwcruntest timedms`' 50 ms waits on core 0 ended a microsecond early by the caller's clock (49,998–49,999 µs, 4 tries in 4). rc34's binary fails the same way under 0.38, and passed under 0.36 (50,005 µs).
+- **Why it matters:** POSIX doesn't allow a timed wait to report a timeout before its deadline.
+
+**Change.**
+- **When a wait times out on a `CLOCK_MONOTONIC` condition,** the clock is read again. A few microseconds short are waited out.
+- **More than 2 ms short:** it's reported as a spurious wakeup (0) rather than `ETIMEDOUT`, so the caller waits again for the rest.
+- **`CLOCK_REALTIME` isn't checked:** core 0 reads it only to the centisecond, so a check would hold short waits back by up to 10 ms.
+
+**Verification.** Pi 4, MWC 0.38, `timedms` four times each:
+
+| | 50 ms waits on core 0 |
+|---|---|
+| rc34 | 49,998–49,999 µs (fail) |
+| P51 | 50,001 µs |
+
+The 1 ms waits are unchanged (1,003–1,004 µs on core 0, 1,213–1,218 µs on another core). The full set gives the same results as rc34.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

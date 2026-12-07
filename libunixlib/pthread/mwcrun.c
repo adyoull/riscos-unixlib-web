@@ -48,6 +48,8 @@
 #include <internal/os.h>
 #include <internal/unix.h>
 #include <internal/mwc.h>
+#include <internal/local.h>
+#include <kernel.h>
 #include <internal/identity.h>
 
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
@@ -203,7 +205,11 @@ unsigned int __ul_mwc_idle_loops, __ul_mwc_core0_sleeps;
 /* MWC's worker SWIs (ThreadExit, FutexWait, FutexWake, Yield), through
    OS_CallASWIR12 with the number in r12 (MWC 0.02 and later run these on
    the worker; any chunk).  r1-r3 and ip are treated as corrupted (MWC
-   0.01's core-0 SWIs changed them).  -1 if V was set.  */
+   0.01's core-0 SWIs changed them).  -1 if V was set.  2026 (P50): the
+   flags are cleared just before the SWI: MWC up to 0.37 returned a
+   worker-answered SWI with the flags it was called with (MWC, 6 Dec:
+   Yield came back with V still set), so a V left set by the code before
+   would have read as an error.  */
 #define MWC_NUM(off) ((int) (__ul_mwc.chunk + (off)) | (1 << 17))
 #define MWC_OFF_THREADEXIT 2
 #define MWC_OFF_FUTEXWAIT 3
@@ -218,10 +224,35 @@ futex_wait (volatile void *addr, int val, uint32_t lo, uint32_t hi)
   register uint32_t r2 __asm__ ("r2") = lo;
   register uint32_t r3 __asm__ ("r3") = hi;
   register int r12 __asm__ ("ip") = MWC_NUM (MWC_OFF_FUTEXWAIT);
-  __asm__ volatile ("svc 0x20071\n\tmvnvs r0, #0"
+  __asm__ volatile ("msr APSR_nzcvq, #0\n\tsvc 0x20071\n\tmvnvs r0, #0"
 		    : "+r" (r0), "+r" (r1), "+r" (r2), "+r" (r3), "+r" (r12)
 		    :
 		    : "cc", "memory", "lr");
+  return r0;
+}
+
+/* (P45) As futex_wait, but on an error (V set) returns -1 and gives the
+   error block in *ERR.  */
+static inline int
+futex_wait_err (volatile void *addr, int val, uint32_t lo, uint32_t hi,
+		const _kernel_oserror **err)
+{
+  register int r0 __asm__ ("r0") = (int) addr;
+  register int r1 __asm__ ("r1") = val;
+  register uint32_t r2 __asm__ ("r2") = lo;
+  register uint32_t r3 __asm__ ("r3") = hi;
+  register int r12 __asm__ ("ip") = MWC_NUM (MWC_OFF_FUTEXWAIT);
+  int v;
+  __asm__ volatile ("msr APSR_nzcvq, #0\n\tsvc 0x20071\n\tmovvc %5, #0\n\tmovvs %5, #1"
+		    : "+r" (r0), "+r" (r1), "+r" (r2), "+r" (r3), "+r" (r12),
+		      "=r" (v)
+		    :
+		    : "cc", "memory", "lr");
+  if (v)
+    {
+      *err = (const _kernel_oserror *) r0;
+      return -1;
+    }
   return r0;
 }
 
@@ -231,7 +262,7 @@ futex_wake (volatile void *addr, int count)
   register int r0 __asm__ ("r0") = (int) addr;
   register int r1 __asm__ ("r1") = count;
   register int r12 __asm__ ("ip") = MWC_NUM (MWC_OFF_FUTEXWAKE);
-  __asm__ volatile ("svc 0x20071\n\tmvnvs r0, #0"
+  __asm__ volatile ("msr APSR_nzcvq, #0\n\tsvc 0x20071\n\tmvnvs r0, #0"
 		    : "+r" (r0), "+r" (r1), "+r" (r12)
 		    :
 		    : "r2", "r3", "cc", "memory", "lr");
@@ -557,6 +588,30 @@ ls_read (void)
     }
 }
 
+/* (P45) __pthread_block's FutexWait results: woken (0), value differed
+   (1), word unreadable (3), deadline passed (4), error; and the first
+   error.  */
+static unsigned int blk_res[5];
+static unsigned int blk_errnum;
+static char blk_errmess[48];
+
+static void
+blk_note (int r, const _kernel_oserror *err)
+{
+  int i = r == 0 ? 0 : r == 1 ? 1 : r == 3 ? 2 : r == 4 ? 3 : 4;
+  __atomic_fetch_add (&blk_res[i], 1, __ATOMIC_RELAXED);
+  if (i == 4 && err != NULL
+      && __atomic_exchange_n (&blk_errnum, err->errnum | 0x80000000u,
+			      __ATOMIC_RELAXED) == 0)
+    {
+      int k;
+      for (k = 0; k < (int) sizeof (blk_errmess) - 1 && err->errmess[k] >= ' ';
+	   k++)
+	blk_errmess[k] = err->errmess[k];
+      blk_errmess[k] = '\0';
+    }
+}
+
 static void
 ls_note (unsigned int caller, int sleeps)
 {
@@ -623,7 +678,7 @@ __ul_lock_stats_write (void)
 	|| fh == 0)
       return;
   (void) _swix (OS_Args, _INR(0,1) | _OUT(2), 2, fh, &ext);
-  char line[160], *p;
+  char line[256], *p;
   unsigned int tc[7];
   __ul_tcache_stats (tc);
   p = line;
@@ -647,6 +702,28 @@ __ul_lock_stats_write (void)
       for (const char *t = tcn[i]; *t; t++) *p++ = *t;
       *p++ = ' ';
       p = ls_dec (p, tc[i]);
+    }
+  *p++ = '\n';
+  *p = '\0';
+  ls_put (fh, &ext, line);
+  /* (P45) */
+  p = line;
+  for (const char *t = "pthread_block waits: woken "; *t; t++) *p++ = *t;
+  p = ls_dec (p, blk_res[0]);
+  for (const char *t = " differed "; *t; t++) *p++ = *t;
+  p = ls_dec (p, blk_res[1]);
+  for (const char *t = " unreadable "; *t; t++) *p++ = *t;
+  p = ls_dec (p, blk_res[2]);
+  for (const char *t = " timed out "; *t; t++) *p++ = *t;
+  p = ls_dec (p, blk_res[3]);
+  for (const char *t = " errors "; *t; t++) *p++ = *t;
+  p = ls_dec (p, blk_res[4]);
+  if (blk_errnum)
+    {
+      *p++ = ' ';
+      p = ls_hex (p, blk_errnum & 0x7fffffffu);
+      *p++ = ' ';
+      for (const char *t = blk_errmess; *t; t++) *p++ = *t;
     }
   *p++ = '\n';
   *p = '\0';
@@ -857,11 +934,29 @@ __ul_jmp_restore (int sig, int hold)
 /* -------------------------------------------------------------------- */
 /* Time on aux threads.  */
 
+/* 2026 (P49): counter ticks to nanoseconds by a multiply and shift, not
+   four 64-bit divides (Strada reads the monotonic clock thousands of
+   times a second on its workers).  tk_mul is 10^9 * 2^24 / freq,
+   rounded, made once (freq never changes); the error is a few parts in
+   10^9.  */
+static uint32_t tk_mul, tk_freq;
+
 static uint64_t
 ticks_to_ns (uint64_t d)
 {
-  uint64_t f = __ul_mwc.freq;
-  return d / f * 1000000000ull + (d % f) * 1000000000ull / f;
+  uint32_t f = __ul_mwc.freq;
+  /* (A counter under 4 MHz would need a multiplier of more than 32
+     bits: divide then, as before.)  */
+  if (f < 4000000u)
+    return f ? d / f * 1000000000ull + (d % f) * 1000000000ull / f : 0;
+  if (tk_freq != f)
+    {
+      tk_mul = (uint32_t) (((1000000000ull << 24) + f / 2) / f);
+      tk_freq = f;
+    }
+  uint64_t m = tk_mul;
+  uint32_t lo = (uint32_t) d, hi = (uint32_t) (d >> 32);
+  return (((uint64_t) hi * m) << 8) + (((uint64_t) lo * m) >> 24);
 }
 
 static uint64_t
@@ -881,6 +976,64 @@ __ul_mwc_monotonic_ns (uint64_t *ns)
   uint64_t c0 = ((uint64_t) rt.cnt0_hi << 32) | rt.cnt0_lo;
   uint64_t c = read_counter ();
   *ns = rt.mono0 + ticks_to_ns (c > c0 ? c - c0 : 0);
+  return 1;
+}
+
+/* 2026 (P47): the time of day (CLOCK_REALTIME, gettimeofday, time) on an
+   aux thread, in nanoseconds since 1970, without a SWI on core 0 for
+   every read: the counter's movement since an anchor, a reading of the
+   RISC OS clock (OS_Word 14) taken by an aux thread and kept for 10 s.
+   Each read used to be a SWI carried out on core 0, waiting for the
+   task's turn there: WebKit reads the time of day several times a frame
+   and for every timed wait (Strada, 6 Dec).  The anchor's two words are
+   published under a sequence count.  1 if done; 0 on core 0, or if the
+   clock can't be read.  */
+static volatile unsigned int rt_seq;
+static uint64_t rt_anchor_mono;
+static int64_t rt_anchor_unix;
+#define RT_ANCHOR_AGE 10000000000ull
+
+int
+__ul_mwc_realtime_ns (int64_t *out)
+{
+  uint64_t now;
+  if (!__ul_mwc_on || !__ul_mwc_monotonic_ns (&now))
+    return 0;
+  unsigned int s1 = __atomic_load_n (&rt_seq, __ATOMIC_ACQUIRE);
+  if ((s1 & 1) == 0)
+    {
+      uint64_t m = rt_anchor_mono;
+      int64_t u = rt_anchor_unix;
+      __atomic_thread_fence (__ATOMIC_ACQUIRE);
+      if (__atomic_load_n (&rt_seq, __ATOMIC_RELAXED) == s1 && m != 0
+	  && now >= m && now - m < RT_ANCHOR_AGE)
+	{
+	  *out = u + (int64_t) (now - m);
+	  return 1;
+	}
+    }
+  /* A new anchor: the clock as core 0 reads it, taken as at the middle of
+     the forwarded call.  */
+  unsigned int buf[2];
+  buf[0] = 3;
+  if (_kernel_osword (14, (int *) buf) < 0)
+    return 0;
+  uint64_t after;
+  if (!__ul_mwc_monotonic_ns (&after))
+    return 0;
+  int64_t u = __cvt_riscos_time_csec (((int64_t) (buf[1] & 0xFF) << 32)
+				      + buf[0]) * 10000000;
+  uint64_t m = now + (after - now) / 2;
+  unsigned int s = __atomic_load_n (&rt_seq, __ATOMIC_RELAXED);
+  if ((s & 1) == 0
+      && __atomic_compare_exchange_n (&rt_seq, &s, s + 1, 0,
+				      __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+    {
+      rt_anchor_mono = m;
+      rt_anchor_unix = u;
+      __atomic_store_n (&rt_seq, s + 2, __ATOMIC_RELEASE);
+    }
+  *out = u + (int64_t) (after - m);
   return 1;
 }
 
@@ -1066,10 +1219,14 @@ __pthread_block (void)
   if (st == STATE_COND_TIMED_WAIT)
     deadline = self->mwc_deadline ? self->mwc_deadline	/* (P20) */
 	       : clock_to_ticks (self->condtimeout);
+  unsigned int runs = 0;
   while (self->state == st && st != STATE_RUNNING)
     {
-      int r = futex_wait ((volatile void *) &self->state, st,
-			  (uint32_t) deadline, (uint32_t) (deadline >> 32));
+      const _kernel_oserror *err = NULL;
+      int r = futex_wait_err ((volatile void *) &self->state, st,
+			      (uint32_t) deadline, (uint32_t) (deadline >> 32),
+			      &err);
+      blk_note (r, err);
       if (r == FUTEX_TIMEDOUT)
 	{
 	  __pthread_disable_ints ();
@@ -1078,8 +1235,23 @@ __pthread_block (void)
 	  __pthread_enable_ints ();
 	  return;
 	}
-      if (r < 0)
-	mwc_yield ();		/* shouldn't happen: don't spin hard */
+      /* 2026 (P45): a wait that didn't sleep: an error (it shouldn't
+	 happen), the word unreadable (3), or the value different (1) while
+	 the state reads the same.  Strada's GLib "gmain" thread (6 Dec)
+	 went round this loop for good, a worker core busy, between
+	 FutexWait and Yield.  Yield after an error or an unreadable word,
+	 and after 64 rounds in a row that didn't sleep; then, past 4096,
+	 sleep 1 ms with a deadline as well, in case only waits without
+	 one fail.  The counts and the first error go in UnixLib$LockStats'
+	 file.  */
+      if (r == 0)
+	runs = 0;
+      else if (r < 0 || r == 3 || ++runs >= 64)
+	{
+	  mwc_yield ();
+	  if (++runs >= 4096)
+	    (void) __ul_mwc_sleep_ns (1000000);
+	}
     }
   __atomic_thread_fence (__ATOMIC_ACQUIRE);
 }

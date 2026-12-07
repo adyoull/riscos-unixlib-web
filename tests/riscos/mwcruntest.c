@@ -23,6 +23,14 @@
                4 KB pieces, and fwrites one in 4 KB pieces: the data and
                ftell are right, and the SWIs forwarded to core 0 are
                counted (about 16 per MB with 64 KB buffers).
+     walltime  (P47) an aux thread reads the time of day 30,000 times
+               (clock_gettime CLOCK_REALTIME, gettimeofday, time): each
+               within 50 ms of core 0's reading, never going back by more
+               than 20 ms, with only a few SWIs to core 0.
+     nestwait  (P45) an aux thread makes another (so it's an aux thread's
+               child, as GLib's gmain in Strada), which waits 1.5 s on a
+               condition variable until the first signals it.  Run with
+               UnixLib$LockStats to see the waits' FutexWait results.
      selwait   (P44) an aux thread waits 300 ms in select (), then in
                poll (), on a UDP socket with nothing to read: each must
                time out after about 300 ms, with SWIs to core 0 counted
@@ -75,6 +83,7 @@
 #include <sys/uio.h>
 #include <sys/select.h>
 #include <sys/poll.h>
+#include <sys/time.h>
 
 /* incl-local/internal/mwc.h (keep in step) */
 struct __ul_mwc
@@ -1373,6 +1382,125 @@ selwait_mode (void)
   return bad;
 }
 
+/* ---- (P45) a waiting child of an aux thread -------------------------- */
+
+static pthread_mutex_t nw_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t nw_c = PTHREAD_COND_INITIALIZER;
+static int nw_flag;
+static long long nw_woke_ms;
+static int nw_make_rc;
+static long long nw_base, nw_child_start, nw_slept_ms;
+
+static void *
+nw_child (void *arg)
+{
+  (void) arg;
+  long long t0 = now_ns ();
+  nw_child_start = (t0 - nw_base) / 1000000;
+  pthread_mutex_lock (&nw_m);
+  while (!nw_flag)
+    pthread_cond_wait (&nw_c, &nw_m);
+  pthread_mutex_unlock (&nw_m);
+  nw_woke_ms = (now_ns () - t0) / 1000000;
+  return (void *) (intptr_t) (tp () != NULL || !mwc);
+}
+
+static void *
+nw_parent (void *arg)
+{
+  (void) arg;
+  pthread_t c;
+  nw_make_rc = pthread_create (&c, NULL, nw_child, NULL);
+  if (nw_make_rc != 0)
+    return (void *) 0;
+  long long u0 = now_ns ();
+  usleep (750000);
+  usleep (750000);
+  nw_slept_ms = (now_ns () - u0) / 1000000;
+  pthread_mutex_lock (&nw_m);
+  nw_flag = 1;
+  pthread_cond_signal (&nw_c);
+  pthread_mutex_unlock (&nw_m);
+  void *r = NULL;
+  pthread_join (c, &r);
+  return r;
+}
+
+static int
+nestwait_mode (void)
+{
+  pthread_t p;
+  nw_base = now_ns ();
+  if (make (&p, nw_parent, NULL) != 0)
+    return 1;
+  void *r = NULL;
+  pthread_join (p, &r);
+  int bad = r == NULL || nw_woke_ms < 1400 || nw_woke_ms > 2500;
+  printf ("nestwait: the child (made with %d) started at %lld ms and "
+	  "woke after %lld ms; the parent's usleep took %lld ms\n%s\n",
+	  nw_make_rc, nw_child_start, nw_woke_ms, nw_slept_ms,
+	  bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* ---- (P47) the time of day on an aux thread -------------------------- */
+
+static void *
+wall_worker (void *arg)
+{
+  long *res = arg;
+  unsigned int s0 = fwd_swis ();
+  long long last = 0, maxback = 0;
+  long long t0 = now_ns ();
+  for (int i = 0; i < 10000; i++)
+    {
+      struct timespec ts;
+      struct timeval tv;
+      clock_gettime (CLOCK_REALTIME, &ts);
+      long long a = ts.tv_sec * 1000000000LL + ts.tv_nsec;
+      gettimeofday (&tv, NULL);
+      long long b = tv.tv_sec * 1000000000LL + tv.tv_usec * 1000LL;
+      time_t c = time (NULL);
+      if (last && last - a > maxback)
+	maxback = last - a;
+      if (a - b > 50000000LL || b - a > 50000000LL
+	  || c < ts.tv_sec - 1 || c > ts.tv_sec + 1)
+	res[3]++;
+      last = a > b ? a : b;
+    }
+  res[0] = (long) (fwd_swis () - s0);
+  res[1] = (long) ((now_ns () - t0) / 1000000);
+  res[2] = (long) (maxback / 1000000);
+  struct timespec ts;
+  clock_gettime (CLOCK_REALTIME, &ts);
+  res[4] = (long) ts.tv_sec;
+  res[5] = ts.tv_nsec;
+  res[6] = tp () != NULL || !mwc;
+  return NULL;
+}
+
+static int
+walltime_mode (void)
+{
+  long res[7] = { 0 };
+  pthread_t t;
+  if (make (&t, wall_worker, res) != 0)
+    return 1;
+  pthread_join (t, NULL);
+  struct timespec ts;
+  clock_gettime (CLOCK_REALTIME, &ts);	/* core 0 */
+  long long aux = res[4] * 1000000000LL + res[5];
+  long long core0 = ts.tv_sec * 1000000000LL + ts.tv_nsec;
+  long long diff_ms = (core0 - aux) / 1000000;
+  printf ("walltime: 30000 reads in %ld ms, %ld SWIs to core 0, back by at "
+	  "most %ld ms, %ld disagreeing; core 0 then read %lld ms later\n",
+	  res[1], res[0], res[2], res[3], diff_ms);
+  int bad = res[3] != 0 || res[2] > 20 || !res[6] || diff_ms < -50
+	    || diff_ms > 200 || (mwc && res[0] > 100);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
 int
 main (int argc, char **argv)
 {
@@ -1397,6 +1525,10 @@ main (int argc, char **argv)
 
   if (strcmp (mode, "lines") == 0)
     return lines_mode ();
+  if (strcmp (mode, "walltime") == 0)
+    return walltime_mode ();
+  if (strcmp (mode, "nestwait") == 0)
+    return nestwait_mode ();
   if (strcmp (mode, "selwait") == 0)
     return selwait_mode ();
   if (strcmp (mode, "bursts") == 0)

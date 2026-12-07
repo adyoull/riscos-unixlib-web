@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc35-web36 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc33 to rc35:** `__pthread_block`
+  back-off and counts (rc33); an aux thread's `_exit` frees the heap and
+  mmap areas (P46), the time of day worked out on a worker (P47), 1 MB heap
+  top pad under MWC (P48), ticks to ns by multiply (P49) (rc34); flags
+  cleared before MWC futex SWIs (P50) and timed waits never end early
+  (P51) (rc35). Asked for by Strada (stage 2, 6 Dec).
+- Conflicts: README's version line, this file and the patches only.
+
 ## 5.0.3.13-rc32-web35 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc32:** P44, `select` and `poll` on an
@@ -201,6 +211,29 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc35 (2026-12-06, pre-release, tag v5.0.3.13-rc35)
+
+5.0.3.13-rc34 plus P50 and P51. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.38 loaded, the full set gives the same results as rc34.
+
+- **Fixed: a timed condition wait on `CLOCK_MONOTONIC` could report a timeout a microsecond or so before its deadline** on core 0 under MWC 0.38 (P51).
+- **The flags are cleared before MWC's futex SWIs,** so an error can't be misread whatever MWC version is loaded (P50).
+
+## 5.0.3.13-rc34 (2026-12-06, pre-release, tag v5.0.3.13-rc34)
+
+5.0.3.13-rc33 plus P46 to P49. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded, the full set gives the same results as rc33.
+
+- **Fixed: an exit made by a thread on another core could leave the program's heap and mmap areas behind,** if another thread began an exit at the same moment (P46).
+- **The time of day** (`clock_gettime (CLOCK_REALTIME)`, `gettimeofday`, `time`) **on a thread on another core no longer costs a SWI on core 0 per read** (P47). 10,000 reads of each took 3 SWIs instead of 30,000.
+- **With MWC on, the heap grows at least 1 MB at a time** (P48). That's fewer growths, each of which holds the library lock and waits for core 0.
+- **The monotonic clock on another core** converts ticks without 64-bit divides (P49).
+
+## 5.0.3.13-rc33 (2026-12-06, pre-release, tag v5.0.3.13-rc33)
+
+5.0.3.13-rc32 plus P45. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded, the full set gives the same results as rc32.
+
+- **A thread on another core whose wait keeps failing to sleep no longer spins a core flat out** (P45). It yields, and after a while sleeps 1 ms at a time.
+- **`UnixLib$LockStats`'s file now also records how those waits ended,** with the first error, if any.
+
 ## 5.0.3.13-rc32 (2026-12-06, pre-release, tag v5.0.3.13-rc32)
 
 5.0.3.13-rc31 plus P44. libtool `-version-info` 12:0:7 (unchanged). On the owner's Pi 4 with MWC 0.36 loaded, the full set gives the same results as rc31.
