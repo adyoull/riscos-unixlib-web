@@ -490,10 +490,43 @@ extern int unlink (const char *__name) __THROW __nonnull ((1));
 /* Remove the directory path.  */
 extern int rmdir (const char *__path) __THROW __nonnull ((1));
 
+# if defined __USE_ATFILE || defined __USE_XOPEN2K8
+/* 2026 (P70): the *at functions (see <fcntl.h> for AT_FDCWD and the
+   flags).  */
+extern int faccessat (int __dirfd, const char *__file, int __type,
+		      int __flags) __THROW __nonnull ((2)) __wur;
+extern int fchownat (int __dirfd, const char *__file, __uid_t __owner,
+		     __gid_t __group, int __flags) __THROW __nonnull ((2)) __wur;
+extern int unlinkat (int __dirfd, const char *__name, int __flags)
+     __THROW __nonnull ((2));
+extern ssize_t readlinkat (int __dirfd, const char *__restrict __path,
+			   char *__restrict __buf, size_t __len)
+     __THROW __nonnull ((2, 3)) __wur;
+extern int symlinkat (const char *__from, int __tofd, const char *__to)
+     __THROW __nonnull ((1, 3)) __wur;
+# endif
+
 #define L_cuserid 16
 
 /* Return the login name of the user.  This is a cancellation point.  */
 extern char *getlogin (void);
+
+/* 2026 (P68): the same into NAME (SIZE bytes); 0 or an error number.  */
+extern int getlogin_r (char *__name, size_t __name_len) __nonnull ((1));
+
+# ifdef __USE_GNU
+/* 2026 (P68): access () with the effective IDs: on RISC OS, access ().  */
+extern int euidaccess (const char *__name, int __type)
+     __THROW __nonnull ((1));
+extern int eaccess (const char *__name, int __type)
+     __THROW __nonnull ((1));
+# endif
+
+# ifdef __USE_MISC
+/* 2026 (P68): LENGTH (at most 256) random bytes into BUFFER; 0 or -1.
+   Also in <sys/random.h>.  */
+extern int getentropy (void *__buffer, size_t __length) __wur;
+# endif
 
 /* Set the foreground process group ID of FD set PGRP_ID.  */
 extern int tcsetpgrp (int __fd, __pid_t __pgrp_id) __THROW;

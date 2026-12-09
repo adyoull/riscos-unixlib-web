@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..3feed11a 100644
+index e887b17..3feed11 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -863,6 +863,7 @@ sound_src =
@@ -11,7 +11,7 @@ index e887b17a..3feed11a 100644
  endif
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/__stat.c b/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
-index d7a6a308..da15f81a 100644
+index d7a6a30..da15f81 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
 @@ -91,6 +91,7 @@ __stat (unsigned objtype, unsigned loadaddr, unsigned execaddr,
@@ -23,7 +23,7 @@ index d7a6a308..da15f81a 100644
  	mode |= S_IFCHR;
  	break;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
-index e45417ee..86e7c5ad 100644
+index e45417e..86e7c5a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 @@ -38,8 +38,9 @@ __BEGIN_DECLS
@@ -51,7 +51,7 @@ index e45417ee..86e7c5ad 100644
  extern void *__customopen (struct __unixlib_fd *__fd, const char *file, int __mode);
  extern int __customclose (struct __unixlib_fd *__fd);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..a529ff23 100644
+index de312db..a529ff2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -78,6 +78,11 @@ const struct dev __dev[NDEV] = {
@@ -77,7 +77,7 @@ index de312db6..a529ff23 100644
  /*   {"pipe", DEV_PIPE}, does open on /dev/pipe make sense ?  */
  /*   {"socket", DEV_SOCKET}, does open on /dev/socket make sense ?  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..ef2abb82 100644
+index 7f47f19..ef2abb8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -47,6 +47,7 @@ static void __badr (void) __attribute__ ((__noreturn__));
@@ -97,7 +97,7 @@ index 7f47f19a..ef2abb82 100644
    /* Convert the 16-bit return code into an 8-bit equivalent
       for compatibility with RISC OS.
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
-index 606421fd..952ec65c 100644
+index 606421f..952ec65 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/vscript
 +++ b/gcc4/recipe/files/gcc/libunixlib/vscript
 @@ -16,6 +16,7 @@ VERSION {
@@ -109,7 +109,7 @@ index 606421fd..952ec65c 100644
       __dynamic_area_refcount;
       __env_read;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h b/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
-index 00d59398..df9d8706 100644
+index 00d5939..df9d870 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
 @@ -67,6 +67,12 @@ DRender_LoadModule(const char * path);
@@ -162,7 +162,7 @@ index 00d59398..df9d8706 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c b/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
-index 8a2eb725..aad4cccb 100644
+index 8a2eb72..ed83f99 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
 @@ -16,6 +16,10 @@
@@ -453,7 +453,7 @@ index 8a2eb725..aad4cccb 100644
 +	 give up after 2 s with nothing played, as the SharedSoundBuffer
 +	 path does (it waited for ever).  */
 +      int waiting, last_waiting = -1;
-+      clock_t since = clock ();
++      clock_t since = __ul_clock_os ();
 +      while ((waiting = DRender_StreamStatistics ()) >= dr_buffers)
          {
 -          __pthread_enable_ints ();
@@ -462,9 +462,9 @@ index 8a2eb725..aad4cccb 100644
 +	  if (waiting != last_waiting)
 +	    {
 +	      last_waiting = waiting;
-+	      since = clock ();
++	      since = __ul_clock_os ();
 +	    }
-+	  else if (clock () - since > 200)
++	  else if (__ul_clock_os () - since > 200)
 +	    {
 +	      int done = nbyte - left;
 +	      return done ? done : __set_errno (EIO);
@@ -761,9 +761,9 @@ index 8a2eb725..aad4cccb 100644
 +  if (q != *last_queued)
 +    {
 +      *last_queued = q;
-+      *since = clock ();
++      *since = __ul_clock_os ();
 +    }
-+  else if (clock () - *since > 200)
++  else if (__ul_clock_os () - *since > 200)
 +    return 0;
 +  /* 2026: through stdio the hold is nested and yielding was fatal; with
 +     a nested hold this spins until the queue drains (or the 2 s limit).  */
@@ -828,7 +828,7 @@ index 8a2eb725..aad4cccb 100644
 +  int left = nbyte, done = 0;
 +  int nonblock = (fd->fflag & O_NONBLOCK) != 0;
 +  int last_q = -1;
-+  clock_t since = clock ();
++  clock_t since = __ul_clock_os ();
 +
 +  if (ssb.conv == NULL && (ssb.conv = malloc (SSB_CONV_SIZE)) == NULL)
 +    return __set_errno (ENOMEM);
@@ -916,7 +916,7 @@ index 8a2eb725..aad4cccb 100644
 +ssb_drain (void)
 +{
 +  int last_q = -1;
-+  clock_t since = clock ();
++  clock_t since = __ul_clock_os ();
 +  if (!ssb.handle)
 +    return;
 +  if (!ssb.started)
@@ -1211,7 +1211,7 @@ index 8a2eb725..aad4cccb 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/midi.c b/gcc4/recipe/files/gcc/libunixlib/sound/midi.c
 new file mode 100644
-index 00000000..914af702
+index 0000000..50dcfca
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/midi.c
 @@ -0,0 +1,255 @@
@@ -1403,7 +1403,7 @@ index 00000000..914af702
 +    case MIDI_SYNTH:
 +      {
 +	int done = 0, n;
-+	clock_t since = clock ();
++	clock_t since = __ul_clock_os ();
 +	while (done < nbyte)
 +	  {
 +	    err = _swix (swi_write, _INR(0,2) | _OUT(0), synth_handle,
@@ -1413,7 +1413,7 @@ index 00000000..914af702
 +	    if (n > 0)
 +	      {
 +		done += n;
-+		since = clock ();
++		since = __ul_clock_os ();
 +		continue;
 +	      }
 +	    /* The module is full.  Some bytes written: a short write.
@@ -1424,7 +1424,7 @@ index 00000000..914af702
 +	      break;
 +	    if (fd->fflag & O_NONBLOCK)
 +	      return __set_errno (EAGAIN);
-+	    if (clock () - since > 200)
++	    if (__ul_clock_os () - since > 200)
 +	      return __set_errno (EIO);
 +	    midi_yield ();
 +	  }

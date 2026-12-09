@@ -277,6 +277,39 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc47 (2026-12-09, pre-release, tag v5.0.3.13-rc47)
+
+5.0.3.13-rc46 plus P74 and P75. libtool `-version-info` 17:0:12 (unchanged). **Not tested on the Pi** (it isn't booting): built, `make check` (with a new host test of the mutex code on real threads) passes.
+
+- **pthread mutexes no longer take the big lock** when they're free (P74). An uncontended lock and unlock is an atomic compare-and-swap and a store. With threads on other cores, the big lock had made them several times slower.
+- **`mprotect` makes no SWI for pages whose access doesn't change**, and **`tzset`'s answer is kept for a second** (P75).
+
+## 5.0.3.13-rc46 (2026-12-08, pre-release, tag v5.0.3.13-rc46)
+
+5.0.3.13-rc45 plus P72 and P73. libtool `-version-info` 17:0:12 (unchanged). On the owner's Pi 4 with MWC 0.41 loaded, the full set gives the same results as rc45.
+
+- **`clock_gettime (CLOCK_MONOTONIC)` on core 0 is about 3.4 times faster with MWC 0.41** (P72): 167 ns against 570. It reads the counter directly, as worker cores do.
+- **A program can set its main stack size under EABI with `__stack_size`** (P73): at least 1MB (the default), at most 256MB. The signal handler stack is 64KB with a guard page.
+
+## 5.0.3.13-rc45 (2026-12-08, pre-release, tag v5.0.3.13-rc45)
+
+5.0.3.13-rc44 plus P69–P71, and GitHub's PR #4 (`.riscos-deps`: riscos-crossdev v1.14). libtool `-version-info` 17:0:12 (functions added). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc44.
+
+- **`clock ()` counts from the program's start** (P69), and so do `getrusage`'s `ru_utime` and `times ()`. They counted from the machine's start. The library's own timing is unchanged.
+- **The `*at` functions** (P70): `openat`, `fstatat`, `faccessat`, `fchmodat`, `fchownat`, `mkdirat`, `unlinkat`, `renameat`, `readlinkat`, `symlinkat`, `utimensat`, `futimens`, with `AT_FDCWD` and the rest.
+- **`<sys/sysinfo.h>`** (P71): `sysinfo`, `get_nprocs`, `get_nprocs_conf`, `get_phys_pages`, `get_avphys_pages`.
+
+## 5.0.3.13-rc44 (2026-12-08, pre-release, tag v5.0.3.13-rc44)
+
+5.0.3.13-rc43 plus P63–P68. libtool `-version-info` 16:0:11 (functions added). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc43.
+
+- **A worker's malloc and free do no more than before rc43** (P63). The thread lookup reads the MWC register once.
+- **gnulib's `<pthread.h>` wrapper works** (P64). `<stdio.h>`, `<signal.h>`, `<errno.h>` and `<semaphore.h>` take `pthread_t` from the new `<bits/pthreadtypes.h>`, not from a part-way `<pthread.h>`.
+- **`<stdio_ext.h>` in full** (P65): glibc's functions and musl's `__freadahead`, `__freadptr`, `__freadptrinc`, `__fseterr`.
+- **`getlocalename_l`** (P66).
+- **`mprotect` and `madvise` are no longer marked as stubs** in `<unixlib/stubs.h>` (P67).
+- **New functions** (P68): `timespec_get`, `reallocarray`, `canonicalize_file_name`, `secure_getenv`, `mkostemp`, `getlogin_r`, `eaccess`, `euidaccess`, `getrandom`, `getentropy` (`<sys/random.h>`), and spin locks (`pthread_spin_*`).
+
 ## 5.0.3.13-rc43 (2026-12-07, pre-release, tag v5.0.3.13-rc43)
 
 5.0.3.13-rc42 plus P62. libtool `-version-info` 15:0:10 (unchanged). On the owner's Pi 4 with MWC 0.40 loaded, the full set gives the same results as rc42.

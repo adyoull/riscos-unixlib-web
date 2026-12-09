@@ -54,6 +54,14 @@
      bigleak   (P37) a 20 MB block not freed before exit; then run
                bigcount: none of this program's Block areas are left.
      tcache0   (P62) the same with threads on this core.
+     mutexes   (P74) an uncontended mutex lock + unlock on core 0 and on
+               another core (ns); 3 aux threads and 2 core-0 threads
+               taking one mutex 100,000 times each: exact, never two in.
+     clock0    (P72) CLOCK_MONOTONIC on core 0: the cost of a read; 500 ms
+               of it against clock (); main and a worker read in turn
+               20,000 times each, never going backwards.
+     spinlock  (P68) pthread_spin_lock from 3 aux threads and 2 threads
+               on this core, 200,000 increments each: the total is exact.
      mallocs0  (P62) 1,000,000 free/malloc pairs (64 live; 16-512 bytes,
                then 1-8 KB) on the main thread, on another core, on the
                main thread again, and on another thread on this core: ms.
@@ -1675,6 +1683,200 @@ time_pairs (int where, int big, long *bad)
   return (now_ns () - t0) / 1000000;
 }
 
+/* ---- (P74) mutexes without the big lock ------------------------------ */
+
+static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t mx_cond = PTHREAD_COND_INITIALIZER;
+static long mx_count, mx_bad;
+static volatile int mx_inside;
+
+static long long
+mx_uncontended (void)
+{
+  long long t0 = now_ns ();
+  for (int i = 0; i < 1000000; i++)
+    {
+      pthread_mutex_lock (&mx);
+      pthread_mutex_unlock (&mx);
+    }
+  return (now_ns () - t0) / 1000000;	/* ns a pair */
+}
+
+static void *
+mx_cost_thread (void *arg)
+{
+  (void) arg;
+  return (void *) (long) mx_uncontended ();
+}
+
+static void *
+mx_worker (void *arg)
+{
+  int n = (int) (intptr_t) arg;
+  for (int i = 0; i < n; i++)
+    {
+      pthread_mutex_lock (&mx);
+      if (mx_inside++ != 0)
+	mx_bad++;
+      long c = mx_count;
+      if ((i & 1023) == 0)
+	sched_yield ();
+      mx_count = c + 1;
+      mx_inside--;
+      if ((i & 255) == 0)
+	pthread_cond_broadcast (&mx_cond);
+      pthread_mutex_unlock (&mx);
+    }
+  return NULL;
+}
+
+static int
+mutexes_mode (void)
+{
+  long long c0 = mx_uncontended ();
+  pthread_t t;
+  void *r;
+  make (&t, mx_cost_thread, NULL);
+  pthread_join (t, &r);
+  printf ("mutexes: uncontended lock + unlock: %lld ns on core 0, %ld ns on"
+	  " another core\n", c0, (long) r);
+  /* 3 aux threads and 2 core-0 threads (the main one too), with
+     condition broadcasts under the mutex.  */
+  pthread_t w[4];
+  const int n = 100000;
+  long long t0 = now_ns ();
+  for (int i = 0; i < 3; i++)
+    make (&w[i], mx_worker, (void *) (intptr_t) n);
+  pthread_create (&w[3], NULL, mx_worker, (void *) (intptr_t) n);
+  mx_worker ((void *) (intptr_t) n);
+  for (int i = 0; i < 4; i++)
+    pthread_join (w[i], NULL);
+  long want = 5L * n;
+  int bad = mx_count != want || mx_bad != 0 || mx.owner != NULL
+	    || mx.waiting != NULL;
+  printf ("mutexes: 3 aux threads and 2 on this core x %d: %ld of %ld,"
+	  " %ld times two inside, in %lld ms\n%s\n", n, mx_count, want, mx_bad,
+	  (now_ns () - t0) / 1000000, bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* ---- (P72) core 0 reads the counter for CLOCK_MONOTONIC ------------- */
+
+static volatile int pp_turn;		/* 0: main's turn, 1: the worker's */
+static volatile long long pp_last;
+static volatile int pp_back, pp_rounds;
+
+static long long
+mono_ns (void)
+{
+  struct timespec t;
+  clock_gettime (CLOCK_MONOTONIC, &t);
+  return (long long) t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static void *
+pp_worker (void *arg)
+{
+  (void) arg;
+  for (int i = 0; i < pp_rounds; i++)
+    {
+      while (__atomic_load_n (&pp_turn, __ATOMIC_ACQUIRE) != 1)
+	;
+      long long t = mono_ns ();
+      if (t < pp_last)
+	pp_back++;
+      pp_last = t;
+      __atomic_store_n (&pp_turn, 0, __ATOMIC_RELEASE);
+    }
+  return NULL;
+}
+
+static int
+clock0_mode (void)
+{
+  long long t0 = mono_ns ();	/* (looks for MWC, and anchors) */
+  printf ("clock0: MWC interface level %u\n", __ul_mwc.level);
+  long long a = mono_ns ();
+  for (int i = 0; i < 100000; i++)
+    (void) mono_ns ();
+  long long b = mono_ns ();
+  printf ("clock0: CLOCK_MONOTONIC on core 0: %lld ns a read\n", (b - a) / 100000);
+
+  /* Against clock () over 500 ms (a core-0 busy wait).  */
+  clock_t c1 = clock ();
+  a = mono_ns ();
+  while (mono_ns () - a < 500000000LL)
+    ;
+  clock_t c2 = clock ();
+  printf ("clock0: 500 ms of CLOCK_MONOTONIC, clock () moved %ld cs\n",
+	  (long) (c2 - c1));
+  int bad = c2 - c1 < 49 || c2 - c1 > 51;
+
+  /* Never backwards between the cores: main and a worker read in turn.  */
+  pthread_t t;
+  pp_rounds = 20000;
+  pp_last = mono_ns ();
+  make (&t, pp_worker, NULL);
+  for (int i = 0; i < pp_rounds; i++)
+    {
+      long long x = mono_ns ();
+      if (x < pp_last)
+	pp_back++;
+      pp_last = x;
+      __atomic_store_n (&pp_turn, 1, __ATOMIC_RELEASE);
+      while (__atomic_load_n (&pp_turn, __ATOMIC_ACQUIRE) != 0)
+	;
+    }
+  pthread_join (t, NULL);
+  long long x = mono_ns ();
+  printf ("clock0: %d reads in turn on core 0 and another core: %d went"
+	  " backwards\n", 2 * pp_rounds, pp_back);
+  bad += pp_back != 0 || x < pp_last || x < t0;
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad != 0;
+}
+
+/* ---- (P68) spin locks across cores ----------------------------------- */
+
+static pthread_spinlock_t sp_lock;
+static volatile long sp_counter;
+
+static void *
+sp_worker (void *arg)
+{
+  int n = (int) (intptr_t) arg;
+  for (int i = 0; i < n; i++)
+    {
+      pthread_spin_lock (&sp_lock);
+      long c = sp_counter;
+      for (volatile int k = 0; k < 3; k++)
+	;
+      sp_counter = c + 1;
+      pthread_spin_unlock (&sp_lock);
+    }
+  return NULL;
+}
+
+static int
+spinlock_mode (void)
+{
+  pthread_t t[4];
+  const int n = 200000;
+  pthread_spin_init (&sp_lock, PTHREAD_PROCESS_PRIVATE);
+  long long t0 = now_ns ();
+  for (int i = 0; i < 3; i++)
+    make (&t[i], sp_worker, (void *) (intptr_t) n);
+  pthread_create (&t[3], NULL, sp_worker, (void *) (intptr_t) n);
+  sp_worker ((void *) (intptr_t) n);
+  for (int i = 0; i < 4; i++)
+    pthread_join (t[i], NULL);
+  long want = 5L * n;
+  printf ("spinlock: 3 aux threads, 2 threads on this core x %d: %ld of %ld"
+	  " in %lld ms\n%s\n", n, sp_counter, want, (now_ns () - t0) / 1000000,
+	  sp_counter == want ? "PASS" : "FAIL");
+  return sp_counter != want;
+}
+
 static int
 mallocs0_mode (void)
 {
@@ -1979,6 +2181,12 @@ main (int argc, char **argv)
     return tcache_mode (1);
   if (strcmp (mode, "mallocs0") == 0)
     return mallocs0_mode ();
+  if (strcmp (mode, "spinlock") == 0)
+    return spinlock_mode ();
+  if (strcmp (mode, "clock0") == 0)
+    return clock0_mode ();
+  if (strcmp (mode, "mutexes") == 0)
+    return mutexes_mode ();
   if (strcmp (mode, "bigblock") == 0)
     return bigblock_mode ();
   if (strcmp (mode, "bigoff") == 0)

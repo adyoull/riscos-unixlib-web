@@ -2497,6 +2497,206 @@ Strada asked for a way to set the limit from the program, as it already sets its
 - **`tcache0` (new):** 4 core-0 threads pass blocks between them for 3 rounds, with every block checked: 0 wrong, three times.
 - **The full set,** including `tcache` and `mallocs`, gives the same results as rc42.
 
+### P63. The malloc cache's thread lookup reads the MWC register once (`stdlib/alloc.c`) - commit `986bba6`
+
+**Problem.** Strada (8 Dec) measured a worker's free/malloc pairs 10–18% slower with P62 than before it: 77 against 65 ms (16–512 bytes) and 142 against 132 ms (1–8 KB). P62's `tc_thread` read the register through `__ul_mwc_thread`, then on core 0 again through `__pthread_running_thread`'s macro (which reads it once more), and GCC laid out the worker's path with two extra taken branches.
+
+**Change.** `tc_thread` reads the register once, with the worker's answer first in a straight line (`__builtin_expect`), and on core 0 reads the switcher's `__pthread_running_thread` variable directly (an `__asm__` name for it, as the macro hides it). A worker's `malloc` and `free` compile to the same code as before P62.
+
+**Verification.** Pi 4, MWC 0.40, `mwcruntest mallocs0`, two runs each, ms:
+
+| | Main thread | Worker | Main thread again | Another core-0 thread |
+|---|---|---|---|---|
+| rc43, 16–512 bytes | 49–50 | 51 | 52 | 55 |
+| P63, 16–512 bytes | 50 | 51 | 51 | 53–54 |
+| rc43, 1–8 KB | 138 | 135–136 | 138–139 | 139 |
+| P63, 1–8 KB | 137 | 133–134 | 137 | 141 |
+
+Our test didn't show Strada's 10–18% on rc43; P63 removes the extra work that was there.
+
+### P64. The pthread types are in `<bits/pthreadtypes.h>` (`include/bits/pthreadtypes.h`, `pthread.h`, `stdio.h`, `signal.h`, `errno.h`, `semaphore.h`) - commit `7fb8b07`
+
+**Problem.** The GNU Octave port (8 Dec, its item 10). `<stdio.h>`, `<signal.h>`, `<errno.h>` and `<semaphore.h>` got `pthread_t` by including `<pthread.h>` part-way (`__need_pthread_t`). Two failures with gnulib:
+- **A `<pthread.h>` wrapper** (gnulib's) took that part-way include for the real one, so a later `#include <pthread.h>` declared nothing: no `pthread_mutex_lock`, `PTHREAD_MUTEX_INITIALIZER`, `PTHREAD_ONCE_INIT`, `pthread_mutexattr_gettype`.
+- **A cycle** `<pthread.h>` → `<sched.h>` → `<sys/types.h>` → `<sys/select.h>` → `<sys/time.h>` → `<signal.h>` → `<pthread.h>` (still being read) left `pthread_t` unknown in `pthread_kill`'s declaration.
+
+**Change.**
+- **The types block moved, unchanged,** from `<pthread.h>` into `<bits/pthreadtypes.h>`, as glibc has them. Still guarded by `__pthread_t_defined`. It includes only `<features.h>`, `<stddef.h>` (`size_t`), `<time.h>` (`clock_t`, `clockid_t`) and `<bits/sched.h>`: nothing that leads back to `<pthread.h>` or `<signal.h>`.
+- **The four headers include it**, and `<sched.h>`, which the part-way include brought, so nothing they made visible before goes missing.
+- **`<pthread.h>` includes it.** A program that defines `__need_pthread_t` itself still gets the types alone.
+- **No layout changes:** the same types, in the same order.
+
+**Verification.** `tests/abi/check.sh` 11: a gnulib-style wrapper (`tests/abi/gnulibwrap/pthread.h`, one `#include_next` inside its own guard) after the four headers, in C and C++ (`p64wrap.c`); with rc43's headers it fails to compile. `<signal.h>` alone (`p64sig.c`). What `<stdio.h>` brought before: `size_t`, `clock_t`, `clockid_t`, `pthread_t`, `sched_yield` (`p64old.c`).
+
+### P65. `<stdio_ext.h>` in full (`include/stdio_ext.h`, `stdio/fbufsize.c` and 11 more) - commit `7fb8b07`
+
+**Problem.** The Octave port's item 11. `<stdio_ext.h>` was `#if 0`'d apart from `__fpurge`. gnulib's `freading`, `fseterr`, `freadahead`, `fseeko` and others then `#error` unless taught UnixLib's `FILE`; the port taught them.
+
+**Change.**
+- **glibc's functions:** `__fbufsize`, `__freading`, `__fwriting`, `__freadable`, `__fwritable`, `__flbf`, `__fpending`, `_flushlbf`, `__fsetlocking`, and the `FSETLOCKING_*` constants.
+- **musl's:** `__freadahead`, `__freadptr`, `__freadptrinc`, `__fseterr`, which gnulib uses when it finds them.
+- **"Last operation."** UnixLib keeps input and output buffers apart and doesn't record which came last. So `__freading` means: opened read-only, or input is buffered (or pushed back by `ungetc`). `__fwriting` means: opened write-only, or output is buffered and not yet written.
+- **`ungetc`'s character** counts in `__freadahead`; `__freadptr` gives it on its own first; `__freadptrinc` over it restores the buffer, as `__filbuf` does.
+- **`__fsetlocking`** returns `FSETLOCKING_INTERNAL` and changes nothing (glibc allows this): the streams always lock themselves.
+- **One function to a file,** so a program with its own copy of one (gnulib's `__fpending`, built where it was missing) still links with the rest.
+- **Not for SCL:** declared under `#ifndef __TARGET_SCL__`, as before only `__fpurge` was.
+
+**Verification.** `gnuxtest` (new) on a `w+` file, a read-only and a write-only stream, and a line-buffered one: 23 checks, all right. `tests/abi/p68own.c` links a program that defines `__fpending` and uses `__freading`.
+
+### P66. `getlocalename_l` (`locale/setlocale.c`, `include/locale.h`) - commit `7fb8b07`
+
+**Problem.** The Octave port's item 12: no way to get a `locale_t`'s name. gnulib's `getlocalename_l` and `localename` modules wrap `newlocale`, `duplocale` and `freelocale` to remember names otherwise.
+
+**Change.** POSIX 2024's `getlocalename_l (category, locale)`: the name `setlocale (category, NULL)` would give for that locale (`LC_GLOBAL_LOCALE` for the global one). `LC_ALL` gives the composite string `setlocale (LC_ALL, NULL)` would. A bad category or a null locale: `NULL`, `EINVAL`. The names come from territory numbers, so each distinct string is kept once, for the life of the program, in a list an atomic compare-and-swap adds to. The pointer outlives the locale, which more than meets POSIX.
+
+**Verification.** `gnuxtest`: the global locale's names match `setlocale`'s, before and after `setlocale (LC_ALL, "")` ("en-GB" on the Pi); the same pointer twice; "C" from `newlocale (LC_ALL_MASK, "C", 0)`, still valid after `freelocale`; `EINVAL` for category 99.
+
+### P67. `mprotect` and `madvise` aren't stubs on EABI (`gen-auto.pl`) - commit `7fb8b07`
+
+**Problem.** The Octave port's item 13: `<unixlib/stubs.h>` defined `__stub_mprotect` and `__stub_madvise`, so autoconf's "choke me" check said they always fail. They came from `sys/mman.c`, which only the non-EABI build compiles; on EABI `sys/mman-armeabi.c` has real ones (P54 and ARMEABISupport). `gen-auto.pl` scanned every `.c` file.
+
+**Change.** `gen-auto.pl` puts the stubs of the files built only without EABI (`sys/mman.c`) under `#ifndef __ARM_EABI__`. The other stubs (`link`, `setsid`, `chown`, `mknod` ...) are as before: they are stubs.
+
+**Verification.** `tests/abi/p67stubs.c` against the built `stubs.h`: no `__stub_mprotect` or `__stub_madvise`, `__stub_link` still there.
+
+### P68. Functions gnulib had to supply (`time/timespec_get.c`, `stdlib/`, `unix/`, `pwd/getlogin_r.c`, `pthread/spin.c`, `include/sys/random.h`) - commit `7fb8b07`
+
+**Problem.** The Octave port's item 14 (and items 6–8 from libgfortran's configure): gnulib replaced all of these.
+
+**Change.**
+- **`timespec_get`:** `<time.h>` defined `TIME_UTC` but declared `timespec_get` only for the SCL build, and UnixLib had no `timespec_get`. Now `clock_gettime (CLOCK_REALTIME)` for `TIME_UTC`, 0 for anything else.
+- **`reallocarray`** (BSD, glibc, POSIX 2024): `ENOMEM` if `nmemb * size` overflows.
+- **`canonicalize_file_name`:** `realpath (name, NULL)`.
+- **`secure_getenv`:** `getenv` (no set-user-ID programs on RISC OS).
+- **`mkostemp`, `mkostemp64`:** `mkstemp` with `O_APPEND`, `O_CLOEXEC` and the like added.
+- **`getlogin_r`:** `getlogin` into the caller's buffer; `ERANGE` if too small.
+- **`eaccess`, `euidaccess`:** `access` (one user).
+- **`getrandom`, `getentropy`** (new `<sys/random.h>`; `getentropy` also in `<unistd.h>`): bytes from the CryptRandom module, as `/dev/urandom` gives, loading it if need be. The flags change nothing (it doesn't block). `getentropy` over 256 bytes: `EIO`, as glibc.
+- **`pthread_spin_init`, `_destroy`, `_lock`, `_trylock`, `_unlock`,** with `pthread_spinlock_t` (`volatile int`, as glibc) in `<bits/pthreadtypes.h>`. An atomic exchange, so it works between threads on any core; a waiter tries 64 more times and then yields (on core 0 the holder can't run until it does).
+- **Each in a file of its own,** for the same reason as P65.
+- **libtool `-version-info` 16:0:11** (functions added).
+
+**Not done:** `strptime`, the `*at` functions (`openat`, `fstatat` ...), `posix_spawn`, `sched_getaffinity`: larger, and gnulib's replacements work. `link` stays a stub (FileCore has no hard links); `setsid` too.
+
+**Verification.**
+- **`gnuxtest` (new),** Pi 4: 49 checks in all, 0 wrong. 1000 random bytes twice differ; four core-0 threads take a spin lock 100,000 times each, yielding while holding it: 400,000 exactly, in 25 ms.
+- **`mwcruntest spinlock` (new):** 3 aux threads and 2 core-0 threads, 200,000 each: 1,000,000 exactly, in 96–101 ms, twice.
+- **`tests/abi/check.sh` 11:** every new function declared and linked (`p68new.c`, with `-Werror=implicit-function-declaration`); a program with its own `mkostemp` still links (`p68own.c`).
+- **The full set** (K0, L9, L1, L0, L3, N0, P0) gives the same results as rc43.
+
+### P69. `clock ()` counts from the program's start (`time/clock.c`, `unix/unix.c`, and the library's own timing) - commit `1364f70`
+
+**Problem.** The GNU Octave port (8 Dec, its item 16). `clock ()` returned `OS_ReadMonotonicTime` as it is (or the same from the counter on another core), counting from the machine's start. `getrusage (RUSAGE_SELF)` puts `clock ()` into `ru_utime`, and `times ()` into `tms_utime`, so a program's "processor time" was the machine's uptime: Octave's `cputime` reported 72,113 s at start-up. C means `clock ()` as the processor time the program has used.
+
+**Change.**
+- **`clock ()` subtracts its value when the program started,** taken at the top of `__unixinit` (`__ul_clock_base`). RISC OS can't separate a program's processor time from the time it has been running, so it is that. Differences between two calls are as before.
+- **The library's own timing keeps the machine-based count,** now called `__ul_clock_os ()` (the old `clock ()`). Its users: the switcher's `condtimeout` (`pthread/context.c`, `upcall6.c`, `cond.c`, `sem.c`), MWC's centisecond anchor (`mwcrun.c`'s `clock_to_ticks` compares the two), `sleep`, `select`, the tty and sound drivers, and the centisecond `CLOCK_MONOTONIC` fallback. Their base doesn't change, so nothing that mixes their values with MWC's moves.
+- **`getrusage` and `times`** use `clock ()`, so they count from the start too.
+
+**Verification.** `attest` (new) on the Pi: `clock ()` is 0 at start (was about 7,695,200), `ru_utime` 0.000000 s; 30 cs over 300 ms of `CLOCK_MONOTONIC`. `mwcruntest timedms` (1 ms waits: 1005 us on core 0, 1216 us on another core; 50 ms: 50006 us) and `walltime` as before; the full set as rc44.
+
+### P70. The `*at` functions (`unix/atpath.c`, `unix/openat.c` and 12 more; `fcntl.h`, `sys/stat.h`, `unistd.h`, `stdio.h`) - commit `1364f70`
+
+**Problem.** Missing (Octave's item 14; Multicore's sysbench and 7-Zip builds, 8 Dec): `openat`, `fstatat`, `utimensat`, `futimens`, `AT_FDCWD` and the rest. gnulib replaced them; other programs failed to build.
+
+**Change.**
+- **New:** `openat` (and `openat64`), `fstatat` (and `__unixlib_fstatat64`, which `fstatat` and `fstatat64` go to with `_FILE_OFFSET_BITS=64` / `_LARGEFILE64_SOURCE`, as `stat` does), `faccessat`, `fchmodat`, `fchownat`, `mkdirat`, `unlinkat`, `renameat`, `readlinkat`, `symlinkat`, `utimensat`, `futimens`.
+- **Constants (glibc's values):** `AT_FDCWD`, `AT_SYMLINK_NOFOLLOW`, `AT_REMOVEDIR`, `AT_EACCESS`, `AT_SYMLINK_FOLLOW` in `<fcntl.h>`; `UTIME_NOW`, `UTIME_OMIT` in `<sys/stat.h>`. Declared for `__USE_ATFILE` or `__USE_XOPEN2K8`, not for SCL.
+- **`DIRFD`:** `AT_FDCWD`, or a directory opened with `open ()` (UnixLib keeps its canonical name, as `fchdir` uses). That name, made a Unix path with `__unixify_std`, is joined to a relative `PATH` and the plain function called. A `PATH` that is absolute (`/`, or a RISC OS path: a filing system or path variable, `$`, `<`, `%`, `&`, `@`, `\`, `^`) ignores `DIRFD`. `EBADF` for a bad `DIRFD`, `ENOTDIR` for a file's descriptor, `ENOENT` for `""`.
+- **Times:** RISC OS keeps one time, the modification time, to the centisecond. `utimensat` and `futimens` set it from `TIMES[1]`; `UTIME_OMIT` there leaves it (once the file is known to exist); `UTIME_NOW` or `TIMES` NULL sets it to now; a bad `tv_nsec` is `EINVAL`. `futimens` takes a RISC OS file's or directory's descriptor (its canonical name).
+- **Flags:** `fstatat`'s `AT_SYMLINK_NOFOLLOW` is `lstat`; `unlinkat`'s `AT_REMOVEDIR` is `rmdir`; `faccessat`'s `AT_EACCESS` makes no difference (one user); `fchmodat` with `AT_SYMLINK_NOFOLLOW` is `EOPNOTSUPP` (as glibc on Linux); other flags `EINVAL`.
+- **One function to a file,** so a program with gnulib's copy of one still links.
+
+**Not done:** `fdopendir` (UnixLib's directory descriptor and `DIR` would both own the same stream), `linkat` (`link` is a stub), `mknodat`, `mkfifoat`.
+
+**Verification.** `attest` on the Pi (45 checks in all, 0 wrong). On a directory opened with `open ()`: `openat` (`O_CREAT`), `fstatat` (and `AT_SYMLINK_NOFOLLOW`), `faccessat`, `fchmodat` (0444 then not writable), `mkdirat`, `renameat`, `openat` of a path below and of a subdirectory used as `DIRFD`, `readlinkat` (`EINVAL` on a plain file), `utimensat` (a set time read back by `stat`, `UTIME_OMIT`, `UTIME_NOW`, bad `tv_nsec`), `futimens` (a file and the directory), `ENOTDIR`, `EBADF`, an absolute path with a bad `DIRFD`, `AT_FDCWD`, `""`, `unlinkat` (and `AT_REMOVEDIR`). `tests/abi/check.sh` 12: declared and linked; glibc's values; the LFS redirects.
+
+### P71. `<sys/sysinfo.h>` (`unix/sysinfo.c`, `getnprocs.c`, `getphyspages.c`) - commit `1364f70`
+
+**Problem.** Multicore (8 Dec): no `<sys/sysinfo.h>` / `sysinfo ()` for sysbench and 7-Zip.
+
+**Change.** As glibc: `struct sysinfo` (glibc's 32-bit layout, 64 bytes), `sysinfo ()`, `get_nprocs ()`, `get_nprocs_conf ()`, `get_phys_pages ()`, `get_avphys_pages ()`.
+- **Memory** in pages (`mem_unit` the page size): RAM from `OS_ReadMemMapInfo`, free from the free pool (dynamic area 6).
+- **`uptime`:** seconds since the machine started.
+- **Loads, shared, buffer, swap and high memory:** 0. `procs` is 1.
+- **`get_nprocs`:** `sysconf (_SC_NPROCESSORS_ONLN)`, so 1 until the program opts in to MWC.
+
+**Verification.** `attest` on the Pi 4: uptime 76,952 s, 490,240 pages of 4096 bytes, 451,770 free; `get_phys_pages` agrees; `sizeof (struct sysinfo)` 64.
+
+### P72. `CLOCK_MONOTONIC` on core 0 from the counter, with MWC 0.41 (`time/clk_gettime.c`, `pthread/mwcrun.c`) - commit `ea5e38d`
+
+**Problem.** Multicore (8 Dec): sysbench's memory test on a core-0 thread spent most of its time in `clock_gettime`. A core-0 read was two SWIs (`OS_ReadMonotonicTime` and the HAL counter, T8); on a worker it was a read of CNTVCT. User mode on core 0 couldn't read the counter (a probe trapped). MWC 0.41 (interface level 12) now allows it from when it loads.
+
+**Change.**
+- **With MWC at level 12 or later,** core 0's `CLOCK_MONOTONIC` is an anchor plus the counter's movement, with no SWI. The anchor is the counter at the first read, and the time the usual way then.
+- **MWC is looked for on that first read** if it hasn't been yet (one SWI, once). A program that never makes a thread on another core still gets the cheap clock.
+- **Aux threads take the same anchor** when the first is made, so both cores give the same time for the same counter value.
+- **P20's `now_ticks` on core 0** reads the counter directly too, instead of `MWC_ReadCounter`.
+- **Without MWC 0.41 nothing changes.**
+- **A caveat:** if MWC 0.41 is unloaded while a program runs, MWC puts core 0's timer access back, and the program's next core-0 read traps.
+
+**Verification.** Pi 4, MWC 0.41:
+- **A core-0 `clock_gettime (CLOCK_MONOTONIC)`:** 571 and 568 ns with rc45, 167 and 166 ns with P72.
+- **`mwcruntest clock0` (new), twice:**
+  - level 12, 193 and 195 ns a read;
+  - 500 ms of `CLOCK_MONOTONIC` moves `clock ()` 50 cs;
+  - 40,000 reads taken in turn on core 0 and a worker: none went backwards.
+- **`timedms`, `walltime` and the full set:** as rc45.
+
+### P73. The main stack's size from `__stack_size` under EABI; a 64KB signal stack (`sys/_syslib.s`, `include/features.h`) - commit `e45b679`
+
+**Problem.** The GNU Octave port (8 Dec, its gap 18).
+- **The EABI main stack was a fixed 1MB** (256 pages from `ARMEABISupport_StackOp`). `__stack_size` was only read for chunked stacks. Octave's evaluator recursion ran out of stack (Linux gives 8MB).
+- **The signal handler stack was one page, with no guard.** Octave reported "recursion of signal SIGSEGV" and thousands of lines after an overflow.
+
+**Change.**
+- **`__stack_size` sets the main stack under EABI.** A program that defines it (`int __stack_size = 16 << 20;`) gets that much, rounded up to pages, at least 1MB and at most 256MB. It's address space only until touched: ARMEABISupport maps pages as they are used. If that much can't be had, 1MB is tried, as before. Without `__stack_size`, it's 1MB.
+- **The signal handler stack is 16 pages (64KB) with a guard page.**
+
+**Verification.** Pi 4:
+- **`stacktest` (new):** with `__stack_size` 16MB, 3,000 frames of 4KB+ (about 12MB) deep: PASS. With 1MB it would fault.
+- **`stacktest over`:** runs out of a 16MB stack. One clean report, the same as rc45's with 1MB: "Unixlib detected stack overflow", then one backtrace line a frame (about 4,000 frames, so about 1,000 lines). No signal recursion in either.
+- **The full set:** as rc45.
+
+### P74. pthread mutexes without the big lock; a cheaper big-lock release (`pthread/mutex.c`, `pthread/lock.c`, `incl-local/pthread.h`, `pthread/mwcrun.c`) - commit `9bafb9e`
+
+**Problem.** Multicore's review of why threaded programs run slower with MWC (9 Dec).
+- **The cost:** an uncontended `pthread_mutex_lock` and `unlock` took 56 ns on core 0 before MWC and 213 ns after. Under RISC OS on Linux they took 324–460 ns on a worker.
+- **Why:** both went through `__pthread_disable_ints`, which, with threads on other cores, is the program-wide big lock.
+
+**Change.**
+- **The fast path holds nothing.** A free mutex is taken with one atomic compare-and-swap of its owner (`__pthread_mutex_try_take`) and given up with an atomic store. This is the fast path of `pthread_mutex_lock`, `_trylock` and `_unlock`.
+- **The general code takes a mutex's owner the same way,** and gives it up with a release store, so the two can't both have it. Read/write locks are unchanged.
+- **Waiting is as before,** with one extra check:
+  - **A waiting thread** adds itself to the list with the hold taken, then reads the owner once more, after a full barrier, before it sleeps.
+  - **The fast unlock** clears the owner, then reads the list after a full barrier. If anyone is on it, it wakes the first, as the general code does (`__pthread_lock_wake`).
+  - **So no wakeup is lost:** either the waiter sees the mutex free, or the unlocker sees the waiter. A woken waiter tries again, as before.
+  - **Recursive and error-checking mutexes,** and a held mutex, go the general way.
+- **The big lock's release** is a release store and one full barrier before the waiter count is read: two barriers where a SEQ_CST store and load made three.
+- **An aux thread spins 1000 times** (was 100) before sleeping when core 0 holds the big lock.
+
+**Verification.**
+- **Host:** `tests/host/mutex` (new, in `make check`) builds `lock.c` and `mutex.c` against a stand-in for the hold, waiting and waking, and runs them on real host threads:
+  - 8 threads, 200,000 rounds each, a seventh of them `trylock`s, switching away while holding every 64th time;
+  - checks: the count is exact, never two inside, and it ends free with nobody waiting;
+  - recursive and error-checking semantics;
+  - three runs.
+  - **Limit:** the race the extra check closes is narrow, and the test didn't catch its removal (a later unlock wakes the waiter anyway), so this rests on the reasoning above.
+- **The ARM code:** `pthread_mutex_lock`'s fast path is one `ldrex`/`strex` loop and a `dmb`.
+- **Not yet run on the Pi** (it isn't booting). `mwcruntest mutexes` (new) is ready for it: the uncontended cost on core 0 and on a worker, and 5 threads on both cores with condition broadcasts.
+
+### P75. `mprotect` skips pages whose access doesn't change; `tzset` kept a second (`sys/mman-pmp.c`, `time/tzset.c`) - commit `9d1f32a`
+
+**Problem.** From Multicore's review (9 Dec).
+- **`mprotect`:** in UnixLib's own mmap area it mapped every page of a run with `OS_DynamicArea` 22, including pages already mapped with the same access. WebKit's JavaScriptCore commits ranges that are partly committed already.
+- **`tzset`:** it is called by `localtime`, `mktime`, `strftime`, `ctime_r` and `gettimeofday` each time, and made two Territory SWIs. From another core those were forwarded to core 0, with the big lock held.
+
+**Change.**
+- **`mprotect`:** only the pages whose access changes go to the SWI; if none do, no SWI.
+- **`tzset`:** its answer is kept for a second, for the same `LC_TIME` territory. The check is made before the lock is taken. A time zone or daylight-saving change is seen within a second.
+
+**Verification.** The build and `make check`. Not yet run on the Pi.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

@@ -11,25 +11,13 @@ PATH=$GCCSDK_ENV/bin:$PATH
 L=../../build/work/build/.libs
 O=out/UnixLibTests
 rm -rf out; mkdir -p $O
-for p in sysconftest mcachetest stoptest fmaptest preadtest pmptest bigmaptest heapfulltest dsptest miditest nosound ejtest fsrotest tickertest schedtest lfstest heaptest daprobe fxtest eabxtest pmovtest efdtest fwtest dsstest preempttest itimertest faulttest renametest semtest shmtest vfppolltest lseektest rwtest susptest sockpairtest oncetest twtest clocktest keydtest strtest proctest srchtest ftouchtest locktest scantest ftprobe errnotest mwctest mstktest mwcruntest up6test stg2test mmclean stacktest ownshmtest rttest vhtest; do
+for p in stacktest attest gnuxtest sysconftest mcachetest stoptest fmaptest preadtest pmptest bigmaptest heapfulltest dsptest miditest nosound ejtest fsrotest tickertest schedtest lfstest heaptest daprobe fxtest eabxtest pmovtest efdtest fwtest dsstest preempttest itimertest faulttest renametest semtest shmtest vfppolltest lseektest rwtest susptest sockpairtest oncetest twtest clocktest keydtest strtest proctest srchtest ftouchtest locktest scantest ftprobe errnotest mwctest mstktest mwcruntest up6test stg2test mmclean stacktestw ownshmtest rttest vhtest; do
   flags=
   [ $p = lfstest ] && flags=-D_FILE_OFFSET_BITS=64
   arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection $flags -isystem ../../libunixlib/include -L$L $p.c -o out/$p.elf -lm
   GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/$p.elf >/dev/null
   "$ELF2AIF" -e out/$p.elf $O/$p,ff8
 done
-# thumbtest: C plus Thumb-2/ARM assembly (riscos-unixlib-web)
-VER0=$(git --no-optional-locks describe --tags 2>/dev/null | sed 's/^v//')
-arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection -DTHUMBTEST_VERSION="\"${VER0:-unknown}\"" \
-  -isystem ../../libunixlib/include -L$L thumbtest.c thumbasm.S -o out/thumbtest.elf -lm
-GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/thumbtest.elf >/dev/null
-"$ELF2AIF" -e out/thumbtest.elf $O/thumbrun,ff8
-# taskipc: two Wimp tasks over a handed-over socket and shared memory
-# (riscos-unixlib-web W7; the web browser's process model)
-arm-riscos-gnueabihf-gcc -O2 -static -fstack-clash-protection -DTASKIPC_VERSION="\"${VER0:-unknown}\"" \
-  -isystem ../../libunixlib/include -L$L taskipc.c -o out/taskipc.elf -lm
-GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/taskipc.elf >/dev/null
-"$ELF2AIF" -e out/taskipc.elf $O/taskipcrun,ff8
 # C++ tests
 for p in finitest; do
   arm-riscos-gnueabihf-g++ -O2 -static -fstack-clash-protection -isystem ../../libunixlib/include -L$L $p.cc -o out/$p.elf -lm
@@ -47,7 +35,7 @@ GCCSDK_ENV="$GCCSDK_ENV" ../../tools/check-lib.sh out/vfppolltestt.elf >/dev/nul
 VER=$(git --no-optional-locks describe --tags 2>/dev/null | sed 's/^v//')
 VER=${VER:-unknown}
 for f in obey/*,feb; do
-  case $f in */TickerChild,feb|*/TaskIPCChild,feb|*/VFPChild,feb) cp "$f" $O/; continue;; esac
+  case $f in */TickerChild,feb|*/VFPChild,feb) cp "$f" $O/; continue;; esac
   awk -v v="$VER" -v n="$(basename "$f" ,feb)" '
     !done && !/^\|/ { print "Echo UnixLibTests " v ": " n; done = 1 }
     { print }
@@ -61,18 +49,4 @@ cp ReadMe $O/ReadMe,fff
 dups=$(ls $O | sed 's/,[0-9a-f][0-9a-f][0-9a-f]$//' | tr A-Z a-z | sort | uniq -d)
 [ -z "$dups" ] || { echo "names clash on RISC OS: $dups" >&2; exit 1; }
 python3 ../../tools/mkrozip.py out/UnixLibTests.zip $O
-# ThumbTest.zip: just the Thumb-2 tests, for the web browser port
-T=out/ThumbTest
-mkdir -p $T
-cp $O/thumbrun,ff8 $O/Thumb*,feb $T/
-cp ThumbReadMe $T/ReadMe,fff
-python3 ../../tools/mkrozip.py out/ThumbTest.zip $T
-# TaskIPC.zip: just the two-task test, for the web browser port
-I=out/TaskIPC
-mkdir -p $I
-cp $O/taskipcrun,ff8 $O/TaskIPC,feb $O/TaskIPCChild,feb $O/PThrTicker,ffa $I/
-cp TaskIPCReadMe $I/ReadMe,fff
-python3 ../../tools/mkrozip.py out/TaskIPC.zip $I
-ls -l out/TaskIPC.zip
-ls -l out/ThumbTest.zip
 ls -l out/UnixLibTests.zip

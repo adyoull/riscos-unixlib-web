@@ -50,8 +50,11 @@ typedef struct __iobuf __FILE;
 #include <stdarg.h>
 
 #ifndef __TARGET_SCL__
-#  define __need_pthread_t
-#  include <pthread.h>
+/* 2026 (P64): pthread_t from <bits/pthreadtypes.h>, not a part-way
+   <pthread.h> (which a <pthread.h> wrapper such as gnulib's took for the
+   real one).  <sched.h> as well, which the part-way include brought.  */
+#  include <bits/pthreadtypes.h>
+#  include <sched.h>
 #endif
 
 #ifdef __USE_XOPEN2K8
@@ -717,6 +720,13 @@ extern int remove (const char *__filename) __THROW;
 /* Rename a file called 'oldname' to 'newname'. If rename fails
    it returns -1.  */
 extern int rename (const char *__oldname, const char *__newname) __THROW;
+
+#if !defined __TARGET_SCL__ \
+    && (defined __USE_ATFILE || defined __USE_XOPEN2K8)
+/* 2026 (P70): rename, at OLDDIRFD and NEWDIRFD (see <fcntl.h>).  */
+extern int renameat (int __olddirfd, const char *__oldname,
+		     int __newdirfd, const char *__newname) __THROW;
+#endif
 
 /* Create a temporary binary file for updade mode, as if calling
    fopen with mode "wb+".  The file is deleted automatically when
