@@ -5,6 +5,17 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc49-web43 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc48 and rc49:** `fprintf` to an
+  unbuffered stream makes one write (P76); mmap, munmap, mprotect and
+  mremap let go of the big lock around their page SWIs on a worker, and
+  `MAP_FIXED` keeps pages (P77); pages in flight are BUSY and calls on
+  them wait (P78). Asked for by Strada (stage 2's OS_GBPB and
+  OS_DynamicArea forwards on the Pi, 9 Dec).
+- Conflicts: README's version line and this file only. (web42, rc44 to
+  rc47, is the merge before this one.)
+
 ## 5.0.3.13-rc43-web41 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc42 and rc43:** `sysconf` no longer
@@ -277,9 +288,22 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc49 (2026-12-10, pre-release, tag v5.0.3.13-rc49)
+
+5.0.3.13-rc48 plus P78. libtool `-version-info` 17:0:12 (unchanged). On the owner's Pi 4 with MWC 0.44, the mmap tests and `mwcruntest` give the same results as rc48.
+
+- **Two threads changing the same pages at once are now safe** (P78, from Multicore's review of P77). While one thread waits for core 0 to map pages with UnixLib's big lock let go, the pages are marked busy, and another thread's `mprotect`, `munmap` or `MAP_FIXED` on them waits its turn.
+
+## 5.0.3.13-rc48 (2026-12-09, pre-release, tag v5.0.3.13-rc48)
+
+5.0.3.13-rc47 plus P76 and P77. libtool `-version-info` 17:0:12 (unchanged). On the owner's Pi 4 with MWC 0.44 loaded, the regression set gives the same results as rc47.
+
+- **`fprintf` to an unbuffered stream such as stderr makes one write** (P76), not one per piece between conversions. From another core each write was an `OS_GBPB` sent to core 0: 4 threads logging 1,500 lines each took 1.1 s, against 2.7 s.
+- **mmap, munmap, mprotect and mremap let go of the big lock while core 0 maps pages** (P77), when they're the calling thread's only hold, on another core. **`MAP_FIXED` over a mapping keeps its pages:** a decommit and recommit cost one SWI each instead of two, a read/write one over read/write pages none. 4 threads churning blocks: 2,064 SWIs against 5,304, 17% faster.
+
 ## 5.0.3.13-rc47 (2026-12-09, pre-release, tag v5.0.3.13-rc47)
 
-5.0.3.13-rc46 plus P74 and P75. libtool `-version-info` 17:0:12 (unchanged). **Not tested on the Pi** (it isn't booting): built, `make check` (with a new host test of the mutex code on real threads) passes.
+5.0.3.13-rc46 plus P74 and P75. libtool `-version-info` 17:0:12 (unchanged). **Not tested on the Pi** (it isn't booting): built, `make check` (with a new host test of the mutex code on real threads) passes. Tested on the Pi afterwards (9 Dec, MWC 0.44): the same results as rc46, and mutexes 47 ns on core 0 and 45 on a worker (rc46: 60 and 123).
 
 - **pthread mutexes no longer take the big lock** when they're free (P74). An uncontended lock and unlock is an atomic compare-and-swap and a store. With threads on other cores, the big lock had made them several times slower.
 - **`mprotect` makes no SWI for pages whose access doesn't change**, and **`tzset`'s answer is kept for a second** (P75).
