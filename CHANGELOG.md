@@ -5,6 +5,17 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc62-web48 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc61 and rc62:** `pthread_spin_lock`
+  waits with a yield hint (P95); `posix_spawn` and its attribute and
+  file-action calls (P96); `getifaddrs` (P97); `fork`/`vfork`/`exec`/
+  `posix_spawn` on a thread on another core fail with ENOSYS (P98);
+  `ioctl (FIONREAD)` on a pipe (P99); opt-in thread stacks in UnixLib's mmap
+  area, `__unixlib_mmap_stacks` (P100, not used by Strada); `if_nametoindex`
+  and friends (P101).
+- Conflicts: README's version line and this file only.
+
 ## 5.0.3.13-rc60-web47 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc60:** data races between cores from an
@@ -326,6 +337,24 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc62 (2026-12-10, pre-release, tag v5.0.3.13-rc62)
+
+5.0.3.13-rc61 plus P98–P101. libtool `-version-info` 20:0:15 (functions added). Tested on the owner's Pi 4 with MWC 0.45.
+
+- **Fixed: `vfork`/`fork`/`exec`/`posix_spawn` on a thread on another core (MWC)** killed the program. They now fail with ENOSYS, and `system`/`popen` fail; run them from core 0 (P98).
+- **`ioctl (FIONREAD)` on a pipe** (P99).
+- **New, opt-in: thread stacks in UnixLib's own mmap area** with `int __unixlib_mmap_stacks = 1;` (P100). They take `MAP_FIXED` and `mprotect` (HotSpot's guard zones). `MAP_ANONYMOUS` is defined.
+- **New: `if_nametoindex`, `if_indextoname`, `if_nameindex`, `if_freenameindex`** (P101).
+- **Known (since rc61):** after a program has spawned a UnixLib program while its stdout was redirected with `>>file`, the next `mwcruntest spawn >>file 2>&1` started in the same Obey file stopped with "Bad redirection" before it ran. Other programs started next were fine. Not understood yet.
+
+## 5.0.3.13-rc61 (2026-12-10, pre-release, tag v5.0.3.13-rc61)
+
+5.0.3.13-rc60 plus P95–P97. libtool `-version-info` 19:0:14 (functions added). Tested on the owner's Pi 4 with MWC 0.45.
+
+- **New: `posix_spawn`, `posix_spawnp`** and their attribute and file-action calls (P96, for the OpenJDK port).
+- **New: `getifaddrs`, `freeifaddrs`** (P97, for the OpenJDK port): each IPv4 interface address with its netmask and broadcast address.
+- `pthread_spin_lock` waits with a `yield` hint (P95).
 
 ## 5.0.3.13-rc60 (2026-12-10, pre-release, tag v5.0.3.13-rc60)
 

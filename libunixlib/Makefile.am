@@ -627,6 +627,7 @@ netlib_src += \
 	netlib/connect.c \
 	netlib/getpeernam.c \
 	netlib/getsocknam.c \
+	netlib/getifaddrs.c netlib/if_index.c \
 	netlib/getsockopt.c \
 	netlib/get_ro_socket.c \
 	netlib/h_errno.c \
@@ -1283,6 +1284,7 @@ unix_src = \
 	unix/ul_setenv.c \
 	unix/stat.c \
 	unix/stat64.c \
+	unix/spawn.c \
 	unix/statvfs.c \
 	unix/sync.c \
 	unix/sysconf.c \
@@ -1425,6 +1427,7 @@ libc_headers = \
 	limits.h \
 	locale.h \
 	malloc.h \
+	ifaddrs.h \
 	math.h \
 	memory.h \
 	netdb.h \
@@ -1451,6 +1454,7 @@ libc_headers = \
 	setjmp.h \
 	sgtty.h \
 	signal.h \
+	spawn.h \
 	stdint.h \
 	stdio_ext.h \
 	stdio.h \
@@ -1581,7 +1585,7 @@ unixlib_asm_deps = $(top_srcdir)/incl-local/internal/asm_dec.s \
 unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 $(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 
-libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 18:0:13 -Wl,--version-script -Wl,$(top_srcdir)/vscript
+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 20:0:15 -Wl,--version-script -Wl,$(top_srcdir)/vscript
 
 libm_la_SOURCES = libm-support/libm.c
 

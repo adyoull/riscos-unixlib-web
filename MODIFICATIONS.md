@@ -3041,6 +3041,105 @@ The audit's F-05 (UpCallV at MWC level < 10), F-07 and F-08 aren't changed; F-09
 
 **Verification.** The regression set (K0, L0, L1, L3, L9, N0, P0, Y0) and `mwcruntest statvfs`, `workerfault`, `faultnest`, `faultresume` and `mwcruntest` all give the same results as rc59 (Pi 4, MWC 0.45 as Multicore left it loaded; L3 includes `mwcruntest suspend`).
 
+### P95. `pthread_spin_lock` waits with a `yield` hint (`pthread/spin.c`) - commit `0f064ed`
+
+**Problem.** From a performance note on MWC (the owner's, 10 Dec). The 64-load wait in `pthread_spin_lock` already tested with a plain load before the exchange, but spun without a hint to the core.
+
+**Change.** `YIELD` each time round the wait, as the big lock's spin does.
+
+**Verification.** `mwcruntest spinlock` (1,000,000 of 1,000,000, 99 ms) and Y0 as before.
+
+### P96. `posix_spawn`, `posix_spawnp` and their attribute and file-action calls (`unix/spawn.c`, `include/spawn.h`) - commits `be8eb66`, `b2181b3`
+
+**Problem.** The OpenJDK port's item 4 (ProcessBuilder). Not in UnixLib.
+
+**Change.** A new `<spawn.h>` with glibc's types and flags.
+- **The file actions are done in the parent, around a `vfork`.** On RISC OS a vfork child runs to its end before the parent goes on, and an exec'd program gets the descriptors as they are at the exec.
+  - Each descriptor the actions touch is saved first (`F_DUPFD`) and put back afterwards.
+  - A failed action is `posix_spawn`'s error, and nothing is left changed.
+  - Doing them in the child (the first version) left a file it opened open after the child had gone.
+- **In the child:** `SETPGROUP` and `RESETIDS`, then `execve` (`posix_spawnp` as `execvp`, which RISC OS resolves itself). `SETSIGDEF` and `SETSIGMASK` need nothing: the exec'd program starts with defaults, and changing them in the vfork child would change the parent's.
+- **Exit statuses:** a child that can't exec ends with 127; a command RISC OS can't find ends with RISC OS's own status (and RISC OS shows "not found" on the screen).
+- **Scheduling attributes** are accepted and ignored.
+
+**Verification.** `mwcruntest spawn` (Pi, twice):
+- the program spawns itself with a file action that opens a scrap file as the child's stdout;
+- the child's line is in the file, `waitpid` gives exit 42, and the parent's stdout is unchanged;
+- a file action on a missing directory gives ENOENT.
+
+### P97. `getifaddrs`, `freeifaddrs` (`netlib/getifaddrs.c`, `include/ifaddrs.h`) - commit `a328a1f`
+
+**Problem.** The OpenJDK port's item 4 (java.net.NetworkInterface). Not in UnixLib.
+
+**Change.** A new `<ifaddrs.h>` with glibc's struct.
+- The Internet module's `SIOCGIFCONF` list is read as 4.4BSD lays it out: a name, then a sockaddr of `sa_len` bytes.
+- There is one entry per IPv4 address, with its flags, netmask, and broadcast or point-to-point address from the per-interface ioctls.
+- One allocation per entry, freed by `freeifaddrs`.
+
+**Verification.** `mwcruntest ifaddrs` (Pi) lists `lo0` 127.0.0.1/255.0.0.0 (up, loopback) and `ege0` 192.168.0.134/255.255.255.0, broadcast 192.168.0.255 (up).
+
+### P98. `fork`, `vfork`, `execve` and `posix_spawn` refused on a thread on another core (`sys/vfork.c`, `sys/exec.c`, `unix/spawn.c`) - commit `16567d6`
+
+**Problem.** The OpenJDK port (10 Dec, MWC 0.45f, rc61): a ProcessBuilder call on a worker (`Java$MWC 1`) ran `vfork` there.
+- The program died with "undefined instruction at &205464A0", an address in the RMA.
+- The desktop was upset at the same time.
+- The child of a vfork runs on the caller's thread, in core 0's process, but SharedUnixLibrary's fork, the exec and the switch back are core 0's alone.
+
+**Change.** On an aux thread these are refused with ENOSYS before anything is done (no atfork handlers run, nothing is parked):
+- `fork` and `vfork` (in `__fork_pre`);
+- `execve`, and so the `exec*` calls;
+- `posix_spawn` and `posix_spawnp`, before any file action.
+
+`system` and `popen` then fail as for a failed vfork (-1 and NULL). Run them from a thread on core 0.
+
+**Verification.** `mwcruntest workerfork` (Pi, MWC 0.45, twice):
+- on an aux thread, `posix_spawn` gives ENOSYS, as do `execve` and `vfork`, and `system` gives -1;
+- `posix_spawn` from core 0 afterwards gives exit 42.
+
+### P99. `ioctl (FIONREAD)` on a pipe (`unix/dev.c`) - commit `aaf4a5b`
+
+**Problem.** The OpenJDK port: `FileInputStream.available ()` on a child's pipe failed with "Illegal seek".
+- A pipe's `fstat` is `S_IFIFO`, so Java asks for `FIONREAD`, which was EINVAL.
+- It then tried `lseek`, which rightly gives ESPIPE.
+
+**Change.** A pipe's `ioctl` answers `FIONREAD` with the bytes between the read position and the end. Everything else is as before.
+
+**Verification.** `mwcruntest fionread` (Pi): 0, 5, 3, 10 and 2 bytes as the pipe is written and read; `lseek` still gives ESPIPE.
+
+### P100. Thread stacks in UnixLib's own mmap area, opt-in: `__unixlib_mmap_stacks` (`sys/mman-pmp.c`, `pthread/create.c`, `pthread/mwcrun.c`, `pthread/np.c`) - commit `190edef`
+
+**Problem.** The OpenJDK port's item 3 (guard pages).
+- HotSpot makes its own guard zones in each Java thread's stack: it maps the lowest pages with `mmap (MAP_FIXED|MAP_ANONYMOUS)`, then sets them `PROT_NONE` with `mprotect`.
+- It finds the stack with `pthread_getattr_np` and steps over any guard UnixLib reports.
+- A core-0 thread's stack is ARMEABISupport's, and `MAP_FIXED` there failed with ENOMEM. A worker's stack was an ARMEABISupport mapping, with the same problem.
+
+**Change.** A program that defines `int __unixlib_mmap_stacks = 1;` (read at each `pthread_create`) gets each new thread's stack, on core 0 and on the workers, from the area anonymous `mmap` uses (P54).
+- The whole stack is committed when the thread is made, as for a worker's stack (P16).
+- The attribute's guard size is placed below the stack as `PROT_NONE`: glibc's one page without an attribute, and none for HotSpot's Java threads, which ask for 0.
+- `pthread_getattr_np` reports it as glibc does: the range starts at the guard, and the guard size is given.
+- `MAP_FIXED` and `mprotect` on these pages work both ways, as for any mapping in that area.
+- The stack goes back to the area when the thread's node is freed.
+- If the area isn't available, the usual stack is made.
+
+Other programs are unchanged. `MAP_ANONYMOUS` is defined, as `MAP_ANON`.
+
+**Verification.** `mwcruntest guard` (Pi, MWC 0.45):
+- **Core-0 threads (guard 0 and 4096) and aux threads (guard 0, and the default attribute):** `getattr` reports the stack the thread is on, with the right guard. `MAP_FIXED` over the lowest 12 KB works, as do `PROT_NONE` and back.
+- **Overflows on core 0:** 100 recursions into the zone each give SIGSEGV at an address in it, handled and left with `siglongjmp`.
+  - On a worker that needs P92's opt-in, so it isn't run here.
+- **Stacks given back:** 200 threads with zones (half on workers) come and go.
+- **Without the variable:** an ordinary stack, as before.
+
+### P101. `if_nametoindex`, `if_indextoname`, `if_nameindex`, `if_freenameindex` (`netlib/if_index.c`) - commit `5000428`
+
+**Problem.** The OpenJDK port (NetworkInterface on `getifaddrs`, later). They were declared under `#if 0` and not in UnixLib.
+
+**Change.** An interface's index is its place (1, 2, …) among the distinct names in the Internet module's `SIOCGIFCONF` list.
+- An unknown name gives 0, and an unknown index gives NULL with ENXIO.
+- `if_nameindex` returns one allocation, ended by `{0, NULL}`.
+
+**Verification.** `mwcruntest ifindex` (Pi): `lo0` 1 and `ege0` 2, both ways.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.
