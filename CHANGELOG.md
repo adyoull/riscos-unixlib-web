@@ -5,6 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc60-web47 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc60:** data races between cores from an
+  external audit (P94): `pthread_once` orders its flag; counter to
+  nanoseconds on another core; a thread's "suspended" flag is a word of its
+  own; the big lock's dead-owner check and MWC detection are ordered.
+- Conflicts: README's version line, this file and `incl-local/pthread.h`
+  (the web branch's `urgent` bit kept after rc60's `suspended_was_here`).
+
 ## 5.0.3.13-rc59-web46 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc56 to rc59:** recoverable SIGSEGV/SIGILL
@@ -317,6 +326,16 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc60 (2026-12-10, pre-release, tag v5.0.3.13-rc60)
+
+5.0.3.13-rc59 plus P94. libtool `-version-info` 18:0:13 (unchanged). Tested on the owner's Pi 4 with MWC 0.45.
+
+- **Fixed: data races between cores found by an external audit** (P94).
+  - `pthread_once` now orders its "done" flag, so another core sees what the init routine wrote.
+  - The counter-to-nanoseconds conversion can no longer give 0 on another core.
+  - A thread's "suspended" flag no longer shares a word with its other flags.
+  - The big lock's dead-owner check, and MWC detection, are ordered too.
 
 ## 5.0.3.13-rc59 (2026-12-10, pre-release, tag v5.0.3.13-rc59)
 

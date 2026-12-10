@@ -143,7 +143,7 @@ pthread_suspend_thread(pthread_t thread)
     }
 #endif
 
-  thread->suspended = 1;
+  __atomic_store_n (&thread->suspended, 1, __ATOMIC_SEQ_CST);
 
   return 0;
 }
@@ -175,7 +175,7 @@ pthread_resume_thread(pthread_t thread)
     return __ul_mwc_resume_thread (thread);	/* (P22) */
 #endif
 
-  thread->suspended = 0;
+  __atomic_store_n (&thread->suspended, 0, __ATOMIC_SEQ_CST);
 
   return 0;
 }
