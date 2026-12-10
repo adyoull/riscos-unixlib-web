@@ -1223,6 +1223,7 @@ unix_src = \
 	unix/dev.c \
 	unix/dirent.c \
 	unix/dirfd.c \
+	unix/fdopendir.c \
 	unix/dup.c \
 	unix/dup2.c \
 	unix/eventfd.c \
@@ -1282,7 +1283,7 @@ unix_src = \
 	unix/ul_setenv.c \
 	unix/stat.c \
 	unix/stat64.c \
-	unix/statfs.c \
+	unix/statvfs.c \
 	unix/sync.c \
 	unix/sysconf.c \
 	unix/syslog.c \
@@ -1484,6 +1485,7 @@ libc_headers = \
 	sys/socket.h \
 	sys/soundcard.h \
 	sys/statfs.h \
+	sys/statvfs.h \
 	sys/stat.h \
 	sys/sysinfo.h \
 	sys/syslog.h \
@@ -1579,7 +1581,7 @@ unixlib_asm_deps = $(top_srcdir)/incl-local/internal/asm_dec.s \
 unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 $(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 
-libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 17:0:12 -Wl,--version-script -Wl,$(top_srcdir)/vscript
+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 18:0:13 -Wl,--version-script -Wl,$(top_srcdir)/vscript
 
 libm_la_SOURCES = libm-support/libm.c
 

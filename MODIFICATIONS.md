@@ -2882,6 +2882,143 @@ A folder of C sources (`c.foo`, `c.bar`) is listed exactly as before. It costs o
 - rc54 lists `partC.m.c`, and nothing for `run/c`.
 - `hiddensfx` and `mwcruntest` pass as before.
 
+### P87. Faults a handler can recover from: SIGSEGV/SIGILL with the faulting context (`signal/_signal.s`, `signal/post.c`, `include/signal.h`) - commit `48a9578`
+
+**Problem.** The OpenJDK port (handoff of 10 Dec, item 1). A JIT uses faults on purpose: a load from a protected page for safepoint polls and implicit null checks, an undefined instruction as a trap, and it carries on from the handler by changing the saved pc. On core 0 RISC OS reports a data abort, prefetch abort or undefined instruction as an error (&80000000-&80000002), not through the vectors:
+- UnixLib raised SIGEMT for it, with no registers, so `arm_pc` and `si_addr` were meaningless;
+- the program ended when the handler returned, so nothing could carry on.
+The signals that do come through the vectors (on MWC's cores) had `arm_pc` past the faulting instruction (+4 or +8) and no `si_addr`.
+
+**Change.**
+- `__h_error`: an error &80000000-&80000002 calls `__ul_exception_from_error`. It reads RISC OS's exception register dump (`OS_ChangeEnvironment 13`) and raises SIGILL (undefined instruction) or SIGSEGV (aborts) with that context:
+  - `arm_pc` is the faulting instruction (dump pc − 4 for undefined, − 8 for aborts); the flags and the Thumb bit come from the dumped CPSR;
+  - `si_addr` is the data address for a data abort, decoded from the instruction (LDR/STR in all forms, LDRH/LDRD/SWP/LDREX, LDM/STM, VLDR/VSTR/VLDM/VSTM), or the pc for a prefetch abort;
+  - `si_code` is `SEGV_ACCERR` for a page UnixLib's mmap holds (PROT_NONE etc.), otherwise `SEGV_MAPERR`; SIGILL has `ILL_ILLOPC`.
+- On the vector path `arm_pc` is now the instruction's own address too (SIGILL − 4, Thumb − 2; data abort − 8, prefetch abort − 4), and a data abort gets the decoded `si_addr`.
+- A handler that returns with `arm_pc` changed carries on there, with the condition flags and Thumb state restored (`__signal_restart`). A handler that leaves `arm_pc` alone ends the program as before, with the RISC OS error and the dumped registers printed.
+- `signal.h` gains `SEGV_MAPERR`, `SEGV_ACCERR`, `ILL_ILLOPC` (macros only; no structure changes).
+
+**Limits.**
+- The page at 0 is readable on RISC OS, so a NULL load does not fault; a JIT needs explicit null checks (or a guard address of its own).
+- A fault on one of MWC's cores cannot carry on: the thread ends as before (MWC's design).
+
+**Performance and behaviour.** No cost unless a fault happens; a recovered fault takes 20-26 µs on the Pi 4. A program with no handler, or one whose handler returns without changing `arm_pc`, ends as before (SIGSEGV/SIGILL now instead of SIGEMT).
+
+**Verification.** `mwcruntest faultresume` (Pi, twice): a load from a PROT_NONE page, `udf` and a jump into a PROT_NONE page, 10,000 each, all recovered with the right `arm_pc`, `si_addr` and flags, 0 wrong. `pmptest fault`/`fixfault` now reach their SIGSEGV handler; `stacktest over` still reports the stack overflow (rc 203); the regression set (K0, L0, L1, L3, L9, N0, P0, Y0) is as for rc48.
+
+### P88. A handler set by sigaction stays set; `SA_RESETHAND` (`signal/post.c`, `signal/signal.c`, `signal/sigvec.c`, `include/signal.h`) - commit `e047c56`
+
+**Problem.** The OpenJDK port (item 2). Every handler was reset to SIG_DFL when it ran, so a second fault killed the program even if the first was handled; POSIX resets only with `SA_RESETHAND`.
+
+**Change.** `post_signal` resets the handler only when `sa_flags` has `SA_RESETHAND` (new, 0x80000000). `signal ()` and `sigvec ()` set it, so they behave as before; `sigvec`'s wrapper also had its `sa_flags` and `sa_mask` uninitialised, now set.
+
+**Performance and behaviour.** No cost. Programs using `signal ()` see no change; programs using `sigaction ()` keep their handler, as on Linux.
+
+**Verification.** `mwcruntest faultresume` takes 10,000 faults with one `sigaction`, and checks that a `signal ()` handler is still reset after one; `sleep`, `system` and the regression set as before.
+
+### P89. A fault in a signal handler is delivered again, nested (`signal/post.c`) - commit `25d4382`
+
+**Problem.** The OpenJDK port, after rc56. HotSpot's error reporter, `SafeFetch32` and `os::is_readable_pointer` read memory that may fault from inside the SIGSEGV handler, and carry on by moving the pc, as on Linux.
+- On rc56 the second fault printed "UnixLib detected recursion of signal SIGSEGV. Exiting." and the program ended.
+- So a Java crash report stopped after its header, and the VM's diagnostics couldn't probe memory.
+
+**Change.** In `__unixlib_raise_signal`, a SIGSEGV or SIGILL that comes from a fault (RISC OS error &80000000-&80000002, P87) while a handler runs is delivered at once, nested, as POSIX does, when:
+- it has a handler (not SIG_DFL or SIG_IGN);
+- the thread hasn't blocked it with `pthread_sigmask`;
+- fewer than 16 handlers are running (`__ul_global.executing_signalhandler`).
+
+How it works:
+- **The process mask is not consulted.** It holds the signal only because its own handler is running (`post_signal` adds it). HotSpot unblocks it with `pthread_sigmask`, and a fault can't be left pending anyway, since its instruction can't carry on.
+- **Each delivery's context and siginfo are its own**, on its stack: no longer `ss->ucontext` and `ss->siginfo`. So the outer handler's context survives the nested one, and a `siglongjmp` out of the inner handler (HotSpot's crash protection) leaves nothing behind. `sigsetjmp` already restores `currently_handling`, `executing_signalhandler` and the pthread hold.
+- **Resuming from a nested handler** (pc moved) undoes just that level: `executing_signalhandler` − 1 and one `__pthread_enable_ints`. The outer handler then carries on, still handling.
+- **Otherwise as before:** with SIG_DFL (for example after `signal ()`'s reset), or beyond 16 levels, the recursion message ends the program.
+
+**Performance and behaviour.** No cost without a nested fault; a nested level takes about 16 µs on the Pi 4. Programs whose handler doesn't fault see no change. A nested delivery runs on the outer handler's stack, about 370 bytes a level below it.
+
+**Verification.** `mwcruntest faultnest` (Pi, three times): each level faults on its own address and checks its own `arm_pc`, `si_addr` and `arm_r1`, before and after the nested fault:
+- 2, 3 and 16 levels: 1000, 1000 and 100 rounds, all right;
+- an inner handler that `siglongjmp`s back into the outer one: 1000 of 1000;
+- an ordinary fault afterwards is one level.
+`faultnestmax` (17 levels) ends with the recursion message (rc 139). rc56 ends at the first nested fault (rc 139). `faultresume`, `pmptest fault`/`fixfault`, `faulttest`, `stacktest over` and `mwcruntest` are as before, and so is the regression set.
+
+### P90. `uname ()` works on another core (`unix/uname.c`, `unix/unix.c`) - commit `9f716d8`
+
+**Problem.** The OpenJDK port on MWC (10 Dec). `uname` finds the CPU architecture with `__get_cpu_arch`, which does `OS_EnterOS`, then reads the CP15 ID register.
+- On a thread on another core, `OS_EnterOS` is forwarded to core 0, so the read runs in user mode: an undefined instruction, and the thread ended.
+- HotSpot calls `uname` early in VM start-up, so every Java run on MWC died there.
+
+**Change.** `__unixinit` (core 0, at start-up) finds the architecture once and keeps it (`__ul_cpu_arch1`); `uname` uses that. The other `OS_EnterOS` sites in UnixLib only run on core 0: the signal handlers, the context switcher, and `pthread_yield`, which goes to `MWC_Yield` on another core.
+
+**Performance and behaviour.** One `OS_EnterOS` at start-up (it was already done once there, for the minimum-architecture check); `uname` no longer does it. Same answer on every core.
+
+**Verification.** `mwcruntest workerfault` (Pi, twice): `uname`'s machine is "armv7l" on core 0 and on an aux thread. Linked with rc57 the aux thread faults ("undefined instruction at &0005519C") and the program ends.
+
+### P91. An aux thread's fault: the signal names its instruction and address (`pthread/mwcrun.c`, `signal/post.c`) - commit `6987db1`
+
+**Problem.** The OpenJDK port (10 Dec). When a thread on another core faults, it ends, and core 0 raises SIGILL/SIGSEGV for it (`handle_faults`, with `raise ()`). The handler's context was then core 0's own interrupted registers, so `arm_pc` and `si_addr` pointed into `__os_print` or the yield code, not at the faulting instruction. That sent the port's debugging the wrong way.
+
+**Change.** `handle_faults` calls `__ul_exception_from_worker` with what `MWC_ThreadInfo` reports:
+- `arm_pc` is the faulting instruction;
+- `si_addr` and `fault_address` are the data address for a data abort, and the pc otherwise;
+- `si_code` is SEGV_ACCERR or SEGV_MAPERR as in P87, and ILL_ILLOPC for SIGILL;
+- MWC doesn't keep the other registers, so they are 0 (cpsr USR). The default action's "Registers saved at the fault" shows the same.
+
+The thread has ended, so a handler that moves `arm_pc` changes nothing: the restart (P87) and the nested delivery (P89) don't apply to these.
+
+**Performance and behaviour.** No change unless an aux thread faults.
+
+**Verification.** `mwcruntest workerfault` (Pi, twice):
+- `udf` on an aux thread: the handler gets SIGILL with `arm_pc` and `si_addr` the `udf`, and ILL_ILLOPC.
+- A load from a PROT_NONE page: SIGSEGV with `arm_pc` the `ldr`, `si_addr` page + 8, and SEGV_ACCERR.
+- Core 0 carries on, and the handler stays set.
+- `faultnest`, `faultresume` and `mwcruntest` are as before; L3's `mwcruntest fault` (an aux fault with no handler) still ends with rc 203; the regression set is as for rc57.
+
+### P92. A fault of a thread on another core can be handled on that thread (MWC level 14, opt-in) (`pthread/mwcrun.c`, `sys/sigsetjmp.c`, `signal/post.c`) - commits `0c3ea58`, `693be45`, `61c3285`
+
+**Problem.** The OpenJDK port (10 Dec). Java's NullPointerException is a fault that the SIGSEGV handler carries on from (P87). On an MWC worker the faulting thread used to end, so Java couldn't run on the workers. MWC 0.45 (interface level 14) can hand a worker fault back to the thread itself: `MWC_SetFaultEntry`, a fault block below the thread's sp, and `MWC_ResumeContext`.
+
+**Change.** With MWC level 14 **and `UnixLib$MWCFaults` set to `1`**, UnixLib registers `__ul_mwc_fault_entry`. On a worker fault:
+- the program's SIGSEGV (aborts) or SIGILL handler runs on the faulting thread, with the block as its context: registers, `arm_pc`, `si_addr` and `si_code` as P87;
+- if the handler moved `arm_pc`, `MWC_ResumeContext` carries on there (a new pc with bit 0 set means Thumb);
+- faults in the handler nest up to 16 deep, and a `siglongjmp` out of an inner handler is allowed;
+- otherwise (no handler, SIG_IGN, blocked with `pthread_sigmask`, too deep, or the pc not moved) the thread records the fault and ends, and core 0 reports it as before (P91). Join and the reaper treat it as faulted;
+- the entry is cleared before `MWC_TaskExit` (exit and exec).
+
+Also:
+- `sigsetjmp`/`siglongjmp` on a worker save and restore the thread's own mask and leave core 0's signal state alone;
+- a fault inside core 0's handler for a worker's fault (P91) nests as P89 does.
+
+**Not used by default.** MWC 0.45 on a native Pi 4 can hard-lock the machine under many resumed faults (Multicore are working on it; it is fine on ROL). Until they clear it, `UnixLib$MWCFaults` is off unless set, and MWC 0.44a (installed) has no level 14.
+
+**Verification.**
+- **MWC 0.45 (Pi, before the review fixes):** one fault, and 10,000 PROT_NONE faults, were handled and resumed on the worker. Several longer runs then locked the Pi (MWC's side).
+- **Three code reviews:** they found the depth leak on `siglongjmp`, the `sigsetjmp` state, and the order in `worker_fault_end`, all fixed.
+- **MWC 0.44a:**
+  - `workerresume` says it isn't in use;
+  - `workerfault`, `faultnest`, `faultresume` and `mwcruntest` pass;
+  - the regression set (K0, L0, L1, L3, L9, N0, P0, Y0) is as for rc58.
+
+### P93. `statvfs`, `fstatvfs`, `fdopendir`; `statfs`, `fstatfs` work (`unix/statvfs.c`, `unix/fdopendir.c`, `include/sys/statvfs.h`, `include/dirent.h`) - commit `5eeb405`
+
+**Problem.** The OpenJDK port's item 4: java.nio's FileStore and File.getFreeSpace/getTotalSpace need `statvfs`, and Files.walk's SecureDirectoryStream needs `fdopendir`. Neither existed, and `statfs`/`fstatfs` always failed with ENOSYS.
+
+**Change.**
+- **`statvfs`/`fstatvfs`, new in `<sys/statvfs.h>` with glibc's layout:**
+  - also `statvfs64`/`fstatvfs64`, which are what `_FILE_OFFSET_BITS=64` uses;
+  - sizes come from the file system holding the object: `OS_FSControl 55` (64-bit), or `49`;
+  - counts are in 4 KB units, with no inode counts (0) and names up to 255 characters;
+  - a device (not a RISC OS file or directory) gives ENOSYS.
+- **`statfs`/`fstatfs`** now give the same numbers.
+- **`fdopendir`:** a stream on the directory an fd was opened on (`open (dir, O_RDONLY)`). The stream then owns the fd: `dirfd` returns it and `closedir` closes it. A file gives ENOTDIR.
+
+**Performance and behaviour.** One `OS_FSControl` call (plus a `stat`) per `statvfs`. No change elsewhere.
+
+**Verification.** `mwcruntest statvfs` (Pi, twice):
+- the scrap disc reads as 3,833,856 units of 4 KB (15.6 GB), with 1,143 MB free;
+- `fstatvfs` and `statfs` agree with it, and a missing file gives ENOENT;
+- `fdopendir` lists the directory's files, `dirfd` gives the fd back, `closedir` closes it, and a file gives ENOTDIR.
+The 32- and 64-bit file-offset builds link to `statvfs`/`statvfs64` as intended.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

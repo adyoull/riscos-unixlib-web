@@ -85,6 +85,24 @@
                must hold lines a to f and be closed afterwards.
      cputime   (P82) getrusage and CLOCK_PROCESS_CPUTIME_ID to the
                microsecond, agreeing with clock (), never backwards.
+     faultresume (P87, P88) a load from a PROT_NONE page and from NULL, a
+               udf and a jump into the page, 10,000 times each: the
+               handler's arm_pc/si_addr are right and moving arm_pc
+               carries on, flags kept; signal () still resets.
+     faultnest (P89) a fault in the SIGSEGV handler is delivered again,
+               nested, 2, 3 and 16 levels deep, and by SafeFetch's way
+               (siglongjmp from the inner handler): each level carries on
+               with its own context.  faultnestmax: 17 levels must end
+               the program ("recursion of signal SIGSEGV").
+     workerfault (P90, P91) uname on an aux thread; a udf and a PROT_NONE
+               load on aux threads: core 0's handler gets their pc, address
+               and si_code (the threads end; moving arm_pc does nothing).
+     workerresume (P92) with MWC level 14 and UnixLib$MWCFaults 1 (opt-in):
+               faultresume's faults (and a
+               load from &FFFFFFFC) on an aux thread, 10,000 each, handled
+               and carried on there; faultnest's nesting and siglongjmp too.
+     statvfs   (P93) statvfs/fstatvfs/statfs of a scrap directory, and
+               fdopendir on it (it then owns the fd).
      todfine   (P84) gettimeofday and CLOCK_REALTIME on this core to the
                microsecond: many values, never backwards, near time ().
      hiddensfx (P85) ".h" is a hidden file (RISC OS /h), not a suffix.
@@ -2806,6 +2824,94 @@ todfine_mode (void)
 
 /* (P85) Octave's gap 26: hidden files named like a suffix (".h", ".c"):
    written and read back, and no directory "h" made.  */
+
+/* (P93) The OpenJDK port's item 4: statvfs/fstatvfs/statfs on a scrap
+   directory, and fdopendir on it.  */
+#include <sys/statvfs.h>
+#include <sys/statfs.h>
+static int
+statvfs_mode (void)
+{
+  int bad = 0;
+  const char *dir = "/<Wimp$ScrapDir>/ulsv";
+  char path[80];
+  mkdir (dir, 0777);
+  snprintf (path, sizeof path, "%s/a.txt", dir);
+  FILE *f = fopen (path, "w");
+  if (f)
+    fputs ("a\n", f), fclose (f);
+  snprintf (path, sizeof path, "%s/b.txt", dir);
+  f = fopen (path, "w");
+  if (f)
+    fputs ("b\n", f), fclose (f);
+
+  struct statvfs v, w;
+  if (statvfs (dir, &v) != 0)
+    printf ("WRONG: statvfs: %s\n", strerror (errno)), bad++;
+  else
+    {
+      printf ("statvfs: %lu-byte units, %llu total, %llu free, %llu MB free;"
+	      " names %lu\n", v.f_frsize, (unsigned long long) v.f_blocks,
+	      (unsigned long long) v.f_bavail,
+	      (unsigned long long) v.f_bavail * v.f_frsize >> 20, v.f_namemax);
+      if (v.f_frsize == 0 || v.f_blocks == 0 || v.f_bavail > v.f_blocks
+	  || v.f_bfree != v.f_bavail)
+	printf ("WRONG: statvfs values\n"), bad++;
+    }
+  int fd = open (path, O_RDONLY);
+  if (fd < 0 || fstatvfs (fd, &w) != 0)
+    printf ("WRONG: fstatvfs: %s\n", strerror (errno)), bad++;
+  else if (w.f_blocks != v.f_blocks || w.f_frsize != v.f_frsize)
+    printf ("WRONG: fstatvfs differs from statvfs\n"), bad++;
+  if (fd >= 0)
+    close (fd);
+  struct statfs sf;
+  if (statfs (dir, &sf) != 0 || sf.f_blocks != v.f_blocks)
+    printf ("WRONG: statfs: %s\n", strerror (errno)), bad++;
+  errno = 0;
+  if (statvfs ("/<Wimp$ScrapDir>/ulsv-none", &v) != -1 || errno != ENOENT)
+    printf ("WRONG: statvfs of a missing file: errno %d\n", errno), bad++;
+
+  /* fdopendir: a stream on a directory fd, which it then owns.  */
+  int dfd = open (dir, O_RDONLY);
+  DIR *d = dfd >= 0 ? fdopendir (dfd) : NULL;
+  if (d == NULL)
+    printf ("WRONG: fdopendir: %s\n", strerror (errno)), bad++;
+  else
+    {
+      int seen = 0, n = 0;
+      struct dirent *e;
+      while ((e = readdir (d)) != NULL)
+	{
+	  n++;
+	  if (strcmp (e->d_name, "a.txt") == 0)
+	    seen |= 1;
+	  if (strcmp (e->d_name, "b.txt") == 0)
+	    seen |= 2;
+	}
+      printf ("fdopendir: %d entries, a.txt and b.txt %s; dirfd %s\n", n,
+	      seen == 3 ? "seen" : "NOT both seen",
+	      dirfd (d) == dfd ? "is the fd" : "DIFFERS");
+      if (seen != 3 || dirfd (d) != dfd)
+	bad++;
+      closedir (d);
+      if (fcntl (dfd, F_GETFD) != -1)
+	printf ("WRONG: closedir left the fd open\n"), bad++;
+    }
+  fd = open (path, O_RDONLY);
+  errno = 0;
+  if (fd >= 0 && (fdopendir (fd) != NULL || errno != ENOTDIR))
+    printf ("WRONG: fdopendir of a file: errno %d\n", errno), bad++;
+  if (fd >= 0)
+    close (fd);
+  remove (path);
+  snprintf (path, sizeof path, "%s/a.txt", dir);
+  remove (path);
+  rmdir (dir);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
 static int
 hiddensfx_mode (void)
 {
@@ -2840,6 +2946,544 @@ hiddensfx_mode (void)
   rmdir (base);
   printf ("hiddensfx: .h written and read back as RISC OS /h; no directory h"
 	  "\n%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P87, P88) The OpenJDK port: recoverable faults for a JIT.  A load
+   from a PROT_NONE page and from NULL, an undefined instruction and a
+   jump into a PROT_NONE page, each 10,000 times: the handler (set once,
+   with sigaction, SA_SIGINFO) sees the faulting instruction's address as
+   arm_pc and the data address as si_addr, sets arm_r0 and moves arm_pc
+   on, and the code carries on with that r0 and its condition flags.
+   signal () still resets the handler.  */
+#include <ucontext.h>
+extern char fr_ldr_insn[], fr_udf_insn[];
+static volatile int fr_bad, fr_count;
+static char *fr_page;
+static volatile unsigned long fr_want_addr, fr_want_pc;
+
+static int __attribute__ ((noinline))
+fr_load (void *p)
+{
+  register void *r1 __asm__ ("r1") = p;
+  register int r0 __asm__ ("r0") = 0;
+  register int r3 __asm__ ("r3") = 0;
+  __asm__ volatile ("cmp r1, r1\n\t"		/* Z set */
+		    ".global fr_ldr_insn\n"
+		    "fr_ldr_insn:\n\t"
+		    "ldr r0, [r1, #8]\n\t"
+		    "moveq r3, #1\n\t"		/* only if Z survived */
+		    : "+r" (r0), "+r" (r3) : "r" (r1) : "cc", "memory");
+  return r3 ? r0 : -1;
+}
+
+static int __attribute__ ((noinline))
+fr_udf (void)
+{
+  register int r0 __asm__ ("r0") = 0;
+  __asm__ volatile (".global fr_udf_insn\n"
+		    "fr_udf_insn:\n\t"
+		    ".word 0xe7f000f0\n\t"	/* udf #0 */
+		    : "+r" (r0) : : "memory");
+  return r0;
+}
+
+static void
+fr_handler (int sig, siginfo_t *si, void *ctx)
+{
+  struct sigcontext *uc = ctx;
+  fr_count++;
+  if (sig == SIGSEGV && uc->arm_pc - (unsigned long) fr_page < 4096)
+    {
+      /* A jump into the page: back to the caller (whatever the pc, so a
+	 wrong one can't run on through the page).  */
+      if (uc->arm_pc != (unsigned long) fr_page
+	  || (unsigned long) si->si_addr != (unsigned long) fr_page)
+	{
+	  if (fr_bad++ < 3)
+	    printf ("WRONG: jump: pc %lx addr %p (want %p)\n", uc->arm_pc,
+		    si->si_addr, fr_page);
+	}
+      uc->arm_r0 = 5;
+      uc->arm_pc = uc->arm_lr;
+      return;
+    }
+  if (uc->arm_pc != fr_want_pc
+      || (sig == SIGSEGV && (unsigned long) si->si_addr != fr_want_addr)
+      || si->si_signo != sig)
+    {
+      if (fr_bad++ < 3)
+	printf ("WRONG: sig %d pc %lx (want %lx) addr %p (want %lx) code %d\n",
+		sig, uc->arm_pc, fr_want_pc, si->si_addr, fr_want_addr,
+		si->si_code);
+    }
+  uc->arm_r0 = sig == SIGSEGV ? 42 : 7;
+  uc->arm_pc += 4;
+}
+
+static volatile int fr_usr1;
+static void fr_usr1_handler (int sig) { (void) sig; fr_usr1++; }
+
+static int
+faultresume_mode (void)
+{
+  int bad = 0;
+  struct sigaction sa;
+  memset (&sa, 0, sizeof sa);
+  sa.sa_sigaction = fr_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  sigaction (SIGILL, &sa, NULL);
+  fr_page = mmap (NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (fr_page == MAP_FAILED)
+    {
+      printf ("WRONG: no page\nFAIL\n");
+      return 1;
+    }
+  struct { const char *what; int n; } r[4];
+  long long t0 = now_ns ();
+  int ok = 0;
+  fr_want_pc = (unsigned long) fr_ldr_insn;
+  fr_want_addr = (unsigned long) fr_page + 8;
+  for (int i = 0; i < 10000; i++)
+    ok += fr_load (fr_page) == 42;
+  long long t1 = now_ns ();
+  r[0].what = "PROT_NONE load", r[0].n = ok;
+  ok = 0;
+  fr_want_addr = 8;
+  int calls0 = fr_count;
+  for (int i = 0; i < 10000; i++)
+    ok += fr_load (NULL) == 42;
+  r[1].what = "NULL load", r[1].n = ok;
+  if (fr_count == calls0)
+    {
+      /* RISC OS maps the bottom of memory: no fault to catch.  */
+      printf ("faultresume: a load from NULL+8 doesn't fault on this machine"
+	      " (no handler call): not counted\n");
+      r[1].n = 10000;
+    }
+  ok = 0;
+  fr_want_pc = (unsigned long) fr_udf_insn;
+  for (int i = 0; i < 10000; i++)
+    ok += fr_udf () == 7;
+  r[2].what = "udf", r[2].n = ok;
+  ok = 0;
+  int (*jump) (void) = (int (*) (void)) fr_page;
+  for (int i = 0; i < 10000; i++)
+    ok += jump () == 5;
+  r[3].what = "jump into the page", r[3].n = ok;
+  for (int i = 0; i < 4; i++)
+    {
+      printf ("faultresume: %s: %d of 10000 carried on right\n", r[i].what,
+	      r[i].n);
+      if (r[i].n != 10000)
+	bad++;
+    }
+  printf ("faultresume: %d handler calls, %d wrong; %lld us a fault\n",
+	  fr_count, fr_bad, (t1 - t0) / 10000 / 1000);
+  bad += fr_bad != 0;
+  struct sigaction old;
+  sigaction (SIGSEGV, NULL, &old);
+  if (old.sa_sigaction != fr_handler)
+    printf ("WRONG: the sigaction handler was reset\n"), bad++;
+  /* signal () still resets (SysV, as it always did here).  */
+  signal (SIGUSR1, fr_usr1_handler);
+  raise (SIGUSR1);
+  sigaction (SIGUSR1, NULL, &old);
+  if (fr_usr1 != 1 || old.sa_handler != SIG_DFL)
+    printf ("WRONG: signal () handler: ran %d, then %s\n", fr_usr1,
+	    old.sa_handler == SIG_DFL ? "SIG_DFL" : "kept"), bad++;
+  munmap (fr_page, 4096);
+  signal (SIGSEGV, SIG_DFL);
+  signal (SIGILL, SIG_DFL);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P89) A fault in a SIGSEGV handler is delivered again, nested, as a
+   JVM's error reporter and SafeFetch need.  Each level faults on its own
+   address (page + 64 * level + 8); after the nested one has carried on,
+   the outer handler's siginfo and context must be as they were.  "nest
+   N": levels 1 to N.  Then SafeFetch's way: the inner handler
+   siglongjmps back into the outer one.  faultnestmax: 17 levels, one
+   more than allowed, must end the program.  */
+#include <setjmp.h>
+static volatile int fn_depth, fn_want, fn_bad, fn_mode, fn_calls, fn_verbose;
+static sigjmp_buf fn_jb;
+
+static int
+fn_check (int depth, siginfo_t *si, struct sigcontext *uc, const char *when)
+{
+  unsigned long base = (unsigned long) fr_page + 64 * (depth - 1);
+  if (uc->arm_pc != (unsigned long) fr_ldr_insn
+      || (unsigned long) si->si_addr != base + 8 || uc->arm_r1 != base
+      || si->si_signo != SIGSEGV)
+    {
+      if (fn_bad++ < 5)
+	printf ("WRONG: level %d %s: pc %lx (want %lx) addr %p (want %lx)"
+		" r1 %lx\n", depth, when, uc->arm_pc,
+		(unsigned long) fr_ldr_insn, si->si_addr, base + 8,
+		uc->arm_r1);
+      return 1;
+    }
+  return 0;
+}
+
+static void
+fn_handler (int sig, siginfo_t *si, void *ctx)
+{
+  struct sigcontext *uc = ctx;
+  int depth = ++fn_depth;
+  fn_calls++;
+  (void) sig;
+  if (fn_verbose)
+    printf ("faultnest: level %d: in the handler (pc %lx, addr %p, sp %lx)\n",
+	    depth, uc->arm_pc, si->si_addr, uc->arm_sp);
+  fn_check (depth, si, uc, "on entry");
+  if (fn_mode == 0)
+    {
+      if (depth < fn_want)
+	{
+	  int v = fr_load (fr_page + 64 * depth);
+	  if (fn_verbose)
+	    printf ("faultnest: level %d: the nested fault carried on, r0 %d\n",
+		    depth, v);
+	  if (v != 100 + depth + 1 && fn_bad++ < 5)
+	    printf ("WRONG: level %d: the nested load gave %d\n", depth, v);
+	  fn_check (depth, si, uc, "after the nested fault");
+	}
+    }
+  else if (depth == 1)
+    {
+      if (sigsetjmp (fn_jb, 1) == 0)
+	{
+	  fr_load (fr_page + 64);
+	  if (fn_bad++ < 5)
+	    printf ("WRONG: the inner handler didn't siglongjmp\n");
+	}
+      fn_check (depth, si, uc, "after siglongjmp");
+    }
+  else
+    {
+      fn_depth--;
+      siglongjmp (fn_jb, 1);
+    }
+  uc->arm_r0 = 100 + depth;
+  uc->arm_pc += 4;
+  fn_depth--;
+}
+
+static int
+faultnest_mode (int max)
+{
+  int bad = 0;
+  struct sigaction sa;
+  memset (&sa, 0, sizeof sa);
+  sa.sa_sigaction = fn_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  setvbuf (stdout, NULL, _IONBF, 0);
+  fr_page = mmap (NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (fr_page == MAP_FAILED)
+    {
+      printf ("WRONG: no page\nFAIL\n");
+      return 1;
+    }
+  /* The first time with a trace, so a failure shows where.  */
+  fn_mode = 0, fn_want = 3, fn_verbose = 1;
+  {
+    int v = fr_load (fr_page);
+    printf ("faultnest: traced: 3 levels gave %d (want 101)\n", v);
+  }
+  fn_verbose = 0;
+  if (max)
+    {
+      /* One level more than UnixLib allows: it must end here.  */
+      fn_mode = 0, fn_want = 17;
+      printf ("faultnestmax: 17 levels; the program should end now with"
+	      " \"recursion of signal SIGSEGV\"\n");
+      fflush (stdout);
+      fr_load (fr_page);
+      printf ("WRONG: carried on after 17 levels (%d handler calls)\nFAIL\n",
+	      fn_calls);
+      return 1;
+    }
+  static const int wants[] = { 2, 3, 16 };
+  static const int times[] = { 1000, 1000, 100 };
+  for (int k = 0; k < 3; k++)
+    {
+      int ok = 0, calls0 = fn_calls;
+      fn_mode = 0, fn_want = wants[k];
+      long long t0 = now_ns ();
+      for (int i = 0; i < times[k]; i++)
+	ok += fr_load (fr_page) == 101 && fn_depth == 0;
+      long long t1 = now_ns ();
+      printf ("faultnest: %2d levels: %d of %d carried on right, %d handler"
+	      " calls (want %d), %lld us each\n", wants[k], ok, times[k],
+	      fn_calls - calls0, times[k] * wants[k],
+	      (t1 - t0) / times[k] / 1000);
+      if (ok != times[k] || fn_calls - calls0 != times[k] * wants[k])
+	bad++;
+    }
+  int ok = 0, calls0 = fn_calls;
+  fn_mode = 1;
+  for (int i = 0; i < 1000; i++)
+    ok += fr_load (fr_page) == 101 && fn_depth == 0;
+  printf ("faultnest: siglongjmp from the inner handler: %d of 1000 carried"
+	  " on right, %d handler calls (want 2000)\n", ok, fn_calls - calls0);
+  if (ok != 1000 || fn_calls - calls0 != 2000)
+    bad++;
+  /* An ordinary fault afterwards: still one level, nothing left over.  */
+  fn_mode = 0, fn_want = 1, calls0 = fn_calls;
+  if (fr_load (fr_page) != 101 || fn_calls - calls0 != 1)
+    printf ("WRONG: a fault afterwards\n"), bad++;
+  printf ("faultnest: %d wrong\n", fn_bad);
+  bad += fn_bad != 0;
+  munmap (fr_page, 4096);
+  signal (SIGSEGV, SIG_DFL);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P90, P91) The OpenJDK port on MWC: uname () on an aux thread (it was
+   an undefined instruction there), and the signal core 0 raises for an
+   aux thread's fault has that thread's pc and data address (it had core
+   0's own interrupted registers).  The faulting threads end; the handler
+   runs on core 0 and can't carry on from them, so moving arm_pc there
+   must change nothing.  */
+#include <sys/utsname.h>
+static volatile int wf_sig, wf_calls, wf_code;
+static volatile unsigned long wf_pc, wf_addr, wf_r1;
+static char wf_machine[65];
+
+static void
+wf_handler (int sig, siginfo_t *si, void *ctx)
+{
+  struct sigcontext *uc = ctx;
+  wf_sig = sig, wf_pc = uc->arm_pc, wf_addr = (unsigned long) si->si_addr;
+  wf_code = si->si_code, wf_r1 = uc->arm_r1;
+  uc->arm_pc += 4;		/* must not carry on anywhere */
+  wf_calls++;
+}
+
+static void *
+wf_uname (void *arg)
+{
+  struct utsname u;
+  (void) arg;
+  if (uname (&u) == 0)
+    strcpy (wf_machine, u.machine);
+  return NULL;
+}
+
+static void *
+wf_udf (void *arg)
+{
+  (void) arg;
+  fr_udf ();
+  return NULL;
+}
+
+static void *
+wf_load (void *arg)
+{
+  fr_load (arg);
+  return NULL;
+}
+
+static int
+wf_wait (int calls)
+{
+  for (int i = 0; i < 300 && wf_calls < calls; i++)
+    usleep (10000);
+  return wf_calls >= calls;
+}
+
+static int
+workerfault_mode (void)
+{
+  int bad = 0;
+  if (!mwc)
+    {
+      printf ("workerfault: needs MWC\nPASS\n");
+      return 0;
+    }
+  struct utsname u;
+  uname (&u);
+  pthread_t t;
+  make (&t, wf_uname, NULL);
+  pthread_join (t, NULL);
+  printf ("workerfault: uname machine \"%s\" here, \"%s\" on an aux thread\n",
+	  u.machine, wf_machine);
+  if (strcmp (u.machine, wf_machine) != 0)
+    printf ("WRONG: uname differs on the aux thread\n"), bad++;
+
+  struct sigaction sa;
+  memset (&sa, 0, sizeof sa);
+  sa.sa_sigaction = wf_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  sigaction (SIGILL, &sa, NULL);
+  fr_page = mmap (NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
+  make (&t, wf_udf, NULL);
+  if (!wf_wait (1))
+    printf ("WRONG: udf on an aux thread: no handler call\n"), bad++;
+  else
+    {
+      printf ("workerfault: udf: signal %d, pc %lx (the udf is %lx), addr %lx,"
+	      " code %d\n", wf_sig, wf_pc, (unsigned long) fr_udf_insn,
+	      wf_addr, wf_code);
+      if (wf_sig != SIGILL || wf_pc != (unsigned long) fr_udf_insn
+	  || wf_addr != wf_pc || wf_code != ILL_ILLOPC)
+	printf ("WRONG: udf\n"), bad++;
+    }
+  make (&t, wf_load, fr_page);
+  if (!wf_wait (2))
+    printf ("WRONG: load on an aux thread: no handler call\n"), bad++;
+  else
+    {
+      printf ("workerfault: PROT_NONE load: signal %d, pc %lx (the ldr is %lx),"
+	      " addr %lx (want %lx), code %d\n", wf_sig, wf_pc,
+	      (unsigned long) fr_ldr_insn, wf_addr,
+	      (unsigned long) fr_page + 8, wf_code);
+      if (wf_sig != SIGSEGV || wf_pc != (unsigned long) fr_ldr_insn
+	  || wf_addr != (unsigned long) fr_page + 8 || wf_code != SEGV_ACCERR)
+	printf ("WRONG: load\n"), bad++;
+    }
+  /* This core carried on as before, the handler still set.  */
+  struct sigaction old;
+  sigaction (SIGSEGV, NULL, &old);
+  if (old.sa_sigaction != wf_handler)
+    printf ("WRONG: the handler was reset\n"), bad++;
+  printf ("workerfault: %d handler calls; this core carried on\n", wf_calls);
+  munmap (fr_page, 4096);
+  signal (SIGSEGV, SIG_DFL);
+  signal (SIGILL, SIG_DFL);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P92) MWC 0.45 (level 14): an aux thread's fault is handed to the
+   thread, its handler runs there and it carries on.  OpenJDK's test:
+   faultresume's loads (a PROT_NONE page, &FFFFFFFC as the JVM's null
+   check), udf and a jump into the page, 10,000 each, on an aux thread;
+   then faultnest's nesting (3 levels) and siglongjmp out of the inner
+   handler, there too.  Needs MWC level 14 (else it says so and
+   passes).  */
+extern int __ul_mwc_aux_self (void);
+static volatile int wr_ok[6], wr_core, wr_n = 10000, wr_one, wr_phase;
+#define WR(k) (wr_phase == 0 || wr_phase == (k))
+
+static void *
+wr_thread (void *arg)
+{
+  (void) arg;
+  int ok = 0;
+  fr_want_pc = (unsigned long) fr_ldr_insn;
+  fr_want_addr = (unsigned long) fr_page + 8;
+  if (wr_one)
+    {
+      /* One fault only, for finding where it stops.  */
+      wr_ok[0] = fr_load (fr_page);
+      wr_core = __ul_mwc_aux_self ();
+      return NULL;
+    }
+  for (int i = 0; WR (1) && i < 10000; i++)
+    ok += fr_load (fr_page) == 42;
+  wr_ok[0] = ok, ok = 0;
+  fr_want_addr = 0xFFFFFFFC;
+  for (int i = 0; WR (2) && i < 10000; i++)
+    ok += fr_load ((void *) 0xFFFFFFF4) == 42;
+  wr_ok[1] = ok, ok = 0;
+  fr_want_pc = (unsigned long) fr_udf_insn;
+  for (int i = 0; WR (3) && i < 10000; i++)
+    ok += fr_udf () == 7;
+  wr_ok[2] = ok, ok = 0;
+  int (*jump) (void) = (int (*) (void)) fr_page;
+  for (int i = 0; WR (4) && i < 10000; i++)
+    ok += jump () == 5;
+  wr_ok[3] = ok, ok = 0;
+  /* faultnest's handler: 3 levels, then siglongjmp.  */
+  struct sigaction sa;
+  memset (&sa, 0, sizeof sa);
+  sa.sa_sigaction = fn_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  fn_mode = 0, fn_want = 3;
+  for (int i = 0; WR (5) && i < 1000; i++)
+    ok += fr_load (fr_page) == 101 && fn_depth == 0;
+  wr_ok[4] = ok, ok = 0;
+  fn_mode = 1;
+  for (int i = 0; WR (6) && i < 1000; i++)
+    ok += fr_load (fr_page) == 101 && fn_depth == 0;
+  wr_ok[5] = ok;
+  wr_core = __ul_mwc_aux_self ();
+  return NULL;
+}
+
+static int
+workerresume_mode (int one)
+{
+  int bad = 0;
+  wr_one = one;
+  setvbuf (stdout, NULL, _IONBF, 0);
+  const char *opt = getenv ("UnixLib$MWCFaults");
+  if (!mwc || __ul_mwc.level < 14 || opt == NULL || strcmp (opt, "1") != 0)
+    {
+      printf ("workerresume: needs MWC level 14 (this is %u) and"
+	      " UnixLib$MWCFaults 1 (%s)\nPASS\n",
+	      mwc ? __ul_mwc.level : 0, opt ? opt : "unset");
+      return 0;
+    }
+  struct sigaction sa;
+  memset (&sa, 0, sizeof sa);
+  sa.sa_sigaction = fr_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  sigaction (SIGILL, &sa, NULL);
+  fr_page = mmap (NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  pthread_t t;
+  if (one)
+    printf ("workerresume1: one PROT_NONE load on an aux thread...\n");
+  long long t0 = now_ns ();
+  make (&t, wr_thread, NULL);
+  void *r;
+  pthread_join (t, &r);
+  long long t1 = now_ns ();
+  if (one)
+    {
+      printf ("workerresume1: the load gave %d (want 42), on an aux thread %s,"
+	      " %d handler calls, %d wrong\n%s\n", wr_ok[0],
+	      wr_core ? "yes" : "NO", fr_count, fr_bad,
+	      wr_ok[0] == 42 && wr_core && fr_count == 1 && !fr_bad
+	      ? "PASS" : "FAIL");
+      return wr_ok[0] != 42;
+    }
+  static const char *const what[6] = {
+    "PROT_NONE load", "load from &FFFFFFFC", "udf", "jump into the page",
+    "3 levels nested (x1000)", "siglongjmp from the inner handler (x1000)" };
+  for (int i = 0; i < 6; i++)
+    {
+      if (!WR (i + 1))
+	continue;
+      int want = i < 4 ? 10000 : 1000;
+      printf ("workerresume: %s: %d of %d carried on right\n", what[i],
+	      wr_ok[i], want);
+      if (wr_ok[i] != want)
+	bad++;
+    }
+  printf ("workerresume: on an aux thread %s; %d handler calls (faultresume's"
+	  " %d, faultnest's %d), %d and %d wrong; %lld ms in all\n",
+	  wr_core ? "yes" : "NO", fr_count + fn_calls, fr_count, fn_calls,
+	  fr_bad, fn_bad, (t1 - t0) / 1000000);
+  if (!wr_core || fr_bad || fn_bad
+      || (wr_phase == 0 && (fr_count != 40000 || fn_calls != 5000)))
+    bad++;
+  munmap (fr_page, 4096);
+  signal (SIGSEGV, SIG_DFL);
+  signal (SIGILL, SIG_DFL);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
   return bad;
 }
 
@@ -2887,6 +3531,26 @@ main (int argc, char **argv)
     return sfixdir_mode ();
   if (strcmp (mode, "todfine") == 0)
     return todfine_mode ();
+  if (strcmp (mode, "faultresume") == 0)
+    return faultresume_mode ();
+  if (strcmp (mode, "faultnest") == 0)
+    return faultnest_mode (0);
+  if (strcmp (mode, "faultnestmax") == 0)
+    return faultnest_mode (1);
+  if (strcmp (mode, "workerfault") == 0)
+    return workerfault_mode ();
+  if (strcmp (mode, "statvfs") == 0)
+    return statvfs_mode ();
+  if (strcmp (mode, "workerresume") == 0)
+    return workerresume_mode (0);
+  if (strcmp (mode, "workerresume1") == 0)
+    return workerresume_mode (1);
+  if (strncmp (mode, "workerresume", 12) == 0 && mode[12] == '-')
+    {
+      /* workerresume-N: phase N (1-6) only.  */
+      wr_phase = atoi (mode + 13);
+      return workerresume_mode (0);
+    }
   if (strcmp (mode, "hiddensfx") == 0)
     return hiddensfx_mode ();
   if (strcmp (mode, "closename") == 0 && argc > 2)

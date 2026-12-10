@@ -5,6 +5,18 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc59-web46 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc56 to rc59:** recoverable SIGSEGV/SIGILL
+  with a real context (P87); sigaction handlers stay, SA_RESETHAND (P88); a
+  fault in a signal handler is delivered nested (P89); `uname` on another
+  core (P90); an aux thread's fault reports its pc and address (P91); worker
+  faults handled on the thread with MWC level 14, only with
+  `UnixLib$MWCFaults` 1 (P92, off by default); `statvfs`, `fstatvfs`,
+  `fdopendir` (P93).
+- Conflicts: README's version line, this file and `unix/unix.c` (both
+  declarations kept).
+
 ## 5.0.3.13-rc55-web45 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc55:** a folder named like a suffix
@@ -305,6 +317,34 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc59 (2026-12-10, pre-release, tag v5.0.3.13-rc59)
+
+5.0.3.13-rc58 plus P92 and P93. libtool `-version-info` 18:0:13 (functions added). Tested on the owner's Pi 4 with MWC 0.44a.
+
+- **`statvfs`, `fstatvfs` and `fdopendir` are new; `statfs` and `fstatfs` now work** (P93, for the OpenJDK port). Free and total space come from the file system holding the file.
+- **A fault on another core can be handled on that thread** (P92), with MWC level 14 and `UnixLib$MWCFaults` set to `1`. Off by default: MWC 0.45 can still lock a native Pi under many such faults.
+
+## 5.0.3.13-rc58 (2026-12-10, pre-release, tag v5.0.3.13-rc58)
+
+5.0.3.13-rc57 plus P90 and P91. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **`uname ()` works on a thread on another core** (P90, for the OpenJDK port). It was an undefined instruction there, and the thread ended.
+- **The signal for an aux thread's fault names the faulting instruction** (P91). Its `arm_pc`, `si_addr` and `si_code` come from MWC's report; they were core 0's own registers.
+
+## 5.0.3.13-rc57 (2026-12-10, pre-release, tag v5.0.3.13-rc57)
+
+5.0.3.13-rc56 plus P89. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **A fault inside a SIGSEGV/SIGILL handler is delivered again, nested** (P89, for the OpenJDK port). It ended the program with "recursion of signal SIGSEGV". The handler's own context is kept, and `siglongjmp` out of the inner handler works. Up to 16 levels; with SIG_DFL it ends as before.
+
+## 5.0.3.13-rc56 (2026-12-10, pre-release, tag v5.0.3.13-rc56)
+
+5.0.3.13-rc55 plus P87 and P88. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **A SIGSEGV/SIGILL handler can recover** (P87, for the OpenJDK port). Data/prefetch aborts and undefined instructions on core 0 were SIGEMT with no context and always ended the program. Now they are SIGSEGV/SIGILL with the faulting registers, `arm_pc` at the faulting instruction, `si_addr` and `si_code`; a handler that moves `arm_pc` carries on there.
+- **A handler set with `sigaction` is no longer reset after it runs** (P88). Only with the new `SA_RESETHAND`; `signal ()` and `sigvec ()` set it and behave as before.
+
 ## 5.0.3.13-rc55 (2026-12-10, pre-release, tag v5.0.3.13-rc55)
 
 5.0.3.13-rc54 plus P86. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
