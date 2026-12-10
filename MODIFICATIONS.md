@@ -2750,6 +2750,118 @@ Our test didn't show Strada's 10–18% on rc43; P63 removes the extra work that 
   - rc48 and rc47 passed it too: on native MWC the SWIs are quick and the window is narrow. The change rests on the reasoning above.
 - **Also run on the Pi:** `pmptest`, `pmpmt`, `eprintf`, `mapcache`, `mcachetest`, `bigmaptest`, `tcache`, `bursts` and `mwcruntest`, all as rc48.
 
+### P79. `popen` and `pclose` hold no lock across `vfork` (`stdio/popen.c`) - commit `e803fe1`
+
+**Problem.** Octave's gap 23 (9 Dec, Pi 4, MWC 0.44). Octave's `system ()` calls `popen`, which calls `vfork`. `vfork` runs the `pthread_atfork` prepare handlers, and OpenBLAS's handler joins its worker threads. `popen` had `PTHREAD_UNSAFE` (thread switching held off) for the whole call, so the join's wait called `pthread_yield` under the hold and aborted ("pthread_yield called with context switching disabled"). POSIX lets prepare handlers take locks and wait. `system ()` holds nothing, and a program's own `fork`/`vfork` is fine. Three smaller faults in the same file:
+- `pclose` of a write-mode pipe that wasn't the newest unlinked the wrong entry from the list (`prev = pwr` was set after the step).
+- That search used a `static` pointer.
+- `popen` freed `pwr` before freeing `pwr->command` when `fdopen` failed.
+
+**Change.**
+- **`popen` and `pclose` take no hold for the whole call.** `vfork` needs none from its caller: it stops the thread switcher and parks threads on other cores itself, and the child has finished when it returns. `fdopen`, `fclose` and `fflush` take their own.
+- **The write-mode list is changed under a short `__pthread_disable_ints`.**
+- **`pclose` is a cancellation point** (`PTHREAD_SAFE_CANCELLATION`), as POSIX has it.
+- The three faults above are fixed.
+
+**Verification.** `mwcruntest popenfork` (new, Pi, MWC 0.44, twice): a prepare handler that joins an aux thread, and a parent handler that starts a new one, around 3 read-mode `popen ("Echo hello")`. Each reads "hello". Then three write-mode pipes are closed in the order 2, 1, 3; all three commands run and `pclose` succeeds. The same test built with rc48 aborts as in Octave's report. Also as before: `mwcruntest system`, `stdio` and the full `mwcruntest`.
+
+### P80. After a child's failed command, the closed handle is replaced where it was used (`sys/vfork.c`, `sys/exec.c`) - commit `7b19372`
+
+**Problem.** Octave's gap 24 (10 Dec, Pi 4, MWC 0.44). Octave ran with its output redirected by UnixLib (`… > run.b.out 2>&1`). Once a command run through `popen` failed (`tar`, which RISC OS doesn't have), everything Octave wrote afterwards was lost. The file also stayed open after Octave exited ("This file is already open").
+
+**Cause.** When a RISC OS command run under redirection fails, the kernel closes the redirection handles. `__fork_post` already allowed for that: if the output redirection came back as 0, it reopened the file by name (`ul_out_pathname`, from the child's `exec`) and put the new handle under the parent's **fd 1**. That handle was the one the child's `exec` redirected to: the **child's** fd 1. For `system ()` that's the parent's fd 1 too, so it worked. For `popen (cmd, "r")` it's the pipe. So the parent's fd 1 was pointed at the pipe file, its output went there, and its own file's handle was never closed. `fork` + `exec` of a command that fails (Octave's builds 47/48) did the same.
+
+**Change.**
+- `exec` keeps the handle it gave `OS_ChangeRedirection` for output (`__ul_exec_out_handle`, beside `ul_out_pathname`).
+- After the reopen, every descriptor of the parent on that handle (file or pipe) gets the new one, and no other. Dup'd descriptors share their handle record, so `2>&1` is covered.
+- Nothing changes when the handle wasn't closed (a command that succeeds) or there was no redirection.
+- **Not changed:** input redirection. A failed command's closed input handle (`pclose` of a write-mode pipe) isn't reopened, as before, because there's no position to reopen it at.
+
+**Verification.** `mwcruntest popenfail > file 2>&1` (new, Pi, MWC 0.44): `popen` and `system` of commands that don't exist, one that does, and another that doesn't. The Obey file then Types the file.
+- **rc51:** the file holds lines a to f, and nothing is left open (`mwcruntest closename` finds no handle on it).
+- **rc50:** the file stops after "a", and its handle (239) is still open after the program has ended. That is the report exactly.
+- Also as before: `popenfork`, `system` and `stdio`.
+
+### P81. A fork's parent learns what its child's exec redirected (`sys/exec.c`, `sys/vfork.c`, `incl-local/internal/unix.h`) - commit `23683b0`
+
+**Problem.** Octave's gap 24, the case left after P80 (10 Dec). Part A of Octave's test suite still lost all output after `toplev.cc-tst`. Its asynchronous `system` forks and execs `/bin/sh`, which RISC OS doesn't have.
+- **The cause:** the child's fd 1 is the parent's stdout file. Its exec redirects output there, the command fails, and the kernel closes that handle.
+- **Why the parent never noticed:** `exec` records what it did (the redirection it replaced, the handle and file name, a pipe's read position) in this program's memory. After a **fork**, the parent's own copy of application space is put back when the child ends, so those writes are gone. The parent therefore neither put the redirection back nor reopened the closed file, and every later write to stdout went to a closed handle. After a **vfork**, child and parent share memory, so P80 covered it.
+
+**Change.**
+- `__fork_pre` makes a block in the RMA for each fork or vfork (`struct __ul_exec_redir`, internal).
+- The child's `exec` fills it: whether it ran, the output handle, the redirection it replaced, the pipe offset, and the file's name (up to 999 characters).
+- `__fork_post`'s parent half reads the block if it was filled, and otherwise the variables as before. It puts the redirection back, reopens the closed file where it was used (P80), and frees the block.
+- A vfork child's own fork stacks its block on the outer one. Without RMA for the block, the old way.
+- **Also fixed:** after a fork, the previous redirection is now put back. Before, `-1, -1` only read it.
+
+**Verification.** `mwcruntest popenfail2 > file 2>&1` (new, Pi, MWC 0.44). It runs, printing a line between each:
+- `system` and `popen` of commands with their own `1>/dev/null 2>&1`;
+- `vfork` + `execl ("/bin/sh", …)`;
+- `fork` + `execl ("/bin/sh", …)`;
+- `fork` + `execl` of another program that doesn't exist.
+
+Results:
+- **rc52:** the file holds a to f, and nothing is left open.
+- **rc51:** the file stops at d, just before the first fork. That is part A exactly.
+- **Also as before:** `popenfail`, `popenfork`, `system`, `stdio`.
+
+### P82. `getrusage` and `CLOCK_PROCESS_CPUTIME_ID` to the microsecond (`resource/getrusage.c`, `time/clk_gettime.c`, `time/clk_getres.c`) - commit `b565787`
+
+**Problem.** Gap 20 in the GNU Octave port's list (`Octave/work/UNIXLIB-GAPS.md`, 8 Dec; it hadn't come as a handoff). `getrusage`'s `ru_utime` came from `clock ()`, which counts centiseconds. Octave's `cputime` (which is `getrusage`) and `speed` therefore saw 0 for anything shorter ("speed: All running times were zero"). `clock_gettime (CLOCK_PROCESS_CPUTIME_ID)` gave `EINVAL`.
+
+**Change.**
+- **`__ul_process_ns`:** the time the program has been running, from the monotonic clock (a microsecond on a Pi). Its base is set on the first call from `clock ()`, so the two agree to a centisecond. As with `clock ()`, RISC OS can't tell processor time from running time.
+- **`getrusage`'s `ru_utime`** and **`clock_gettime (CLOCK_PROCESS_CPUTIME_ID)`** use it. `clock_getres` gives the monotonic clock's resolution for it.
+- **`clock ()` keeps `CLOCKS_PER_SEC` 100:** programs already built divide by it. `CLOCK_THREAD_CPUTIME_ID` stays `EINVAL`.
+
+**Verification.** `mwcruntest cputime` (new, Pi, MWC 0.44, twice): 2 ms of work reads 2,001–2,007 µs through both, they agree with `clock ()` to a centisecond, and there are no backward steps in 100,000 reads. Built against rc52: 0 µs, `EINVAL`.
+
+### P83. `NAME/<suffix>` is the Unix name when NAME is a directory (`common/riscosify.c`) - commit `38284b9`
+
+**Problem.** Gap 17 in the Octave port's list (8 Dec; not sent as a handoff either). A directory named after a suffix (`c`, `h`, `cc`, …) couldn't hold files when made by a relative name: `untar` of Octave's test kit failed on `run/c/partC.m`.
+- **The cause:** for a name whose last part is a suffix, `__riscosify` guesses between Unix and RISC OS. `run/c` was always read as the RISC OS name `run/c` (Unix `run.c`), as in `getopt/c`. So `mkdir ("run/c")` made a directory called `run/c` beside `run`.
+- **The knock-on:** `run/c/partC.m` is read as Unix (`run.c.partC/m`), and it had nowhere to go.
+
+**Change.** In that guess, if no RISC OS object of that name exists and the Unix reading's parent (`run`) is an existing directory, the name is read as Unix. A RISC OS name that exists, or one with no such directory (the usual `getopt/c` in the current directory), is read as before. It costs two or three SWIs, only for names ending in `/<suffix>`.
+
+**Still as before (by design):** a directory named after a suffix is a suffix directory. `readdir ("run")` lists the file in `run/c` as `partC.m.c`, not a directory `c`. A program that wants real Unix directory names can turn suffix swapping off (`__riscosify_control`, or `UnixEnv$<prog>$sfix`).
+
+**Verification.**
+- **Host:** `tests/host/riscosify`, 6 new checks with fake objects: `run` a directory gives `run.c`; nothing there, `run` a file, or `run/c` existing gives `run/c`; `getopt/c` stays. The old code fails the first.
+- **Pi, `mwcruntest sfixdir`** (new): relative names in a scratch directory. `mkdir ("run/c")`, then write and read `run/c/partC.m` (at `run.c.partC/m`), a file `run/h`, and RISC OS `getopt/c` is still that file. **PASS twice.** Built against rc52: "can't write run/c/partC.m". Run in a TaskWindow this time, leaving no screen behind.
+
+### P84. `gettimeofday` and `CLOCK_REALTIME` to the microsecond on core 0 (`time/clk_gettime.c`, `time/gettod.c`) - commit `9129d58`
+
+**Problem.** Octave's gap 20, second half (10 Dec, after rc53). On core 0, and without MWC, the time of day is read with OS_Word 14, so it moved in centiseconds. 20,000 of Octave's `time ()` calls gave 28 values.
+- `tic`/`toc` of nothing read 0 a quarter of the time.
+- `speed` dropped too many sizes.
+- `rng ("shuffle")` twice within 10 ms gave the same seed.
+
+Worker threads already read it to the microsecond (P47).
+
+**Change.** `__ul_realtime_ns_fine`, used by `gettimeofday` and `clock_gettime (CLOCK_REALTIME)`:
+- RISC OS's clock still gives the centisecond, one OS_Word 14 as before.
+- Within it, the monotonic clock's movement since that centisecond was first seen is added, at most 9.999999 ms. The centisecond and its first sighting are kept with the switcher held off.
+- **So it never goes back:** a new centisecond starts at or after anything the last one gave. It is never more than a centisecond from RISC OS's time, and setting the clock is seen at once.
+- Without a fine monotonic clock it is the centisecond, as before.
+
+**Verification.** `mwcruntest todfine` (new, Pi, twice):
+- **rc54:** 20,000 `gettimeofday` on core 0 gave 17,465–17,842 changes, none backwards. 2,000 back-to-back `CLOCK_REALTIME` pairs gave 0 equal. It agrees with `time ()`.
+- **rc53:** 1–2 changes, and all 2,000 pairs equal.
+- **Cost:** 20,000 reads took 17–18 ms against 11 ms.
+- **Also as before:** `walltime` (workers), `clock0`, `cputime`.
+
+### P85. A hidden file named like a suffix isn't suffix-swapped (`common/riscosify.c`) - commit `e3ded03`
+
+**Problem.** Octave's gap 26 (10 Dec). `fopen (".h", "wt")` failed with `ENOENT`, and a following `fopen ("h", …)` found a directory `h`. `.h` was read as an empty leafname with the suffix `h` (in `UnixFS$sfix`): the suffix directory `h` was made, then a file with no name.
+
+**Change.** Suffix swapping only when something comes before the dot. `.h` is the RISC OS file `/h`, a hidden file, as `.octaverc` is `/octaverc`. `x.h` is still `h.x`.
+
+**Verification.**
+- **Host:** `tests/host/riscosify`, 4 new checks: `.h` gives `/h`, `dir/.c` gives `dir./c`, `x.h` gives `h.x`, and `.octaverc`. The old code fails the first two.
+- **Pi, `mwcruntest hiddensfx`** (new): `.h` is written and read back (it's the RISC OS `/h`), no `h` appears, and a file `h` can be made after it. rc53 fails all five checks.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

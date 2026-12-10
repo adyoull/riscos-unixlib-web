@@ -414,10 +414,69 @@ index 0653d66..2e6504a 100644
        /* Filter out zero length results.  */
        size_t size = end_prefix - prefix;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c b/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c
-index b5e931d..0825bef 100644
+index b5e931d..b829a87 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c
-@@ -957,6 +957,13 @@ __riscosify (const char *name, int create_dir,
+@@ -560,8 +560,13 @@ translate_or_null (int create_dir, int flags,
+   /* Terminate the output */
+   *out = '\0';
+ 
+-  /* See if the leafname suffix matches a known suffix */
+-  if (last_out_dot && !(flags & __RISCOSIFY_NO_SUFFIX))
++  /* See if the leafname suffix matches a known suffix.  2026 (P85, the
++     GNU Octave port's gap 26): not when nothing comes before the dot: a
++     leafname like ".h" is a hidden file, not an empty name with the
++     suffix "h".  fopen (".h", "w") made a directory "h" and then failed
++     to open a file with an empty name in it.  */
++  if (last_out_dot && last_out_dot != last_out_slash
++      && !(flags & __RISCOSIFY_NO_SUFFIX))
+     suffix = __sfixfind (last_out_dot + 1, strlen (last_out_dot + 1));
+   else
+     suffix = NULL;
+@@ -732,6 +737,42 @@ guess_or_null (int create_dir, int flags, char *buffer, const char *buf_end,
+       if (__sfixfind (last + 1, strlen (last + 1)))
+ 	{
+ 	  /* foo.getopt/c so it's probably RISC OS */
++#ifndef __TARGET_SOLOADER__
++	  /* 2026 (P83, the GNU Octave port's gap 17): unless there is no
++	     RISC OS object of that name, and the Unix reading's parent is a
++	     directory that exists: then it's the Unix directory or file
++	     "c" (or "h", "cc", ...) inside it.  "run/c" was always taken as
++	     the RISC OS name "run/c", so mkdir ("run/c") made a directory
++	     called "run/c" next to "run", and "run/c/partC.m" (which is
++	     read as Unix: "run.c.partC/m") then had nowhere to go: a Unix
++	     tree with a directory named after a suffix couldn't be
++	     unpacked (Octave's test kit; any source tree with a "c"
++	     directory).  A RISC OS name that exists, or one whose Unix
++	     parent isn't a directory (the usual "getopt/c" in the current
++	     directory), is taken as before.  Two or three SWIs, only for
++	     names ending in "/<suffix>".  */
++	  int objtype;
++	  if (copy_or_null (orig_out, orig_in, buf_end)
++	      && (SWI_OS_File_ReadCatInfo (buffer, &objtype, NULL, NULL, NULL,
++					   NULL) != NULL || objtype == 0)
++	      && translate_or_null (0, flags, buffer, buf_end, NULL, orig_out,
++				    orig_in, path))
++	    {
++	      char *dot = strrchr (orig_out, '.');
++	      int isdir = 0;
++	      if (dot && dot > buffer)
++		{
++		  *dot = '\0';
++		  isdir = SWI_OS_File_ReadCatInfo (buffer, &objtype, NULL,
++						   NULL, NULL, NULL) == NULL
++			  && (objtype == 2 || objtype == 3);
++		  *dot = '.';
++		}
++	      if (isdir)
++		return translate_or_null (create_dir, flags, buffer, buf_end,
++					  filetype, orig_out, orig_in, path);
++	    }
++#endif
+ 	  return copy_or_null (orig_out, orig_in, buf_end);
+ 	}
+     }
+@@ -957,6 +998,13 @@ __riscosify (const char *name, int create_dir,
           /usr/xxx                    xxx
           /xxx                        xxx */
  
@@ -1924,7 +1983,7 @@ index 0000000..fc1f0c9
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f57871..ad5061c 100644
+index 9f57871..f07f25b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -1988,7 +2047,7 @@ index 9f57871..ad5061c 100644
  extern void __munmap_all (void);	/* Deallocate all mappings.  */
  
  /* Stop the interval timers.  */
-@@ -427,8 +446,26 @@ extern void __unixinit (void);
+@@ -427,11 +446,43 @@ extern void __unixinit (void);
  extern void __free_process (struct __sul_process *process)
  	__nonnull ((1));
  
@@ -2016,6 +2075,23 @@ index 9f57871..ad5061c 100644
  
  extern unsigned int __get_cpu_arch (void);
  
++/* 2026 (P81): where a forked or vforked child's exec tells its parent
++   which handle it redirected output to (sys/exec.c, sys/vfork.c).  In
++   the RMA: a fork child's writes to application space are lost.  */
++struct __ul_exec_redir
++{
++  int set;			/* 1 once the child's exec has filled it */
++  int handle;			/* the output handle given, -1: none */
++  int saved_in, saved_out;	/* the redirection it replaced */
++  int rewind;			/* gbl->rewindpipeoffset */
++  struct __ul_exec_redir *prev;	/* an outer fork's (a vfork child's fork) */
++  char path[1000];		/* the output file's name, or "" */
++};
++extern struct __ul_exec_redir *__ul_exec_redir;
++
+ __END_DECLS
+ 
+ #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/wordstr.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/wordstr.h
 new file mode 100644
 index 0000000..3aec8d6
@@ -11584,6 +11660,52 @@ index 1f425ed..441a6d8 100644
  
    return rtrn;
  }
+diff --git a/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c b/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c
+index 7dbcfa3..2f5f379 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c
++++ b/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c
+@@ -6,29 +6,31 @@
+ #include <errno.h>
+ #include <time.h>
+ 
++#include <stdint.h>
+ #include <internal/unix.h>
+ 
++/* time/clk_gettime.c (P82).  */
++extern uint64_t __ul_process_ns (void);
++
+ /* Return resource usage information on process indicated by WHO
+    and put it in *USAGE.  Returns 0 for success, -1 for failure.  */
+ int
+ getrusage (__rusage_who_t who, struct rusage *usage)
+ {
+-  int ticks;
+-
+   if (who != RUSAGE_SELF && who != RUSAGE_CHILDREN)
+     return __set_errno (EINVAL);
+ 
+   if (usage == 0)
+     return -1;
+ 
+-  ticks = (int) clock ();
+-  /* Since clock () returns all time the current program has been
+-     running for, we shall not bother with the ru_stime structure.  */
+-  /* Time spend executing user instructions.  */
+-  usage->ru_utime.tv_sec = ticks / 100;
+-  /* Separate the centiseconds from the seconds and then convert
+-     to microseconds.  */
+-  usage->ru_utime.tv_usec = (ticks - ((int) (ticks / 100) * 100)) * 10000;
++  /* The time the program has been running (RISC OS can't tell processor
++     time apart), so we shall not bother with the ru_stime structure.
++     2026 (P82, Octave's gap 20): to the microsecond, from the monotonic
++     clock; it was clock ()'s centiseconds, so Octave's cputime and speed
++     saw 0 for short work.  */
++  uint64_t ns = __ul_process_ns ();
++  usage->ru_utime.tv_sec = (time_t) (ns / 1000000000u);
++  usage->ru_utime.tv_usec = (long) ((ns % 1000000000u) / 1000u);
+   /* Time spend in operating system code on behalf of 'who'.  */
+   usage->ru_stime.tv_sec = 0;
+   usage->ru_stime.tv_usec = 0;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sched/sched_prio.c b/gcc4/recipe/files/gcc/libunixlib/sched/sched_prio.c
 new file mode 100644
 index 0000000..09a1e5a
@@ -14516,6 +14638,91 @@ index 7646bdd..bda599e 100644
      }
  
    return stream;
+diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c b/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c
+index 011b202..af171b8 100644
+--- a/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c
++++ b/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c
+@@ -62,7 +62,14 @@ popen (const char *command, const char *mode)
+   FILE *stream;
+   int pipedes[2];
+ 
+-  PTHREAD_UNSAFE
++  /* 2026 (P79, Octave's gap 23): no hold across the call.  vfork runs
++     the pthread_atfork prepare handlers, which may wait for other
++     threads (OpenBLAS's joins its workers): under PTHREAD_UNSAFE that
++     wait aborted ("pthread_yield called with context switching
++     disabled").  vfork needs no hold of ours: it stops the thread
++     switcher and parks threads on other cores itself, and the child has
++     finished when it returns.  fdopen and the rest take their own; the
++     list of write-mode pipes is changed with the switcher held off.  */
+ 
+   if (command == NULL || mode == NULL || (*mode != 'r' && *mode != 'w'))
+     {
+@@ -121,15 +128,17 @@ popen (const char *command, const char *mode)
+ 	}
+       if (!(stream = fdopen (pipedes[1], mode)))
+ 	{
++	  free (pwr->command);	/* (P79: was after free (pwr)) */
+ 	  free (pwr);
+-	  free (pwr->command);
+ 	  return NULL;
+ 	}
+       stream->__ispipe = 1;
+       pwr->f = stream;
+       pwr->p0 = pipedes[0];
++      __pthread_disable_ints ();
+       pwr->next = __pwr;
+       __pwr = pwr;
++      __pthread_enable_ints ();
+       return stream;
+     }
+ 
+@@ -142,7 +151,9 @@ pclose (FILE * stream)
+ {
+   int status;
+ 
+-  PTHREAD_UNSAFE
++  /* (P79) No hold across the call, as for popen; pclose is a
++     cancellation point.  */
++  PTHREAD_SAFE_CANCELLATION
+ 
+   if (!stream->__ispipe)
+     return __set_errno (EINVAL);
+@@ -151,20 +162,27 @@ pclose (FILE * stream)
+     {
+       /* The current process has written to the pipe, so now fork the child
+ 	 to read from the pipe.  */
+-      static struct pwr *pwr;
++      struct pwr *pwr;		/* (P79: was static) */
+       struct pwr *prev_pwr;
+ 
+-      /* Locate saved pipe command and remove it from the list.  */
++      /* Locate saved pipe command and remove it from the list.  (P79)
++	 The previous entry is the one before, not the one found: taking
++	 out any but the first unlinked the wrong ones.  */
++      __pthread_disable_ints ();
+       for (pwr = __pwr, prev_pwr = NULL;
+ 	   pwr != NULL && pwr->f != stream;
+-	   pwr = pwr->next, prev_pwr = pwr)
++	   prev_pwr = pwr, pwr = pwr->next)
+ 	/* */;
++      if (pwr)
++	{
++	  if (prev_pwr)
++	    prev_pwr->next = pwr->next;
++	  else
++	    __pwr = pwr->next;
++	}
++      __pthread_enable_ints ();
+       if (!pwr)
+ 	return -1;
+-      if (prev_pwr)
+-	prev_pwr->next = pwr->next;
+-      else
+-	__pwr = pwr->next;
+ 
+       fflush (stream);
+       switch (vfork ())
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c b/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c
 index 6bc63ce..e6ffbeb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c
@@ -19164,7 +19371,7 @@ index bce2b55..ddd2ff1 100644
        return (void *) oldbrk;
      }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
-index cdee4d5..5d987c6 100644
+index cdee4d5..e950149 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 @@ -10,6 +10,7 @@
@@ -19185,7 +19392,26 @@ index cdee4d5..5d987c6 100644
  
  /* #define DEBUG 1 */
  #ifdef DEBUG
-@@ -364,6 +368,10 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -62,6 +66,18 @@ set_dde_cli (char *cli)
+   return 0;
+ }
+ 
++/* 2026 (P80): the RISC OS handle a vfork child's exec gave
++   OS_ChangeRedirection for output (-1: none), next to ul_out_pathname;
++   read by the parent in __fork_post (sys/vfork.c).  */
++int __ul_exec_out_handle = -1;
++
++/* 2026 (P81): the same, and the file's name, in a block in the RMA that
++   __fork_pre makes for each fork or vfork (NULL otherwise).  A fork
++   child's writes to this program's memory are lost when its parent's
++   application space is put back (P80's variables, ul_out_pathname and
++   its heap block among them); the RMA is the same for both.  */
++struct __ul_exec_redir *__ul_exec_redir;
++
+ /* Execute program `execname' and pass command line arguments `argv'
+    and give it the environment `envp'.  */
+ int
+@@ -364,6 +380,10 @@ execve (const char *execname, char *const argv[], char *const envp[])
        envlen = 0;
      }
  
@@ -19196,7 +19422,41 @@ index cdee4d5..5d987c6 100644
    /* Setup RISC OS redirection.  This will only be used by non-UL child
       processes.  */
    if (sulproc->ppid != 1)
-@@ -411,6 +419,11 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -378,6 +398,8 @@ execve (const char *execname, char *const argv[], char *const envp[])
+ 		     (int) getfd (1)->devicehandle->handle : -1;
+       free ((void *)gbl->ul_out_pathname);
+       gbl->ul_out_pathname = (fh_out != -1) ? __canonicalise_handle (fh_out) : NULL;
++      /* 2026 (P80): and which handle it was, for __fork_post.  */
++      __ul_exec_out_handle = fh_out;
+ 
+       const _kernel_oserror *err;
+       if ((err = SWI_OS_ChangeRedirection (fh_in, fh_out,
+@@ -402,6 +424,24 @@ execve (const char *execname, char *const argv[], char *const envp[])
+         }
+     }
+ 
++  /* 2026 (P81): what the parent needs after the child, where a fork's
++     parent can read it (the RMA, not this application space).  */
++  if (sulproc->ppid != 1 && __ul_exec_redir)
++    {
++      struct __ul_exec_redir *r = __ul_exec_redir;
++      r->handle = __ul_exec_out_handle;
++      r->saved_in = gbl->changeredir0;
++      r->saved_out = gbl->changeredir1;
++      r->rewind = gbl->rewindpipeoffset;
++      r->path[0] = '\0';
++      if (gbl->ul_out_pathname)
++	{
++	  strncpy (r->path, gbl->ul_out_pathname, sizeof (r->path) - 1);
++	  r->path[sizeof (r->path) - 1] = '\0';
++	}
++      r->set = 1;
++    }
++
+   /* From this point onwards we cannot return an error */
+ 
+   /* All threads are terminated on an exec call.
+@@ -411,6 +451,11 @@ execve (const char *execname, char *const argv[], char *const envp[])
        __pthread_stop_ticker ();
        gbl->pthread_system_running = 0;
      }
@@ -19208,7 +19468,7 @@ index cdee4d5..5d987c6 100644
  
  #if __UNIXLIB_FEATURE_ITIMERS
    /* Stop any interval timers that might be running.  Technically
-@@ -443,12 +456,22 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -443,12 +488,22 @@ execve (const char *execname, char *const argv[], char *const envp[])
    sulproc->environ = newenviron;
    sulproc->environ_size = envlen;
  
@@ -19231,7 +19491,7 @@ index cdee4d5..5d987c6 100644
    /* If the DAs are being used, then delete the dynamic area. */
    __dynamic_area_exit ();
  
-@@ -466,8 +489,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -466,8 +521,9 @@ execve (const char *execname, char *const argv[], char *const envp[])
    /* Record the fact that the new process was the result of exec().  */
    sulproc->status.execed = 1;
  
@@ -19243,7 +19503,7 @@ index cdee4d5..5d987c6 100644
      {
        /* Tell the Shared Object Manager that the current client has exited.
  	 We can still access global variables afterwards, because the PIC
-@@ -477,7 +501,6 @@ execve (const char *execname, char *const argv[], char *const envp[])
+@@ -477,7 +533,6 @@ execve (const char *execname, char *const argv[], char *const envp[])
  
        (void) __os_swi (SOM_DeregisterClient, regs);
      }
@@ -21913,10 +22173,10 @@ index 26b930c..3c885b0 100644
    /* But check that application space has been increased by enough.  */
    if (mem->appspace_himem + incr > mem->appspace_limit)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c b/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
-index 4290c5f..90df5c3 100644
+index 4290c5f..2fac8e1 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
-@@ -11,7 +11,11 @@
+@@ -11,19 +11,76 @@
  #include <internal/local.h>
  #include <internal/dev.h>
  #include <internal/swiparams.h>
@@ -21928,7 +22188,15 @@ index 4290c5f..90df5c3 100644
  
  /* #define DEBUG 1 */
  #ifdef DEBUG
-@@ -21,9 +25,56 @@
+ #  include <sys/debug.h>
+ #endif
+ 
++/* (P80) sys/exec.c.  */
++extern int __ul_exec_out_handle;
++
++/* (P81) An outer fork's block, while a fork made none.  */
++static struct __ul_exec_redir *redir_aside;
++
  static int __saved_pthread_system_running;
  static const char *dde_prefix;
  
@@ -21986,7 +22254,7 @@ index 4290c5f..90df5c3 100644
  {
    struct ul_global *gbl = &__ul_global;
    struct __sul_process *sulproc = gbl->sulproc;
-@@ -51,6 +102,25 @@ __fork_pre (int isfork, void **sul_fork, pid_t *pid)
+@@ -51,6 +108,25 @@ __fork_pre (int isfork, void **sul_fork, pid_t *pid)
        __pthread_stop_ticker ();
      }
  
@@ -22012,7 +22280,7 @@ index 4290c5f..90df5c3 100644
    /* Save __ul_global.pthread_system_running, as the child process
       will always set it to 0 on exit.  */
    __saved_pthread_system_running = gbl->pthread_system_running;
-@@ -58,6 +128,13 @@ __fork_pre (int isfork, void **sul_fork, pid_t *pid)
+@@ -58,6 +134,13 @@ __fork_pre (int isfork, void **sul_fork, pid_t *pid)
    /* Take a snapshot of DDEUtils_Prefix value.  */
    dde_prefix = __get_dde_prefix ();
  
@@ -22026,7 +22294,36 @@ index 4290c5f..90df5c3 100644
  #if __UNIXLIB_FEATURE_ITIMERS
    /* Stop any interval timers.  */
    __stop_itimers ();
-@@ -76,10 +153,26 @@ __fork_post (pid_t pid, int isfork)
+@@ -65,6 +148,28 @@ __fork_pre (int isfork, void **sul_fork, pid_t *pid)
+ 
+   __env_riscos ();
+ 
++  /* 2026 (P81): a block in the RMA for the child's exec to say what it
++     redirected (sys/exec.c); freed in __fork_post's parent half.  If
++     there's no memory for it, the old way (right for vfork only).  */
++  {
++    struct __ul_exec_redir *blk;
++    if (_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6,
++	       sizeof (struct __ul_exec_redir), &blk) == NULL)
++      {
++	blk->set = 0;
++	blk->handle = -1;
++	blk->prev = __ul_exec_redir;
++	__ul_exec_redir = blk;
++      }
++    else
++      {
++	/* No block: none for this child (an outer one is kept aside,
++	   not reused or freed).  */
++	redir_aside = __ul_exec_redir;
++	__ul_exec_redir = NULL;
++      }
++  }
++
+   *sul_fork = (void *)sulproc->sul_fork;
+   *pid = sulproc->pid;
+ 
+@@ -76,10 +181,26 @@ __fork_post (pid_t pid, int isfork)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22053,7 +22350,7 @@ index 4290c5f..90df5c3 100644
    if (pid == 0)
      {
        /* We are the child */
-@@ -98,6 +191,69 @@ __fork_post (pid_t pid, int isfork)
+@@ -98,6 +219,69 @@ __fork_post (pid_t pid, int isfork)
        /* There are now two processes sharing the dynamic area.  */
        __atomic_modify (&__dynamic_area_refcount, 1);
  
@@ -22123,7 +22420,7 @@ index 4290c5f..90df5c3 100644
        if (gbl->pthread_system_running)
          __pthread_atfork_callparentchild (0);
  
-@@ -109,6 +265,17 @@ __fork_post (pid_t pid, int isfork)
+@@ -109,6 +293,17 @@ __fork_post (pid_t pid, int isfork)
      {
        /* We are the parent (including the case when sul_fork failed).  */
  
@@ -22141,14 +22438,103 @@ index 4290c5f..90df5c3 100644
        /* Reset the DDEUtils' Prefix variable to the value before the fork,
           in case the child has changed it. */
        if (dde_prefix)
-@@ -145,6 +312,7 @@ __fork_post (pid_t pid, int isfork)
- 		  /* FIXME: is getfd (1)->devicehandle valid ? I.e. no need for
- 		     BADF (1) test ? */
- 		  getfd (1)->devicehandle->handle = (void *) prev_fh_out;
+@@ -127,7 +322,23 @@ __fork_post (pid_t pid, int isfork)
+ 	 to point where we exec'ed the child so we can read its output.  */
+       int prev_fh_in, prev_fh_out;
+       const _kernel_oserror *err;
+-      if ((err = SWI_OS_ChangeRedirection (gbl->changeredir0, gbl->changeredir1,
++      /* 2026 (P81): what the child's exec recorded.  After a vfork it is
++	 also in this program's variables; after a fork only in the RMA
++	 block (__ul_exec_redir): the child's writes to application space
++	 went when this one's was put back.  So a fork's parent never put
++	 its redirection back or patched the closed handle: the forked
++	 command that failed took the parent's stdout file with it
++	 (Octave's async system, 10 Dec).  */
++      struct __ul_exec_redir *r = __ul_exec_redir;
++      int use_r = r != NULL && r->set;
++      int saved_in = use_r ? r->saved_in : gbl->changeredir0;
++      int saved_out = use_r ? r->saved_out : gbl->changeredir1;
++      int rewind = use_r ? r->rewind : gbl->rewindpipeoffset;
++      const char *out_path = gbl->ul_out_pathname;
++      if (use_r)
++	out_path = r->path[0] ? r->path : NULL;
++      int closed = use_r ? r->handle : __ul_exec_out_handle;
++      if ((err = SWI_OS_ChangeRedirection (saved_in, saved_out,
+ 					   &prev_fh_in, &prev_fh_out)) == NULL)
+ 	{
+ 	  /* The following is a hack for non-RISC OS 6 kernels when we've
+@@ -136,29 +347,56 @@ __fork_post (pid_t pid, int isfork)
+ 	     We're reopening and patching our underlying RISC OS file handle.
+              Note we only do this for the out handle as for the in handle we
+              don't know where in the stream we should seek.  */
+-	  if (gbl->ul_out_pathname != NULL)
++	  if (out_path != NULL && prev_fh_out == 0)
+ 	    {
+-	      if (prev_fh_out == 0)
++	      /* 2026 (P80, Octave's gap 24): the handle that was closed
++		 is the one the child's exec redirected output to: the
++		 child's fd 1.  That is often not the parent's fd 1: for
++		 popen (cmd, "r") it is the pipe.  Patching the parent's
++		 fd 1, as before, sent all its later output into the pipe
++		 file and left its own stdout file open for good (once a
++		 popen'd command failed: the kernel closes the handles on
++		 an error).  So every descriptor of the parent on the
++		 closed handle gets the new one, and no other.  */
++	      (void) SWI_OS_Find_Open (OSFIND_OPENUP, out_path, &prev_fh_out);
++	      if (prev_fh_out != 0)
+ 		{
+-		  (void) SWI_OS_Find_Open (OSFIND_OPENUP, gbl->ul_out_pathname,
+-					   &prev_fh_out);
+-		  /* FIXME: is getfd (1)->devicehandle valid ? I.e. no need for
+-		     BADF (1) test ? */
+-		  getfd (1)->devicehandle->handle = (void *) prev_fh_out;
++		  struct __sul_process *sp = gbl->sulproc;
++		  for (unsigned int x = 0; x < sp->maxfd; x++)
++		    {
++		      struct __unixlib_fd *fd = getfd (x);
++		      if (fd->devicehandle
++			  && (fd->devicehandle->type == DEV_RISCOS
++			      || fd->devicehandle->type == DEV_PIPE)
++			  && (int) fd->devicehandle->handle == closed)
++			fd->devicehandle->handle = (void *) prev_fh_out;
++		    }
 +		  __fs_past_end_forget (prev_fh_out);
  		  __off_t extent;
  		  if (SWI_OS_Args_GetExtent (prev_fh_out, &extent) == NULL)
  		    (void) SWI_OS_Args_SetFilePtr (prev_fh_out, extent);
+-
+ 		}
+-	      free ((void *)gbl->ul_out_pathname);
+-	      gbl->ul_out_pathname = NULL;
+ 	    }
+ 
+-	  if (gbl->rewindpipeoffset != -1)
+-	    {
+-	      (void) SWI_OS_Args_SetFilePtr (prev_fh_out, gbl->rewindpipeoffset);
+-	      gbl->rewindpipeoffset = -1;
+-	    }
++	  if (rewind != -1)
++	    (void) SWI_OS_Args_SetFilePtr (prev_fh_out, rewind);
++	}
++      if (gbl->ul_out_pathname != NULL)
++	{
++	  free ((void *)gbl->ul_out_pathname);
++	  gbl->ul_out_pathname = NULL;
++	}
++      __ul_exec_out_handle = -1;
++      gbl->rewindpipeoffset = -1;
++      if (r != NULL)
++	{
++	  __ul_exec_redir = r->prev;
++	  (void) _swix (OS_Module, _INR (0, 2), 7, 0, r);
++	}
++      else if (redir_aside != NULL)
++	{
++	  __ul_exec_redir = redir_aside;
++	  redir_aside = NULL;
+ 	}
+ 
+       if (gbl->pthread_system_running)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c b/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
 index 9b84e27..bcb94e6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
@@ -22164,10 +22550,10 @@ index 9b84e27..bcb94e6 100644
        if (s != NULL)
  	s[0] = '\0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c b/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c
-index 822f613..b322956 100644
+index 822f613..6054010 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c
-@@ -5,15 +5,29 @@
+@@ -5,15 +5,30 @@
  #include <errno.h>
  #include <time.h>
  
@@ -22180,6 +22566,7 @@ index 822f613..b322956 100644
    switch (clk_id)
      {
        case CLOCK_MONOTONIC:
++      case CLOCK_PROCESS_CPUTIME_ID:	/* (P82): from the same clock */
 +	/* 2026 (T9): what clock_gettime really gives (T6): one tick of
 +	   the HAL counter natively (1 us on a Pi), 1 ns under RISC OS on
 +	   Linux, a centisecond only if neither is there.  It said a
@@ -22200,10 +22587,10 @@ index 822f613..b322956 100644
  	  {
  	    res->tv_sec = 0;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c b/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
-index 9927105..4d733f7 100644
+index 9927105..dd1cec2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
-@@ -8,6 +8,327 @@
+@@ -8,6 +8,402 @@
  #include <internal/os.h>
  #include <internal/local.h>
  
@@ -22528,13 +22915,91 @@ index 9927105..4d733f7 100644
 +  return (uint64_t) sec * 1000000000u + nsec;
 +}
 +
++/* 2026 (P84, the GNU Octave port's gap 20, second half): the time of day
++   in ns since 1970 where the clock is read with OS_Word 14 (core 0, and
++   without MWC), to the monotonic clock's resolution instead of a
++   centisecond.  RISC OS's clock still decides the centisecond; within it,
++   the time since this centisecond was first seen is added (the monotonic
++   clock's movement), at most 9.999999 ms.  So it never goes back (a new
++   centisecond starts at or after anything the last one gave) and is never
++   more than a centisecond from RISC OS's own time.  When calls are far
++   apart the first one in a centisecond reads its start: no worse than
++   before.  Octave (10 Dec): 20,000 time () calls gave 28 values; tic/toc
++   of nothing read 0 a quarter of the time; rng ("shuffle") twice within
++   10 ms gave the same seed.  -1 if the clock can't be read.  */
++static int64_t rt_cs_seen = INT64_MIN;
++static uint64_t rt_cs_mono;
++
++int
++__ul_realtime_ns_fine (int64_t *out)
++{
++  unsigned int buf[2];
++  buf[0] = 3;
++  if (_kernel_osword (14, (int *) buf) < 0)
++    return -1;
++  int64_t cs = __cvt_riscos_time_csec (((int64_t) (buf[1] & 0xFF) << 32)
++				      + buf[0]);
++  int64_t ns = cs * 10000000;
++  if (__ul_monotonic_res_ns () < 10000000)
++    {
++      uint64_t mono = __ul_monotonic_ns ();
++      uint64_t sub = 0;
++      HR_LOCK ();
++      if (cs > rt_cs_seen)
++	{
++	  rt_cs_seen = cs;
++	  rt_cs_mono = mono;
++	}
++      else if (cs == rt_cs_seen && mono > rt_cs_mono)
++	sub = mono - rt_cs_mono;
++      /* (cs < rt_cs_seen: the clock was set back, or another thread saw
++	 the next centisecond between our reads: its start.)  */
++      HR_UNLOCK ();
++      if (sub > 9999999)
++	sub = 9999999;
++      ns += (int64_t) sub;
++    }
++  *out = ns;
++  return 0;
++}
++
++/* 2026 (P82, the GNU Octave port's gap 20): the time the program has
++   been running, in ns, with the monotonic clock's resolution (a
++   microsecond on a Pi) instead of clock ()'s centisecond, which
++   CLOCKS_PER_SEC (100) fixes in programs already built.  RISC OS can't
++   tell processor time from running time, so, as for clock (), it is the
++   latter.  The base is set on the first call, from clock () (which
++   counts from the program's start), so the two agree to a centisecond;
++   differences between calls have the full resolution.  Octave's
++   cputime and speed saw 0 for anything under a centisecond.  */
++static uint64_t process_base_ns;
++static int process_base_set;
++
++uint64_t
++__ul_process_ns (void)
++{
++  uint64_t now = __ul_monotonic_ns ();
++  if (!__atomic_load_n (&process_base_set, __ATOMIC_ACQUIRE))
++    {
++      clock_t c = clock ();
++      uint64_t ran = c == (clock_t) -1 ? 0
++		     : (uint64_t) (unsigned long) c * (1000000000u / CLOCKS_PER_SEC);
++      process_base_ns = now > ran ? now - ran : 0;
++      __atomic_store_n (&process_base_set, 1, __ATOMIC_RELEASE);
++    }
++  return now > process_base_ns ? now - process_base_ns : 0;
++}
++
  int
  clock_gettime (clockid_t clk_id, struct timespec *tp)
  {
-@@ -18,6 +339,20 @@ clock_gettime (clockid_t clk_id, struct timespec *tp)
+@@ -18,32 +414,48 @@ clock_gettime (clockid_t clk_id, struct timespec *tp)
      {
        case CLOCK_REALTIME:
          {
+-	  unsigned int buf[2];
+-	  buf[0] = 3;
+-	  if (_kernel_osword (14, (int *)buf) < 0)
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +	  int64_t rns;
 +	  if (__ul_mwc_on && __ul_mwc_realtime_ns (&rns))	/* (P47) */
@@ -22549,10 +23014,27 @@ index 9927105..4d733f7 100644
 +	      break;
 +	    }
 +#endif
- 	  unsigned int buf[2];
- 	  buf[0] = 3;
- 	  if (_kernel_osword (14, (int *)buf) < 0)
-@@ -39,11 +374,10 @@ clock_gettime (clockid_t clk_id, struct timespec *tp)
++	  /* (P84) To the monotonic clock's resolution.  */
++	  int64_t ns;
++	  if (__ul_realtime_ns_fine (&ns) < 0)
+ 	    return -1;
+-
+-	  /* Convert RISC OS time to Unix time (with csec resolution).  */
+-	  __int64_t csec = __cvt_riscos_time_csec (((__int64_t)(buf[1] & 0xFF) << 32)
+-						   + buf[0]);
+-	  tp->tv_sec = csec / 100;
+-	  tp->tv_nsec = csec % 100;
++	  tp->tv_sec = (time_t) (ns / 1000000000);
++	  tp->tv_nsec = (long) (ns % 1000000000);
+ 	  if (tp->tv_nsec < 0)
+ 	    {
+-	      tp->tv_nsec = 100 + tp->tv_nsec;
++	      tp->tv_nsec += 1000000000;
+ 	      tp->tv_sec -= 1;
+ 	    }
+-	  tp->tv_nsec *= 10000000;
+           break;
+         }
  
        case CLOCK_MONOTONIC:
  	{
@@ -22565,6 +23047,14 @@ index 9927105..4d733f7 100644
 +	  monotonic_now (&sec, &nsec);
 +	  tp->tv_sec = (time_t) sec;
 +	  tp->tv_nsec = (long) nsec;
++	  break;
++	}
++
++      case CLOCK_PROCESS_CPUTIME_ID:	/* (P82) */
++	{
++	  uint64_t ns = __ul_process_ns ();
++	  tp->tv_sec = (time_t) (ns / 1000000000u);
++	  tp->tv_nsec = (long) (ns % 1000000000u);
  	  break;
  	}
  
@@ -22626,13 +23116,17 @@ index 7734c53..b3acd01 100644
 +  return (clock_t) ((unsigned long) now - (unsigned long) __ul_clock_base);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/gettod.c b/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
-index 03d77bb..3ddea40 100644
+index 03d77bb..8a0b0c4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
-@@ -8,6 +8,10 @@
+@@ -8,6 +8,14 @@
  
  #include <internal/os.h>
  #include <internal/local.h>
++#include <stdint.h>
++
++/* time/clk_gettime.c (P84).  */
++extern int __ul_realtime_ns_fine (int64_t *__ns);
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +#  include <stdint.h>
 +#  include <internal/mwc.h>
@@ -22640,10 +23134,13 @@ index 03d77bb..3ddea40 100644
  
  /* The `gettimeofday' function returns the current date and time in
     the `struct timeval' structure indicated by TP.  Information about
-@@ -34,6 +38,20 @@ gettimeofday (struct timeval *tv, struct timezone *tz)
+@@ -34,23 +42,36 @@ gettimeofday (struct timeval *tv, struct timezone *tz)
    if (tv == NULL)
      return __set_errno (EINVAL);
  
+-  unsigned buf[2];
+-  buf[0] = 3;
+-  if (_kernel_osword (14, buf) < 0)
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +  int64_t rns;
 +  if (__ul_mwc_on && __ul_mwc_realtime_ns (&rns))	/* (P47) */
@@ -22658,12 +23155,26 @@ index 03d77bb..3ddea40 100644
 +      goto tz;
 +    }
 +#endif
-   unsigned buf[2];
-   buf[0] = 3;
-   if (_kernel_osword (14, buf) < 0)
-@@ -51,6 +69,9 @@ gettimeofday (struct timeval *tv, struct timezone *tz)
++  /* 2026 (P84): to the microsecond (time/clk_gettime.c); it gave
++     centiseconds.  */
++  int64_t ns;
++  if (__ul_realtime_ns_fine (&ns) < 0)
+     return -1;
+-
+-  /* Convert RISC OS time to Unix time (with csec resolution).  */
+-  __int64_t csec = __cvt_riscos_time_csec (((__int64_t)(buf[1] & 0xFF) << 32)
+-					   + buf[0]);
+-  tv->tv_sec = csec / 100;
+-  tv->tv_usec = csec % 100;
++  tv->tv_sec = (time_t) (ns / 1000000000);
++  tv->tv_usec = (suseconds_t) ((ns % 1000000000) / 1000);
+   if (tv->tv_usec < 0)
+     {
+-      tv->tv_usec = 100 + tv->tv_usec;
++      tv->tv_usec += 1000000;
+       tv->tv_sec -= 1;
      }
-   tv->tv_usec *= 10000;
+-  tv->tv_usec *= 10000;
  
 +#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 +tz:

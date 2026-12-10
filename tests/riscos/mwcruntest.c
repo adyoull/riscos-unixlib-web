@@ -80,6 +80,22 @@
      pmpmt     (P77) 4 aux threads map, fill, protect, MAP_FIXED over and
                unmap 300 blocks of 64 KB to 1 MB each, checking contents at
                every step (the big lock is let go of for the SWIs).
+     popenfail (P80) with stdout redirected (> file): popen and system of
+               commands that don't exist, and one that does; the file
+               must hold lines a to f and be closed afterwards.
+     cputime   (P82) getrusage and CLOCK_PROCESS_CPUTIME_ID to the
+               microsecond, agreeing with clock (), never backwards.
+     todfine   (P84) gettimeofday and CLOCK_REALTIME on this core to the
+               microsecond: many values, never backwards, near time ().
+     hiddensfx (P85) ".h" is a hidden file (RISC OS /h), not a suffix.
+     sfixdir   (P83) a Unix directory named "c" (a suffix): mkdir, a file
+               in it, stat, readdir; "getopt/c" still means getopt.c.
+     popenfail2 (P81) as popenfail, with commands that redirect their own
+               output, and fork and vfork + exec of a program that
+               doesn't exist (/bin/sh): lines a to f, file closed.
+     popenfork (P79) popen with a pthread_atfork prepare handler that joins
+               an aux thread (OpenBLAS): no abort; write-mode pipes
+               closed out of order.
      pmprace   (P78) 2 aux threads mprotect, and MAP_FIXED, the same
                pages at the same moment: every call succeeds, zeros after.
      eprintf   (P76) fprintf to an unbuffered file: return values, %n,
@@ -120,6 +136,7 @@
 #include <sys/select.h>
 #include <sys/poll.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 
 /* incl-local/internal/mwc.h (keep in step) */
 struct __ul_mwc
@@ -2394,6 +2411,400 @@ pmprace_mode (void)
   return bad;
 }
 
+/* (P79) Octave's gap 23: a pthread_atfork prepare handler that joins a
+   thread on another core (as OpenBLAS's does), run by popen's vfork.
+   popen held thread switching off across the call, so the join's wait
+   aborted ("pthread_yield called with context switching disabled").
+   Also two write-mode popens closed in the other order (pclose unlinked
+   the wrong entry).  */
+static pthread_t pf_worker;
+static volatile int pf_stop, pf_prepared, pf_parented;
+
+static void *
+pf_spin (void *arg)
+{
+  (void) arg;
+  while (!pf_stop)
+    sched_yield ();
+  return NULL;
+}
+
+static void
+pf_prepare (void)
+{
+  pf_stop = 1;
+  pthread_join (pf_worker, NULL);
+  pf_prepared++;
+}
+
+static void
+pf_parent (void)
+{
+  pf_stop = 0;
+  make (&pf_worker, pf_spin, NULL);
+  pf_parented++;
+}
+
+static int
+popenfork_mode (void)
+{
+  int bad = 0;
+  pthread_atfork (pf_prepare, pf_parent, NULL);
+  make (&pf_worker, pf_spin, NULL);
+  for (int n = 0; n < 3; n++)
+    {
+      FILE *f = popen ("Echo hello", "r");
+      char line[64] = "";
+      if (!f || !fgets (line, sizeof (line), f) || strncmp (line, "hello", 5))
+	printf ("WRONG: popen %d read \"%s\"\n", n, line), bad++;
+      if (f)
+	pclose (f);
+    }
+  if (pf_prepared != 3 || pf_parented != 3)
+    printf ("WRONG: handlers ran %d and %d times\n", pf_prepared,
+	    pf_parented), bad++;
+  FILE *w1 = popen ("Echo one", "w");
+  FILE *w2 = popen ("Echo two", "w");
+  FILE *w3 = popen ("Echo three", "w");
+  if (!w1 || !w2 || !w3)
+    printf ("WRONG: write-mode popen\n"), bad++;
+  else
+    {
+      int r2 = pclose (w2), r1 = pclose (w1), r3 = pclose (w3);
+      if (r1 == -1 || r2 == -1 || r3 == -1)
+	printf ("WRONG: pclose gave %d %d %d\n", r2, r1, r3), bad++;
+    }
+  pf_stop = 1;
+  pthread_join (pf_worker, NULL);
+  printf ("popenfork: 3 popens with a prepare handler joining an aux thread;"
+	  " handlers %d/%d; 3 write-mode pipes closed out of order\n",
+	  pf_prepared, pf_parented);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P80) Octave's gap 24: run with stdout redirected by UnixLib
+   (mwcruntest popenfail > file 2>&1).  A popen'd command that fails made
+   the kernel close the pipe's handle; __fork_post then reopened it and
+   put it under the parent's fd 1, so the rest of the output went into
+   the pipe file and the stdout file stayed open after exit.  The file
+   must hold the lines a to f, and be closed (the Obey file Types it).  */
+static int
+popenfail_mode (void)
+{
+  char line[200];
+  printf ("a\n");
+  fflush (stdout);
+  FILE *f = popen ("nosuchcmd99 x", "r");
+  int n = 0;
+  while (f && fgets (line, sizeof (line), f))
+    n++;
+  if (f)
+    pclose (f);
+  printf ("b (the failing command gave %d lines)\n", n);
+  fflush (stdout);
+  f = popen ("Echo c", "r");
+  if (f && fgets (line, sizeof (line), f))
+    printf ("%s", line);
+  else
+    printf ("WRONG: no c\n");
+  if (f)
+    pclose (f);
+  printf ("d\n");
+  fflush (stdout);
+  int st = system ("nosuchcmd98");
+  printf ("e (system gave %d)\n", st);
+  f = popen ("nosuchcmd97", "r");
+  if (f)
+    pclose (f);
+  printf ("f\nPASS if a to f are all here\n");
+  return 0;
+}
+
+/* (P80) closename NAME: close any RISC OS file handle open on a file
+   whose canonical name ends with NAME (to tidy up after a library that
+   left one open).  */
+static int
+closename_mode (const char *name)
+{
+  int closed = 0;
+  for (int h = 1; h < 256; h++)
+    {
+      char buf[256];
+      if (_swix (OS_Args, _INR (0, 2) | _IN (5), 7, h, buf, sizeof (buf)))
+	continue;
+      size_t lb = strlen (buf), ln = strlen (name);
+      if (lb >= ln && !strcmp (buf + lb - ln, name))
+	{
+	  printf ("closename: handle %d is %s: closed\n", h, buf);
+	  _swix (OS_Find, _INR (0, 1), 0, h);
+	  closed++;
+	}
+    }
+  printf ("closename: %d closed\n", closed);
+  return 0;
+}
+
+/* (P81) Octave's gap 24, the case left: commands with their own
+   redirection, and fork (not vfork) + exec of a program that doesn't
+   exist (Octave's async system).  Run with stdout redirected; the file
+   must hold the lines a to f and be closed afterwards.  */
+static int
+popenfail2_mode (void)
+{
+  printf ("a\n");
+  fflush (stdout);
+  int st = system ("nosuchcmd96 1>/dev/null 2>&1");
+  printf ("b (system gave %d)\n", st);
+  fflush (stdout);
+  FILE *f = popen ("nosuchcmd95 1>/dev/null 2>&1", "r");
+  if (f)
+    pclose (f);
+  printf ("c\n");
+  fflush (stdout);
+  pid_t pid = vfork ();
+  if (pid == 0)
+    {
+      execl ("/bin/sh", "sh", "-c", "nosuchcmd94", (char *) NULL);
+      _exit (127);
+    }
+  if (pid > 0)
+    waitpid (pid, &st, 0);
+  printf ("d (vfork + exec of /bin/sh)\n");
+  fflush (stdout);
+  pid = fork ();
+  if (pid == 0)
+    {
+      execl ("/bin/sh", "sh", "-c", "nosuchcmd93", (char *) NULL);
+      _exit (127);
+    }
+  if (pid > 0)
+    waitpid (pid, &st, 0);
+  printf ("e (fork + exec of /bin/sh: pid %d)\n", (int) pid);
+  fflush (stdout);
+  pid = fork ();
+  if (pid == 0)
+    {
+      execl ("nosuchprog92", "nosuchprog92", (char *) NULL);
+      _exit (127);
+    }
+  if (pid > 0)
+    waitpid (pid, &st, 0);
+  printf ("f\nPASS if a to f are all here\n");
+  return 0;
+}
+
+/* (P82) Octave's gap 20: getrusage and CLOCK_PROCESS_CPUTIME_ID to
+   the microsecond (they followed clock (): centiseconds).  2 ms of work
+   must show as 1-30 ms in both; both agree with clock () within 30 ms.  */
+#include <sys/resource.h>
+static long long
+ru_us (void)
+{
+  struct rusage ru;
+  getrusage (RUSAGE_SELF, &ru);
+  return (long long) ru.ru_utime.tv_sec * 1000000 + ru.ru_utime.tv_usec;
+}
+
+static long long
+pc_us (void)
+{
+  struct timespec ts;
+  if (clock_gettime (CLOCK_PROCESS_CPUTIME_ID, &ts))
+    return -1;
+  return (long long) ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+static int
+cputime_mode (void)
+{
+  int bad = 0;
+  long long r0 = ru_us (), p0 = pc_us ();
+  long long t0 = now_ns ();
+  while (now_ns () - t0 < 2000000)
+    ;
+  long long r1 = ru_us (), p1 = pc_us ();
+  long long c = (long long) clock () * (1000000 / CLOCKS_PER_SEC);
+  struct timespec res;
+  int gr = clock_getres (CLOCK_PROCESS_CPUTIME_ID, &res);
+  printf ("cputime: 2 ms of work: getrusage %lld us, CLOCK_PROCESS_CPUTIME_ID"
+	  " %lld us (resolution %ld ns); since start %lld us, clock () %lld us\n",
+	  r1 - r0, p1 - p0, gr ? -1L : res.tv_nsec, p1, c);
+  if (r1 - r0 < 1000 || r1 - r0 > 30000 || p0 < 0 || p1 - p0 < 1000
+      || p1 - p0 > 30000 || gr)
+    printf ("WRONG: not to the microsecond\n"), bad++;
+  if (p1 - c > 30000 || c - p1 > 30000)
+    printf ("WRONG: doesn't agree with clock ()\n"), bad++;
+  /* Never backwards over 100,000 reads.  */
+  long long last = pc_us ();
+  for (int i = 0; i < 100000; i++)
+    {
+      long long v = pc_us ();
+      if (v < last)
+	{
+	  printf ("WRONG: went back %lld us\n", last - v);
+	  bad++;
+	  break;
+	}
+      last = v;
+    }
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P83) Octave's gap 17: a Unix directory named after a suffix ("c",
+   "h"): mkdir, a file in it, stat, readdir, then the usual RISC OS-style
+   "getopt/c" name still means getopt.c here.  */
+#include <dirent.h>
+#include <sys/stat.h>
+static int
+sfixdir_mode (void)
+{
+  int bad = 0;
+  struct stat st;
+  const char *base = "/<Wimp$ScrapDir>/ul17x";
+  mkdir (base, 0777);
+  /* Relative names, as untar and Octave's test kit use them.  */
+  if (chdir (base))
+    printf ("WRONG: chdir %s\n", base), bad++;
+  mkdir ("run", 0777);
+  int m = mkdir ("run/c", 0777);
+  int s1 = stat ("run/c", &st);
+  if (m || s1 || !S_ISDIR (st.st_mode))
+    printf ("WRONG: mkdir run/c gave %d, stat %d, dir %d\n", m, s1,
+	    s1 ? -1 : S_ISDIR (st.st_mode)), bad++;
+  FILE *f = fopen ("run/c/partC.m", "w");
+  if (!f || fputs ("x = 1;\n", f) < 0 || fclose (f))
+    printf ("WRONG: can't write run/c/partC.m\n"), bad++;
+  f = fopen ("run/c/partC.m", "r");
+  char line[32] = "";
+  if (!f || !fgets (line, sizeof line, f) || strcmp (line, "x = 1;\n"))
+    printf ("WRONG: can't read run/c/partC.m back\n"), bad++;
+  if (f)
+    fclose (f);
+  int type = 0;
+  _swix (OS_File, _INR (0, 1) | _OUT (0), 17,
+	 "<Wimp$ScrapDir>.ul17x.run.c.partC/m", &type);
+  if (type != 1)
+    printf ("WRONG: not at <Wimp$ScrapDir>.ul17x.run.c.partC/m (type %d)\n",
+	    type), bad++;
+  printf ("sfixdir: readdir (\"run\"):");
+  DIR *d = opendir ("run");
+  struct dirent *e;
+  while (d && (e = readdir (d)))
+    printf (" %s", e->d_name);
+  if (d)
+    closedir (d);
+  printf ("\n");
+  f = fopen ("run/h", "w");	/* a file named after a suffix */
+  if (!f || fclose (f) || stat ("run/h", &st) || !S_ISREG (st.st_mode))
+    printf ("WRONG: file run/h\n"), bad++;
+  remove ("run/h");
+  /* RISC OS style (no "getopt" directory): getopt/c is still the RISC OS
+     file "getopt/c".  */
+  f = fopen ("getopt/c", "w");
+  if (f)
+    fclose (f);
+  type = 0;
+  _swix (OS_File, _INR (0, 1) | _OUT (0), 17,
+	 "<Wimp$ScrapDir>.ul17x.getopt/c", &type);
+  if (!f || type != 1)
+    printf ("WRONG: getopt/c isn't the RISC OS file getopt/c any more\n"),
+      bad++;
+  _swix (OS_File, _INR (0, 1), 6, "<Wimp$ScrapDir>.ul17x.getopt/c");
+  remove ("run/c/partC.m");
+  rmdir ("run/c");
+  rmdir ("run");
+  chdir ("/<Wimp$ScrapDir>");
+  rmdir (base);
+  printf ("sfixdir: run/c made, run/c/partC.m written and read back, a file"
+	  " run/h; getopt/c still the RISC OS getopt/c\n");
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P84) Octave's gap 20, second half: gettimeofday and CLOCK_REALTIME on
+   this core to the microsecond: 20,000 reads give many values, never go
+   back, and stay within a centisecond of RISC OS's clock (time ()).  */
+static int
+todfine_mode (void)
+{
+  int bad = 0, distinct = 0, back = 0, zero = 0;
+  struct timeval tv, prev = { 0, 0 };
+  long long t0 = now_ns ();
+  for (int i = 0; i < 20000; i++)
+    {
+      gettimeofday (&tv, NULL);
+      if (i && (tv.tv_sec != prev.tv_sec || tv.tv_usec != prev.tv_usec))
+	distinct++;
+      if (i && (tv.tv_sec < prev.tv_sec
+		|| (tv.tv_sec == prev.tv_sec && tv.tv_usec < prev.tv_usec)))
+	back++;
+      prev = tv;
+    }
+  long long t1 = now_ns ();
+  /* tic/toc of nothing, 2,000 times.  */
+  for (int i = 0; i < 2000; i++)
+    {
+      struct timespec a, b;
+      clock_gettime (CLOCK_REALTIME, &a);
+      clock_gettime (CLOCK_REALTIME, &b);
+      if (a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec)
+	zero++;
+      if (b.tv_sec < a.tv_sec || (b.tv_sec == a.tv_sec && b.tv_nsec < a.tv_nsec))
+	back++;
+    }
+  time_t now = time (NULL);
+  gettimeofday (&tv, NULL);
+  long d = (long) (tv.tv_sec - now);
+  printf ("todfine: 20,000 gettimeofday on this core in %lld ms: %d changes,"
+	  " %d backwards; 2,000 CLOCK_REALTIME pairs: %d equal; against"
+	  " time (): %ld s\n", (t1 - t0) / 1000000, distinct, back, zero, d);
+  if (distinct < 1000 || back || zero > 1000 || d < 0 || d > 1)
+    printf ("WRONG\n"), bad++;
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P85) Octave's gap 26: hidden files named like a suffix (".h", ".c"):
+   written and read back, and no directory "h" made.  */
+static int
+hiddensfx_mode (void)
+{
+  int bad = 0;
+  struct stat st;
+  const char *base = "/<Wimp$ScrapDir>/ul26x";
+  mkdir (base, 0777);
+  if (chdir (base))
+    printf ("WRONG: chdir\n"), bad++;
+  FILE *f = fopen (".h", "w");
+  if (!f || fputs ("hidden\n", f) < 0 || fclose (f))
+    printf ("WRONG: can't write .h\n"), bad++;
+  char line[32] = "";
+  f = fopen (".h", "r");
+  if (!f || !fgets (line, sizeof line, f) || strcmp (line, "hidden\n"))
+    printf ("WRONG: can't read .h back\n"), bad++;
+  if (f)
+    fclose (f);
+  if (stat ("h", &st) == 0)
+    printf ("WRONG: a \"h\" was made\n"), bad++;
+  f = fopen ("h", "w");
+  if (!f || fclose (f))
+    printf ("WRONG: can't make a file h after .h\n"), bad++;
+  int type = 0;
+  _swix (OS_File, _INR (0, 1) | _OUT (0), 17, "<Wimp$ScrapDir>.ul26x./h",
+	 &type);
+  if (type != 1)
+    printf ("WRONG: .h isn't the RISC OS file /h (type %d)\n", type), bad++;
+  remove (".h");
+  remove ("h");
+  chdir ("/<Wimp$ScrapDir>");
+  rmdir (base);
+  printf ("hiddensfx: .h written and read back as RISC OS /h; no directory h"
+	  "\n%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
 int
 main (int argc, char **argv)
 {
@@ -2426,6 +2837,22 @@ main (int argc, char **argv)
     return eprintf_mode ();
   if (strcmp (mode, "pmprace") == 0)
     return pmprace_mode ();
+  if (strcmp (mode, "popenfork") == 0)
+    return popenfork_mode ();
+  if (strcmp (mode, "popenfail") == 0)
+    return popenfail_mode ();
+  if (strcmp (mode, "popenfail2") == 0)
+    return popenfail2_mode ();
+  if (strcmp (mode, "cputime") == 0)
+    return cputime_mode ();
+  if (strcmp (mode, "sfixdir") == 0)
+    return sfixdir_mode ();
+  if (strcmp (mode, "todfine") == 0)
+    return todfine_mode ();
+  if (strcmp (mode, "hiddensfx") == 0)
+    return hiddensfx_mode ();
+  if (strcmp (mode, "closename") == 0 && argc > 2)
+    return closename_mode (argv[2]);
   if (strcmp (mode, "profile") == 0 || strcmp (mode, "profcheck") == 0)
     return profile_mode (argc, argv);
   if (strcmp (mode, "auxabort") == 0 || strcmp (mode, "auxfault") == 0

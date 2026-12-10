@@ -5,6 +5,17 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc54-web44 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc50 to rc54:** `popen`/`pclose` hold no
+  lock across `vfork` (P79); a closed handle after a child's failed command
+  is replaced where it was used (P80, P81); `getrusage` and
+  `CLOCK_PROCESS_CPUTIME_ID` (P82), and `gettimeofday` and `CLOCK_REALTIME`
+  on core 0 (P84), to the microsecond; `NAME/<suffix>` is a Unix name when
+  NAME is a directory (P83); a hidden file named like a suffix isn't
+  suffix-swapped (P85).
+- Conflicts: README's version line and this file only.
+
 ## 5.0.3.13-rc49-web43 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc48 and rc49:** `fprintf` to an
@@ -288,6 +299,38 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.13-rc54 (2026-12-10, pre-release, tag v5.0.3.13-rc54)
+
+5.0.3.13-rc53 plus P84 and P85. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **`gettimeofday` and `clock_gettime (CLOCK_REALTIME)` give microseconds on core 0 too** (P84, Octave's gap 20). They moved in centiseconds there. They still never go back and stay within a centisecond of RISC OS's clock.
+- **Hidden files named like a suffix (`.h`, `.c`) work** (P85, Octave's gap 26). `fopen (".h", "w")` made a directory `h` and failed.
+
+## 5.0.3.13-rc53 (2026-12-10, pre-release, tag v5.0.3.13-rc53)
+
+5.0.3.13-rc52 plus P82 and P83. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **`getrusage` and `clock_gettime (CLOCK_PROCESS_CPUTIME_ID)` measure to the microsecond** (P82, Octave's gap 20). They counted centiseconds, and the second gave an error. `clock ()` is unchanged.
+- **A Unix directory named after a suffix (`c`, `h`, …) can be made and used by a relative name** (P83, Octave's gap 17). `mkdir ("run/c")` made the RISC OS name `run/c` instead.
+
+## 5.0.3.13-rc52 (2026-12-10, pre-release, tag v5.0.3.13-rc52)
+
+5.0.3.13-rc51 plus P81. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **A redirected program's output is no longer lost after `fork` + `exec` of a command that fails** (P81, Octave's gap 24, the case P80 didn't cover). The parent never learned that the child's command had closed its output file.
+
+## 5.0.3.13-rc51 (2026-12-10, pre-release, tag v5.0.3.13-rc51)
+
+5.0.3.13-rc50 plus P80. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **A redirected program's output is no longer lost after a `popen` of a command that fails** (P80, Octave's gap 24). The program's stdout was pointed at the pipe's file, and its own output file stayed open after it exited.
+
+## 5.0.3.13-rc50 (2026-12-10, pre-release, tag v5.0.3.13-rc50)
+
+5.0.3.13-rc49 plus P79. libtool `-version-info` 17:0:12 (unchanged). Tested on the owner's Pi 4 with MWC 0.44.
+
+- **`popen` no longer aborts when a `pthread_atfork` handler waits for a thread** (P79, Octave's gap 23: OpenBLAS's handler joins its workers). `pclose` of a write-mode pipe other than the newest now removes the right entry.
+
 ## 5.0.3.13-rc49 (2026-12-10, pre-release, tag v5.0.3.13-rc49)
 
 5.0.3.13-rc48 plus P78. libtool `-version-info` 17:0:12 (unchanged). On the owner's Pi 4 with MWC 0.44, the mmap tests and `mwcruntest` give the same results as rc48.
