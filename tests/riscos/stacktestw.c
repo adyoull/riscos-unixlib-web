@@ -4,7 +4,7 @@
    stacktest overflow  a thread recurses without end: it must stop at the
                        guard page (an abort), not write over memory below
 
-   Checks: a new thread's stack is in "stacktest mmap", the size asked
+   Checks: a new thread's stack is in "stacktestw mmap", the size asked
    for, with a 4 KB guard page below it; the thread can use all of it
    (deep recursion, a large local array) and its pages read as mapped
    from the start; 300 threads made and joined one after another reuse
@@ -19,7 +19,7 @@
 #include <string.h>
 #include <swis.h>
 
-const char *const __dynamic_da_name = "stacktest Heap";
+const char *const __dynamic_da_name = "stacktestw Heap";
 
 static int failures;
 #define CHECK(c, ...) do { if (c) printf ("ok    " __VA_ARGS__); \
@@ -103,7 +103,7 @@ int
 main (int argc, char **argv)
 {
   unsigned base0 = 0, size0 = 0, max0 = 0;
-  int before = area ("stacktest mmap", &base0, &size0, &max0);
+  int before = area ("stacktestw mmap", &base0, &size0, &max0);
 
   if (argc > 1 && !strcmp (argv[1], "overflow"))
     {
@@ -126,7 +126,7 @@ main (int argc, char **argv)
   CHECK (pthread_create (&t, &a, worker, &in) == 0, "thread made");
   pthread_join (t, NULL);
   unsigned base = 0, size = 0, max = 0;
-  int n = area ("stacktest mmap", &base, &size, &max);
+  int n = area ("stacktestw mmap", &base, &size, &max);
   CHECK (n == 1 && (unsigned) in.addr >= base
 	 && (unsigned) in.addr < base + max,
 	 "its stack (%p) is in \"stacktest mmap\" (&%X, %u KB max)",
@@ -148,7 +148,7 @@ main (int argc, char **argv)
 	  pthread_join (t, NULL);
 	}
     }
-  area ("stacktest mmap", &base, &size, &max);
+  area ("stacktestw mmap", &base, &size, &max);
   CHECK (made == 300 && size <= s1 + 4 * (256 * 1024 + 4096),
 	 "300 threads made and joined; area %u KB before, %u KB after",
 	 s1 / 1024, size / 1024);
