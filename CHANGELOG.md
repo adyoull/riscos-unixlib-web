@@ -5,6 +5,13 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc65-web51 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc65:** any thread running on another
+  core makes its malloc cache on its first free, not only threads made
+  there (P107; Strada's free+0x290 takings).
+- Conflicts: README's version line and this file only.
+
 ## 5.0.3.13-rc64-web50 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc64:** an exit on a thread whose stack
@@ -357,6 +364,12 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc65 (2026-12-11, pre-release, tag v5.0.3.13-rc65)
+
+5.0.3.13-rc64 plus P107. libtool `-version-info` 20:0:15 (unchanged). Tested on the owner's Pi 4 with MWC 0.46.
+
+- Any thread running on another core gets its malloc cache on its first free, not only threads made there (Strada's stage 2: about half the remaining takings of the lock) (P107).
 
 ## 5.0.3.13-rc64 (2026-12-11, pre-release, tag v5.0.3.13-rc64)
 
