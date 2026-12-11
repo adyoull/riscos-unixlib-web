@@ -5,6 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc66-web52 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc66:** `free (NULL)` returns at once,
+  without the lock (P108; Strada's 277,318 takings at free+0x2a0 were
+  WebKit's `fastFree (nullptr)`); `getauxval` and `<sys/auxv.h>`, with
+  `AT_HWCAP` read once on core 0 (P109).
+- Conflicts: README's version line and this file only.
+
 ## 5.0.3.13-rc65-web51 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc65:** any thread running on another
@@ -364,6 +372,13 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc66 (2026-12-11, pre-release, tag v5.0.3.13-rc66)
+
+5.0.3.13-rc65 plus P108, P109. libtool `-version-info` 21:0:16 (functions added). Tested on the owner's Pi 4 with MWC 0.46.
+
+- **`free (NULL)` no longer takes the lock.** In a web browser's run that was half the remaining takings on the worker cores (P108).
+- **New: `getauxval`** and `<sys/auxv.h>`. `AT_HWCAP` gives the Linux ARM bits (NEON, VFPv3/v4 and others), read once at start-up, so libraries can check for NEON without a SWI (P109).
 
 ## 5.0.3.13-rc65 (2026-12-11, pre-release, tag v5.0.3.13-rc65)
 
