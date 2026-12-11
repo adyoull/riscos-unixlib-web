@@ -5,6 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc69-web55 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc69:** `__unixlib_malloc_cache_depth`
+  is followed whenever it's set, not only at the first thread cache
+  (P114; Strada's 0.0.0.199/200 stayed at depth 1); LockStats shows the
+  depth.
+- Conflicts: README's version line and this file only.
+
 ## 5.0.3.13-rc68-web54 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc68:** a map served from the page cache
@@ -387,6 +395,12 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc69 (2026-12-11, pre-release, tag v5.0.3.13-rc69)
+
+5.0.3.13-rc68 plus P114. libtool `-version-info` 21:0:16 (unchanged). Tested on the owner's Pi 4 with MWC 0.46c.
+
+- **Fixed: `__unixlib_malloc_cache_depth` set in `main` had no effect,** because the first thread cache, made before `main`, fixed the depth. It is now followed whenever it changes. LockStats shows the depth in use (P114).
 
 ## 5.0.3.13-rc68 (2026-12-11, pre-release, tag v5.0.3.13-rc68)
 
