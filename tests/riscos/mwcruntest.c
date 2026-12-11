@@ -110,6 +110,12 @@
                netmask, broadcast address and flags.
      workerfork (P98) posix_spawn, execve, vfork and system on an aux
                thread: refused (ENOSYS, -1); posix_spawn from core 0 after.
+     vforkpipe a vfork child writes to a pipe and _exits: the parent reads it.
+     resumeblock (P104) a fault resumed by moving the pc, then blocking
+               waits (join, timed condition wait, sleep), 50 times.
+     freemem, abortmem (P105) the free pool; 64 MB mapped, then abort ().
+     mallocmix (P103) one aux thread mallocs, another frees, two more
+               churn calloc/realloc (contents checked); timed.
      fionread  (P99) ioctl FIONREAD on a pipe as it's written and read.
      ifindex   (P101) if_nameindex, if_nametoindex, if_indextoname.
      guard     (P100) __unixlib_mmap_stacks: thread stacks in UnixLib's
@@ -2946,6 +2952,16 @@ spawn_mode (void)
 {
   int bad = 0;
   const char *out = "/<Wimp$ScrapDir>/ulspawn2";
+  if (getenv ("ULSpawnMark"))
+    {
+      /* (Diagnosis: a mark that this ran, apart from stdout.)  */
+      FILE *m = fopen ("/<Wimp$ScrapDir>/ulspawnmk", "a");
+      if (m)
+	{
+	  fprintf (m, "spawn_mode ran, pid %d\n", (int) getpid ());
+	  fclose (m);
+	}
+    }
   remove (out);
   posix_spawn_file_actions_t fa;
   posix_spawnattr_t at;
@@ -3628,6 +3644,280 @@ workerresume_mode (int one)
 }
 
 
+
+/* (P103) malloc on aux threads as Strada's JS uses it: one thread
+   mallocs and another frees (a ring between them), and two more churn
+   calloc and realloc, checking the contents.  Timed; run with
+   UnixLib$LockStats to count the takings of the lock.  */
+#define MM_RING 1024
+#define MM_N 400000
+static void *volatile mm_ring[MM_RING];
+static volatile unsigned int mm_put, mm_got;
+static volatile int mm_bad;
+
+static void *
+mm_producer (void *arg)
+{
+  (void) arg;
+  unsigned int x = 1;
+  for (unsigned int i = 0; i < MM_N; i++)
+    {
+      while (mm_put - __atomic_load_n (&mm_got, __ATOMIC_ACQUIRE) >= MM_RING)
+	sched_yield ();
+      x = x * 1103515245u + 12345u;
+      size_t n = 16 + (x >> 16) % 600;
+      unsigned char *b = malloc (n);
+      if (b == NULL)
+	{
+	  mm_bad++;
+	  break;
+	}
+      b[0] = (unsigned char) i;
+      b[n - 1] = (unsigned char) n;
+      mm_ring[mm_put % MM_RING] = b;
+      __atomic_store_n (&mm_put, mm_put + 1, __ATOMIC_RELEASE);
+    }
+  return NULL;
+}
+
+static void *
+mm_consumer (void *arg)
+{
+  (void) arg;
+  for (unsigned int i = 0; i < MM_N; i++)
+    {
+      while (__atomic_load_n (&mm_put, __ATOMIC_ACQUIRE) == mm_got)
+	sched_yield ();
+      unsigned char *b = mm_ring[mm_got % MM_RING];
+      if (b[0] != (unsigned char) i)
+	mm_bad++;
+      free (b);
+      __atomic_store_n (&mm_got, mm_got + 1, __ATOMIC_RELEASE);
+    }
+  return NULL;
+}
+
+static void *
+mm_churn (void *arg)
+{
+  unsigned int x = (unsigned int) arg;
+  for (int i = 0; i < 150000; i++)
+    {
+      x = x * 1103515245u + 12345u;
+      size_t n = 8 + (x >> 16) % 900;
+      unsigned char *b = calloc (1, n);
+      if (b == NULL)
+	{
+	  mm_bad++;
+	  break;
+	}
+      if (b[0] || b[n / 2] || b[n - 1])
+	mm_bad++;
+      memset (b, 0x5A, n);
+      size_t m = (x & 1) ? n * 2 + 3 : n / 2 + 1;
+      unsigned char *c = realloc (b, m);
+      if (c == NULL)
+	{
+	  free (b);
+	  mm_bad++;
+	  break;
+	}
+      size_t k = m < n ? m : n;
+      if (c[0] != 0x5A || c[k - 1] != 0x5A)
+	mm_bad++;
+      free (c);
+    }
+  return NULL;
+}
+
+static int
+mallocmix_mode (void)
+{
+  pthread_t t[4];
+  long long t0 = now_ns ();
+  int ok = make (&t[0], mm_producer, NULL) == 0
+	   && make (&t[1], mm_consumer, NULL) == 0
+	   && make (&t[2], mm_churn, (void *) 1) == 0
+	   && make (&t[3], mm_churn, (void *) 7) == 0;
+  for (int i = 0; i < 4; i++)
+    pthread_join (t[i], NULL);
+  long long t1 = now_ns ();
+  printf ("mallocmix: %d blocks passed between threads, 2 x 150000"
+	  " calloc/realloc/free; %lld ms; %d wrong\n", MM_N,
+	  (t1 - t0) / 1000000, mm_bad);
+  CHECK (ok, "threads made");
+  CHECK (mm_bad == 0, "contents right (%d wrong)", mm_bad);
+  printf ("%d checks, %d wrong\n%s\n", checks, fails, fails ? "FAIL" : "PASS");
+  return fails != 0;
+}
+
+
+/* (P104) After a fault handled by moving the pc (P87's resume), the
+   thread may block: OpenJDK's StackOverflowError waited for the VM
+   thread and UnixLib aborted ("pthread_yield called with context
+   switching disabled") when threads had been on other cores.  Each
+   round: a jump into a PROT_NONE page, the handler sends it back to the
+   caller, which then waits for another thread (a join, a timed
+   condition wait, a sleep).  */
+static void *rb_page;
+static volatile int rb_faults, rb_bad;
+
+static void
+rb_handler (int sig, siginfo_t *si, void *ctx)
+{
+  struct sigcontext *uc = ctx;
+  (void) si;
+  rb_faults++;
+  if (sig != SIGSEGV || uc->arm_pc != (unsigned long) rb_page)
+    {
+      rb_bad++;
+      signal (SIGSEGV, SIG_DFL);
+      return;
+    }
+  uc->arm_r0 = 5;
+  uc->arm_pc = uc->arm_lr;
+}
+
+static void *
+rb_short (void *arg)
+{
+  usleep ((unsigned) arg);
+  return arg;
+}
+
+static int
+resumeblock_mode (void)
+{
+  rb_page = mmap (NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  CHECK (rb_page != MAP_FAILED, "PROT_NONE page");
+  struct sigaction sa;
+  memset (&sa, 0, sizeof (sa));
+  sa.sa_sigaction = rb_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  /* Threads on other cores first, when MWC is there (the case that
+     failed); then core-0 threads for the waits.  */
+  if (mwc)
+    {
+      pthread_t a;
+      CHECK (make (&a, rb_short, (void *) 1000) == 0
+	     && pthread_join (a, NULL) == 0, "an aux thread first");
+    }
+  pthread_attr_t c0;
+  pthread_attr_init (&c0);
+  pthread_attr_setmwc_np (&c0, 0);
+  pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+  pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
+  int ok = 0;
+  for (int i = 0; i < 50; i++)
+    {
+      int r = ((int (*) (void)) rb_page) ();
+      if (r != 5)
+	{
+	  rb_bad++;
+	  continue;
+	}
+      /* Now block in three ways.  */
+      pthread_t t;
+      void *res = NULL;
+      int good = pthread_create (&t, (i & 1) ? &c0 : &aux_attr, rb_short,
+				 (void *) 2000) == 0
+		 && pthread_join (t, &res) == 0 && res == (void *) 2000;
+      struct timespec ts;
+      clock_gettime (CLOCK_REALTIME, &ts);
+      ts.tv_nsec += 3000000;
+      if (ts.tv_nsec >= 1000000000)
+	ts.tv_sec++, ts.tv_nsec -= 1000000000;
+      pthread_mutex_lock (&m);
+      int w = pthread_cond_timedwait (&cv, &m, &ts);
+      pthread_mutex_unlock (&m);
+      good = good && w == ETIMEDOUT;
+      usleep (1000);
+      sched_yield ();
+      if (good)
+	ok++;
+    }
+  signal (SIGSEGV, SIG_DFL);
+  printf ("resumeblock: %d faults, %d rounds blocked fine after the resume,"
+	  " %d wrong\n", rb_faults, ok, rb_bad);
+  CHECK (rb_faults == 50 && ok == 50 && rb_bad == 0, "50 rounds");
+  printf ("%d checks, %d wrong\n%s\n", checks, fails, fails ? "FAIL" : "PASS");
+  return fails != 0;
+}
+
+/* (P105) Memory given back after a program ends badly: "freemem" prints
+   the free pool; "abortmem" maps 64 MB (UnixLib's area), uses an aux
+   thread, then aborts as a fatal pthread error does.  */
+static int
+freemem_mode (void)
+{
+  int free_bytes = 0;
+  _swix (OS_ReadDynamicArea, _IN (0) | _OUT (1), 6, &free_bytes);
+  printf ("freemem: %d KB free\n", free_bytes / 1024);
+  return 0;
+}
+
+static int
+abortmem_mode (void)
+{
+  freemem_mode ();
+  char *p = mmap (NULL, 64 << 20, PROT_READ | PROT_WRITE,
+		  MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (p != MAP_FAILED)
+    memset (p, 1, 64 << 20);
+  printf ("abortmem: 64 MB mapped %s\n", p != MAP_FAILED ? "yes" : "NO");
+  if (mwc)
+    {
+      pthread_t a;
+      make (&a, rb_short, (void *) 1000);
+      pthread_join (a, NULL);
+    }
+  freemem_mode ();
+  fflush (stdout);
+  abort ();
+}
+
+
+#include <sys/ioctl.h>
+/* For OpenJDK: does a vfork child's write to a pipe it shares with the
+   parent reach the parent?  (Java's fail pipe: errno, then _exit.)  */
+static int
+vforkpipe_mode (void)
+{
+  const char *only = getenv ("ULRound");
+  for (int round = 0; round < 3; round++)
+    {
+      if (only && atoi (only) != round)
+	continue;
+      int fd[2];
+      CHECK (pipe (fd) == 0, "pipe");
+      pid_t pid = vfork ();
+      if (pid == 0)
+	{
+	  if (round == 1)
+	    close (fd[0]);	/* as Java's child does */
+	  if (round == 2)
+	    dup2 (fd[1], 5);	/* and a dup2 */
+	  int e = 2 + round;
+	  write (fd[1], &e, sizeof (e));
+	  _exit (127);
+	}
+      int st = -1;
+      waitpid (pid, &st, 0);
+      close (fd[1]);
+      int got = -1, avail = -1;
+      ioctl (fd[0], FIONREAD, &avail);
+      ssize_t n = read (fd[0], &got, sizeof (got));
+      printf ("vforkpipe %d: child status %d, FIONREAD %d, read %d, value %d\n",
+	      round, st, avail, (int) n, got);
+      CHECK (WIFEXITED (st) && WEXITSTATUS (st) == 127, "exit 127");
+      CHECK (n == sizeof (got) && got == 2 + round, "the child's write arrived");
+      close (fd[0]);
+    }
+  printf ("%d checks, %d wrong\n%s\n", checks, fails, fails ? "FAIL" : "PASS");
+  return fails != 0;
+}
+
 /* ---- P98-P101 (rc62) ------------------------------------------------ */
 #include <net/if.h>
 #include <sys/ioctl.h>
@@ -3985,6 +4275,16 @@ main (int argc, char **argv)
     return ifindex_mode ();
   if (strcmp (mode, "guard") == 0)
     return guard_mode ();
+  if (strcmp (mode, "mallocmix") == 0)
+    return mallocmix_mode ();
+  if (strcmp (mode, "vforkpipe") == 0)
+    return vforkpipe_mode ();
+  if (strcmp (mode, "resumeblock") == 0)
+    return resumeblock_mode ();
+  if (strcmp (mode, "freemem") == 0)
+    return freemem_mode ();
+  if (strcmp (mode, "abortmem") == 0)
+    return abortmem_mode ();
   if (strcmp (mode, "popenfail2") == 0)
     return popenfail2_mode ();
   if (strcmp (mode, "cputime") == 0)

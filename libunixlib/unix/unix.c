@@ -47,13 +47,75 @@ static const char *find_redirection_type (const char *command_line,
 static void convert_command_line (struct proc *process, const char *cli,
 				  int cli_size);
 
-static void __badr (void) __attribute__ ((__noreturn__));
+static void __badr (unsigned int fd) __attribute__ ((__noreturn__));
 
 /* 2026 (P24, P27): the process whose __exit_status has begun (a vfork
    child's exit has its own process block), and whether that exit has
    reached the heap's removal.  */
 static struct __sul_process *exit_proc;
 static int exit_heap_gone, exit_agains;
+
+/* 2026 (P105): a vfork child shares this memory, so what its exit
+   (_exit after a failed exec) recorded here stayed for the parent: its
+   next vfork child, given the freed block's address again, was taken
+   for an exit begun before and "left at once" with OS_Exit, which ended
+   the parent (the OpenJDK port's ProcessBuilder after a missing
+   program); and the thread switcher kept to the child's exit thread
+   (P41).  Saved before the vfork and put back in the parent
+   (sys/vfork.c); a few levels for a vfork child that vforks.  */
+#define EXIT_SAVES 4
+static struct
+{
+  struct __sul_process *proc;
+  int heap_gone, agains;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  int begun;
+  struct __pthread_thread *thread;
+  unsigned int munmaps, munmap_bytes;
+#endif
+} exit_saved[EXIT_SAVES];
+static int exit_saves;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+extern volatile int __ul_exit_begun;
+extern struct __pthread_thread *__ul_exit_thread;
+extern unsigned int __ul_exit_munmaps, __ul_exit_munmap_bytes;
+#endif
+
+void
+__ul_exit_state (int save)
+{
+  if (save)
+    {
+      if (exit_saves < EXIT_SAVES)
+	{
+	  exit_saved[exit_saves].proc = exit_proc;
+	  exit_saved[exit_saves].heap_gone = exit_heap_gone;
+	  exit_saved[exit_saves].agains = exit_agains;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+	  exit_saved[exit_saves].begun = __ul_exit_begun;
+	  exit_saved[exit_saves].thread = __ul_exit_thread;
+	  exit_saved[exit_saves].munmaps = __ul_exit_munmaps;
+	  exit_saved[exit_saves].munmap_bytes = __ul_exit_munmap_bytes;
+#endif
+	}
+      exit_saves++;
+    }
+  else if (exit_saves > 0)
+    {
+      if (--exit_saves < EXIT_SAVES)
+	{
+	  exit_proc = exit_saved[exit_saves].proc;
+	  exit_heap_gone = exit_saved[exit_saves].heap_gone;
+	  exit_agains = exit_saved[exit_saves].agains;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+	  __ul_exit_begun = exit_saved[exit_saves].begun;
+	  __ul_exit_thread = exit_saved[exit_saves].thread;
+	  __ul_exit_munmaps = exit_saved[exit_saves].munmaps;
+	  __ul_exit_munmap_bytes = exit_saved[exit_saves].munmap_bytes;
+#endif
+	}
+    }
+}
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 volatile int __ul_exit_begun;	/* (P31) */
 struct __pthread_thread *__ul_exit_thread;	/* (P41) */
@@ -139,10 +201,18 @@ struct proc *__u = &___u;	/* current process */
 
 char *program_invocation_name, *program_invocation_short_name;
 
+/* 2026: the command line being parsed, for __badr's message.  */
+static const char *redir_cli;
+
 static void
-__badr (void)
+__badr (unsigned int fd)
 {
-  __unixlib_fatal ("Bad redirection");
+  char msg[320];
+  snprintf (msg, sizeof (msg),
+	    "Bad redirection (descriptor %u, limit %u) in: %.240s", fd,
+	    (unsigned int) __ul_global.sulproc->maxfd,
+	    redir_cli ? redir_cli : "?");
+  __unixlib_fatal (msg);
 }
 
 /* strtoul to avoid pulling in global verion for small executables.
@@ -421,7 +491,14 @@ __unixinit (void)
   if (SWI_DDEUtils_GetCLSize (&arg_size) != NULL)
     arg_size = 0;
 
-  size_t com_size = strlen (gbl->cli);
+  /* 2026: the command line ends at its first control character, as the
+     PRM has it for OS_GetEnv (CR or LF as well as NUL).  strlen ran on
+     to a NUL: after a vfork child's exec, the next program run with a
+     shorter command line than an earlier one saw that one's tail after
+     its CR, and parsed it as redirection ("Bad redirection").  */
+  size_t com_size = 0;
+  while ((unsigned char) gbl->cli[com_size] >= ' ')
+    com_size++;
   size_t cli_size = com_size + arg_size;
   char *cli = malloc (cli_size + 2);
   if (cli != NULL)
@@ -454,7 +531,9 @@ __unixinit (void)
   debug_printf ("-- __unixinit: create argv: cli_size=%d\n", cli_size);
 #endif
   /* Parse the command line, looking for I/O redirection.  */
+  redir_cli = cli;
   get_io_redir (cli);
+  redir_cli = NULL;
   /* Convert the command line to a argv block.  */
   convert_command_line (__u, cli, cli_size);
   free (cli);
@@ -1071,7 +1150,7 @@ check_fd_redirection (const char *filename, unsigned int fd_to_replace)
       unsigned int dup_fd = __decstrtoui (filename, NULL);
 
       if (dup_fd >= __ul_global.sulproc->maxfd)
-	__badr ();
+	__badr (dup_fd);
 
       if (dup_fd != fd_to_replace)
 	{
@@ -1080,7 +1159,7 @@ check_fd_redirection (const char *filename, unsigned int fd_to_replace)
 	}
     }
   else
-    __badr ();
+    __badr ((unsigned int) -1);
 }
 
 /* Translate the file descriptor part of [fd]>filename into a number.  */
@@ -1104,7 +1183,7 @@ get_fd_redirection (const char *redir)
       redir--;
     }
   if (fd >= __ul_global.sulproc->maxfd)
-    __badr ();
+    __badr (fd);
 
   return fd;
 }
@@ -1201,6 +1280,12 @@ get_io_redir (const char *cli)
       /* A redirector `<>' means read/write.  */
       int mode = (p[1] == '>') ? O_RDWR : O_RDONLY;
       p = check_io_redir (p, STDIN_FILENO, mode);
+      /* 2026: a filename at the end of the line leaves p on the NUL; the
+	 ++p would step past it and look for redirections in whatever is
+	 in memory after the command line ("Bad redirection" at random,
+	 from what an earlier program left in application space).  */
+      if (*p == '\0')
+	break;
     }
   
   /* By default, we redirect file descriptor 1 (stdout).  */
@@ -1224,6 +1309,8 @@ get_io_redir (const char *cli)
 	    p = check_io_redir (++p, STDOUT_FILENO, mode);
 	  else if (p[0] == '>')
 	    p = check_io_redir (p, STDOUT_FILENO, mode | O_TRUNC);
+	  if (*p == '\0')
+	    break;		/* (2026: as above) */
 	}
     }
 }
