@@ -5,6 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.13-rc67-web53 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.13-rc67:** mmap claims up to 512 KB of pages
+  ahead into the cache with the same two SWIs (P110, `UnixLib$MMapAhead`;
+  from Strada's stage-2 count of OS_DynamicArea calls);
+  `UnixLib$MallocCacheDepth` 1-8 (P111, opt-in).
+- Conflicts: README's version line and this file only.
+
 ## 5.0.3.13-rc66-web52 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.13-rc66:** `free (NULL)` returns at once,
@@ -372,6 +380,13 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+
+## 5.0.3.13-rc67 (2026-12-11, pre-release, tag v5.0.3.13-rc67)
+
+5.0.3.13-rc66 plus P110, P111. libtool `-version-info` 21:0:16 (unchanged). Tested on the owner's Pi 4 with MWC 0.46.
+
+- **Fewer SWIs for mmap.** A map of fresh pages also claims up to 512 KB of free pages after it, using the same two SWIs, into the page cache. Following maps then need no SWI: 200 maps of 64 KB took 60 SWIs, down from 412. `UnixLib$MMapAhead <KB>` sets the amount, and 0 turns it off (P110).
+- **New: `UnixLib$MallocCacheDepth` (1–8, default 1)** for trying deeper per-thread malloc caches (P111).
 
 ## 5.0.3.13-rc66 (2026-12-11, pre-release, tag v5.0.3.13-rc66)
 
