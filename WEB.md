@@ -128,6 +128,51 @@ If Thumb-2 aborts turn out not to reach ARMEABISupport, the fix belongs
 here: UnixLib's abort handler maps the page for a Thumb abort in a
 known stack and retries (or stacks are fully mapped when made, W1).
 
+## December 2026: Strada on several cores (web42 to web55)
+
+From 9 to 11 December this branch took riscos-unixlib rc47 to rc69 in
+fourteen merges, each tested with Strada on a Pi 4 with Multicore's MWC
+(0.44 to 0.46c). Most of those releases came out of what Strada's stage 2
+(WebKit's main thread on a worker core, `MiniBrowser$MainCore worker`)
+showed. The details are in CHANGELOG.md; what mattered for the browser:
+
+| web | riscos-unixlib | What it brought Strada |
+|---|---|---|
+| web42-45 | rc47-rc55 | Mutex fast path without the big lock; slowest calls (popen, fork, redirection); P78 busy pages |
+| web46 | rc59 | Recoverable SIGSEGV/SIGILL; handlers stay set; worker faults reported with their pc |
+| web47 | rc60 | Data races between cores fixed (pthread_once, the suspended flag, the big lock's owner check) |
+| web48 | rc62 | fork/exec on a worker fails cleanly (ENOSYS); posix_spawn, getifaddrs, FIONREAD |
+| web49 | rc63 | Malloc caches on worker threads, twice as deep; calloc/realloc through them (from Strada's LockStats) |
+| web50 | rc64 | **No heap or mmap areas left at exit** when the exit runs on a thread whose stack is in the mmap area (this branch's W30 stacks). Strada had left 400-600 MB per session |
+| web51 | rc65 | A cache for any thread on another core |
+| web52 | rc66 | **`free (NULL)` returns at once** (WebKit's `fastFree (nullptr)`: 277,000 lock takings per Octane); `getauxval` |
+| web53 | rc67 | mmap claims up to 512 KB ahead (`UnixLib$MMapAhead`); `UnixLib$MallocCacheDepth` |
+| web54 | rc68 | Executable maps served from the page cache get execute access (rc67's map-ahead made the JIT take a prefetch abort) |
+| web55 | rc69 | `__unixlib_malloc_cache_depth` followed whenever it's set |
+
+Measured with Strada's stage 2 (Octane 2.0, Pi 4):
+
+- **UnixLib's big lock taken by worker threads per Octane run:** 846,044
+  (rc60) to 553,686 (rc64), 258,615 (rc66, `free (NULL)`), 176,129 (rc69
+  at cache depth 2).
+- **Forwarded OS_DynamicArea calls:** 3,000-3,500 to about 2,300 with
+  map-ahead (rc68).
+- **Octane, stage 2:** 4648 (rc60, MWC 0.45f) to 4955-5228 (rc66-rc69,
+  MWC 0.46). A normal start with MWC is about 4950; with MWC unused,
+  about 4450 on the same build.
+
+Lessons for a program using this library on several cores:
+
+- **Setting `__unixlib_malloc_cache_depth` needs rc69.** Before it, the
+  depth was read when the program's first thread cache was made, which
+  is before `main` (core-0 threads have caches too).
+- **`*Set` is global.** `UnixLib$LockStats`, `UnixLib$MallocStats`,
+  `UnixLib$MMapCache` and the like apply to every UnixLib program started
+  after them: unset them after a test.
+- **Run-to-run spread is large** in the garbage-collector-heavy tests
+  (Octane's Splay ranged 2,151 to 5,710 on near-identical builds), so
+  compare several runs, not one.
+
 ## Building and testing
 
 As riscos-unixlib (docs/MAINTAINING.md): `make sources`, `make lib`,
