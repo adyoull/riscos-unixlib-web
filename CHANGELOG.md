@@ -407,6 +407,94 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.14-rc14 (2026-12-16, pre-release, tag v5.0.3.14-rc14)
+
+5.0.3.14-rc13 plus P132. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build 89).
+
+- **New opt-in `UnixLib$TickerSolo`:** with threads on other cores, the thread ticker doesn't run while only one of the program's threads is on core 0. UnixLib's callback handler then doesn't interrupt that thread at all (P132, for 0 A.D.'s crash hunt). Off unless the variable is set.
+- **New test:** `mwcruntest tickersolo`.
+
+## 5.0.3.14-rc13 (2026-12-16, pre-release, tag v5.0.3.14-rc13)
+
+5.0.3.14-rc12 plus P131. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build 89).
+
+- **`UnixLib$CtxCheck` now also checks the copy of the callback register block into the thread's save area** (P131, for 0 A.D.'s r2-took-r10 crash, a word 8 words on). With the earlier checks, it now covers every step from `__h_cback` to the final restore. Off unless the variable is set.
+
+## 5.0.3.14-rc12 (2026-12-16, pre-release, tag v5.0.3.14-rc12)
+
+5.0.3.14-rc11 plus P129 and P130. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build 88).
+
+- **The mmap cache's trim gives back one batch of pages at a time** (P129). A longer run, on another core, could give back pages that another thread's new mapping had just taken.
+- **A fatal SIGSEGV/SIGBUS report names the data address and what holds it** (P130): UnixLib's mmap area with the page's state, or a dynamic area by name.
+- **New tests:** `mwcruntest trimrace` and `mwcruntest fatalmap`.
+
+## 5.0.3.14-rc11 (2026-12-16, pre-release, tag v5.0.3.14-rc11)
+
+5.0.3.14-rc10 plus P128. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build).
+
+- **`UnixLib$CtxCheck` now also checks the callback register block** (between the kernel writing it and UnixLib using it) **and what the final restore loads** (P128, for 0 A.D.'s M5b). Off unless the variable is set.
+- **New test:** `mwcruntest cbcorrupt`.
+
+## 5.0.3.14-rc10 (2026-12-16, pre-release, tag v5.0.3.14-rc10)
+
+5.0.3.14-rc9 plus P127. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 (MWC) and on RISC OS on Linux.
+
+- **Fixed: on RISC OS on Linux, an `OS_UpCall 6` (V3DRender's GPU wait) in a threaded program gave "Illegal Instruction".** UnixLib's UpCall 6 handler is no longer installed there; that system has no V3DRender (P127).
+
+## 5.0.3.14-rc9 (2026-12-16, pre-release, tag v5.0.3.14-rc9)
+
+5.0.3.14-rc8 plus P125, P126. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build).
+
+- **Fixed: a Wimp task closing down while its threads on other cores held UnixLib's big lock left core 0 waiting for ever** (the desktop stopped) (P125).
+- **New: `UnixLib$CtxCheck`.** When set, a thread's saved registers are checked when it is switched back in. A change made while it was switched out is reported to `<Wimp$ScrapDir>.ULCtxCheck`, and the program stops (P126, for 0 A.D.'s M5b).
+- **New tests:** `mwcruntest regcheckwimp` and `ctxcorrupt`.
+
+## 5.0.3.14-rc8 (2026-12-16, pre-release, tag v5.0.3.14-rc8)
+
+5.0.3.14-rc7 plus P124. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build) and on RISC OS on Linux (5.31-39).
+
+- **Fixed: `getenv` of a RISC OS variable (a name with a `$`) from two threads at once could corrupt the heap.** The value was one buffer for the whole program; each thread now has its own (P124).
+- **New test `mwcruntest regcheck`:** core-0 threads check their registers at every step while threads on other cores send SWIs.
+
+## 5.0.3.14-rc7 (2026-12-16, pre-release, tag v5.0.3.14-rc7)
+
+5.0.3.14-rc6 plus P123, from the GNU Octave port's gaps 28-32. libtool `-version-info` 21:1:16 (unchanged; two functions added that the header already declared). Tested on RISC OS on Linux (5.31-39) and on the host.
+
+- **Added: `fegetexceptflag` and `feupdateenv`** (C99 `<fenv.h>`, needed by HDF5). The header declared them but the library didn't have them; both now return `int`, as C99 says.
+- **`/dev/dsp` opened for reading alone now fails with ENODEV** (it only plays; PortAudio used to list an input device that never recorded).
+- **`/dev/dsp` with no sound modules now fails with ENODEV,** not the RISC OS error "File 'System:Modules.DRenderer' not found".
+
+## 5.0.3.14-rc6 (2026-12-15, pre-release, tag v5.0.3.14-rc6)
+
+5.0.3.14-rc5 plus P122. libtool `-version-info` 21:1:16 (unchanged). Tested on the owner's Pi 4 with MWC 0.47b (level 15).
+
+- **Faster file reads on another core (MWC): `lseek` + `read` sends one SWI to core 0, not four.** `lseek` there only remembers the position; `read` reads at it with OS_GBPB 3; a read into the heap or an mmap no longer asks ARMEABISupport whether the buffer is a stack (P122).
+
+## 5.0.3.14-rc5 (2026-12-12, pre-release, tag v5.0.3.14-rc5)
+
+5.0.3.14-rc4 plus P121. libtool `-version-info` 21:1:16 (unchanged). Tested on the owner's Pi 4 with MWC 0.47b.
+
+- **Fixed: for an undefined instruction in Thumb code that RISC OS reports as an error, the pc a SIGILL handler (and the "Fatal signal" report) got was 2 bytes before the instruction** (P121). New test `illpctest`.
+
+## 5.0.3.14-rc4 (2026-12-12, pre-release, tag v5.0.3.14-rc4)
+
+5.0.3.14-rc3 plus P120. libtool `-version-info` 21:1:16 (unchanged). Tested on the owner's Pi 4 with MWC 0.47b.
+
+- **Fixed: `clock_gettime (CLOCK_MONOTONIC)` on core 0 with MWC could be a few microseconds into a centisecond OS_ReadMonotonicTime hadn't reached yet** (`Clock` failed with MWC 0.47b, about 30 reads in 100,000). Near a centisecond, the time is now kept within OS_ReadMonotonicTime's; elsewhere reads are as cheap as before (P120).
+
+## 5.0.3.14-rc3 (2026-12-12, pre-release, tag v5.0.3.14-rc3)
+
+5.0.3.14-rc2 plus P118, P119. libtool `-version-info` 21:1:16 (unchanged). Tested on the owner's Pi 4, with and without MWC (0.47b). `Clock`'s check against OS_ReadMonotonicTime fails with MWC 0.47b in rc2 too, so the cause is MWC 0.47b, not this release.
+
+- **Fixed: a program whose main thread called `pthread_exit` crashed at its exit without MWC** ("Application may have gone wrong", an abort in ARMEABISupport). The main thread's stack was freed twice (P119).
+- **`UnixLib$MWCTrace` now notes when a thread asking for core 0 is made from a thread on another core,** which makes it a worker thread whatever the attribute says (OpenJDK's Wimp thread) (P118).
+
+## 5.0.3.14-rc2 (2026-12-12, pre-release, tag v5.0.3.14-rc2)
+
+5.0.3.14-rc1 plus P117. libtool `-version-info` 21:1:16 (unchanged). Tested on the owner's Pi 4 with MWC 0.46c.
+
+- **`pread` is two SWIs instead of four, and `pwrite` one instead of three, for a run of them.** The file position is remembered and set only when something needs it, instead of being read and put back around every call. On a thread on another core each SWI waits for core 0. 2,000 preads used to need 6,000 `OS_Args` calls and now need 2,001 (OpenJDK's font scan: `OS_Args` waited 26.9 s) (P117).
+
 ## 5.0.3.14-rc1 (2026-12-11, pre-release, tag v5.0.3.14-rc1)
 
 5.0.3.13 plus P115, P116. libtool `-version-info` 21:1:16. Tested on the owner's Pi 4 with MWC 0.46c.

@@ -165,6 +165,7 @@ exc_data_address (const unsigned int *r, unsigned int insn)
 
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 extern int __pmp_mmap_holds (const void *addr, size_t len);
+extern int __pmp_describe (const void *addr, char *buf, size_t len);
 #endif
 
 /* From __h_error (_signal.s) for errors &80000000-&80000002, in USR mode
@@ -190,8 +191,11 @@ __ul_exception_from_error (unsigned int errnum)
   /* The dump's pc is 8 past the instruction for a data abort and for a
      prefetch abort (checked on a Pi 4: a data abort's error says "at"
      pc - 8, and a jump into a PROT_NONE page gave the page + 8), and 4
-     past an undefined instruction.  */
-  exc_regs[15] = d[15] - (kind == 0 ? 4 : 8);
+     past an undefined instruction in ARM code.  (P121) In Thumb code
+     the CPU gives an undefined instruction's address + 2, whether it is
+     a 16-bit or a 32-bit one, as the handler path above already allows
+     for (P87); this path took 4 off, 2 bytes before the instruction.  */
+  exc_regs[15] = d[15] - (kind == 0 ? ((exc_regs[16] & 0x20) ? 2 : 4) : 8);
   exc_addr = exc_regs[15];
   if (kind == 2 && !(exc_regs[16] & 0x20)
       && __valid_address ((void *) exc_regs[15], (void *) (exc_regs[15] + 4)))
@@ -623,6 +627,56 @@ __write_backtrace_thread (const unsigned int *fp)
 }
 
 
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+/* 2026 (P130, from 0 A.D. on the ARMX6, M8: a memset into a page with
+   nothing behind it, at &98354000, and no way to tell whose it was): a
+   fatal SIGSEGV/SIGBUS's report says the data address and what holds it:
+   one of UnixLib's mmap areas (with its page's state), or another dynamic
+   area (by name, OS_DynamicArea 3 and 2), or the application space.  */
+static void
+fault_where (int signo, const unsigned int *r)
+{
+  unsigned int addr;
+  if (exc_signo == signo)
+    addr = exc_addr;
+  else if (!(r[16] & 0x20)
+	   && __valid_address ((void *) r[15], (void *) (r[15] + 4)))
+    addr = exc_data_address (r, *(const unsigned int *) r[15]);
+  else
+    return;
+  char buf[200];
+  fprintf (stderr, "Data address &%08X: ", addr);
+  if (__pmp_describe ((const void *) addr, buf, sizeof (buf)))
+    {
+      fprintf (stderr, "%s\n\n", buf);
+      return;
+    }
+  int area = -1, n = 0;
+  while (n++ < 512
+	 && _swix (OS_DynamicArea, _INR (0, 1) | _OUT (1), 3, area,
+		   &area) == NULL
+	 && area != -1)
+    {
+      unsigned int size, base, max;
+      const char *name;
+      if (_swix (OS_DynamicArea, _INR (0, 1) | _OUT (2) | _OUT (3) | _OUT (5)
+		 | _OUT (8), 2, area, &size, &base, &max, &name) != NULL)
+	continue;
+      if (addr - base < max)
+	{
+	  fprintf (stderr, "dynamic area %d \"%.40s\" (base &%08X, size &%X, "
+		   "largest &%X)%s\n\n", area, name ? name : "?", base, size,
+		   max, addr - base < size ? "" : ", beyond its size");
+	  return;
+	}
+    }
+  if (addr >= 0x8000 && addr < (unsigned int) __ul_memory.appspace_limit)
+    fputs ("the application space\n\n", stderr);
+  else
+    fputs ("no dynamic area found\n\n", stderr);
+}
+#endif
+
 void
 __write_backtrace (int signo)
 {
@@ -670,6 +724,10 @@ __write_backtrace (int signo)
 	fprintf (stderr, "  r%-2d %08x%s", reg, (unsigned int) r[reg],
 		 (reg & 3) == 3 ? "\n" : "");
       fprintf (stderr, "  cpsr %08x\n\n", (unsigned int) r[16]);
+#if !defined(__TARGET_SCL__)
+      if (signo == SIGSEGV || signo == SIGBUS)
+	fault_where (signo, (const unsigned int *) r);
+#endif
     }
 #endif
 

@@ -141,6 +141,20 @@
      popenfork (P79) popen with a pthread_atfork prepare handler that joins
                an aux thread (OpenBLAS): no abort; write-mode pipes
                closed out of order.
+     trimrace [n] (P129) an aux thread maps 6 MB and shrinks it to a
+               page with mremap (the cache's trim gives back more than
+               128 pages, letting the lock go between batches) while this core maps 4.7 MB from
+               the same cached pages and writes every page: no page of
+               this core's mapping may be taken away.  Needs
+               UnixLib$MMapCache 4 (TrimRace sets it).
+     fatalmap  (P130) writes to a PROT_NONE page of its own mapping with
+               no handler: the fatal report must name the data address,
+               UnixLib's mmap area and the page's state.  Ends the program.
+     tickersolo (P132) with UnixLib$TickerSolo 1 (TickerSolo sets it):
+               while the main thread is the only core-0 thread the ticker
+               is off; a second core-0 thread starts it (both progress);
+               it stops again when that thread ends; a condition wait on
+               core 0 woken by an aux thread still works.
      pmprace   (P78) 2 aux threads mprotect, and MAP_FIXED, the same
                pages at the same moment: every call succeeds, zeros after.
      eprintf   (P76) fprintf to an unbuffered file: return values, %n,
@@ -1637,6 +1651,641 @@ closedown_mode (void)
   return bad;
 }
 
+/* 2026 (P117): pread and pwrite leave the position remembered, not set
+   back at once.  The position other calls see must be unchanged:
+   read after preads, lseek SEEK_CUR, a dup's position, write after
+   pwrite, the end of file, a position past the end.  Then 2,000 preads
+   of 512 bytes on another core, timed (each SWI there waits for core 0).  */
+static int pr_fd;
+static long long pr_us;
+
+static void *
+pr_worker (void *arg)
+{
+  (void) arg;
+  char buf[512];
+  long bad = 0;
+  long long t0 = now_ns ();
+  for (int i = 0; i < 2000; i++)
+    {
+      off_t off = (off_t) ((i * 7919) % 120) * 512;
+      if (pread (pr_fd, buf, 512, off) != 512
+	  || buf[0] != (char) (off / 512) || buf[511] != (char) (off / 512))
+	bad++;
+    }
+  pr_us = (now_ns () - t0) / 1000;
+  return (void *) bad;
+}
+
+static int
+preadmix_mode (void)
+{
+  int bad = 0;
+  const char *name = "<Wimp$ScrapDir>.ULPreadMix";
+  int fd = open (name, O_RDWR | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0)
+    {
+      printf ("WRONG: can't open %s\nFAIL\n", name);
+      return 1;
+    }
+  char blk[512], buf[512];
+  for (int i = 0; i < 128; i++)
+    {
+      memset (blk, i, sizeof blk);
+      write (fd, blk, sizeof blk);
+    }
+  lseek (fd, 1000, SEEK_SET);
+  for (int i = 0; i < 50; i++)
+    pread (fd, buf, 100, 5000 + i * 300);
+#define PCHK(c, what) do { if (!(c)) { printf ("WRONG: %s\n", what); bad++; } } while (0)
+  PCHK (lseek (fd, 0, SEEK_CUR) == 1000, "lseek SEEK_CUR after preads");
+  PCHK (read (fd, buf, 24) == 24 && buf[0] == 1 && buf[23] == 1,
+	"read after preads continues at 1000");
+  int fd2 = dup (fd);
+  pread (fd2, buf, 10, 0);
+  PCHK (lseek (fd2, 0, SEEK_CUR) == 1024, "a dup's position after its pread");
+  PCHK (pwrite (fd, "ABCD", 4, 64) == 4, "pwrite");
+  PCHK (write (fd, "WXYZ", 4) == 4, "write after pwrite");
+  PCHK (pread (fd, buf, 4, 1024) == 4 && memcmp (buf, "WXYZ", 4) == 0,
+	"write went to the position (1024)");
+  PCHK (pread (fd, buf, 4, 64) == 4 && memcmp (buf, "ABCD", 4) == 0,
+	"pwrite went to 64");
+  lseek (fd, 0, SEEK_END);
+  pread (fd, buf, 10, 0);
+  PCHK (read (fd, buf, 10) == 0, "read at the end after a pread: end of file");
+  lseek (fd, 70000, SEEK_SET);
+  pread (fd, buf, 10, 100);
+  PCHK (read (fd, buf, 10) == 0, "read past the end after a pread: end of file");
+  PCHK (write (fd, "Q", 1) == 1, "write past the end after a pread");
+  PCHK (pread (fd, buf, 1, 70000) == 1 && buf[0] == 'Q', "it went to 70000");
+  PCHK (pread (fd, buf, 1, 66000) == 1 && buf[0] == 0, "the gap is zeros");
+  close (fd2);
+  /* Timing on another core.  */
+  lseek (fd, 0, SEEK_SET);
+  for (int i = 0; i < 128; i++)
+    {
+      memset (blk, i, sizeof blk);
+      write (fd, blk, sizeof blk);
+    }
+  pr_fd = fd;
+  pthread_t t;
+  void *res;
+  make (&t, pr_worker, NULL);
+  pthread_join (t, &res);
+  printf ("preadmix: 2000 preads of 512 bytes on another core: %lld us"
+	  " (%lld us each); %ld wrong\n", pr_us, pr_us / 2000, (long) res);
+  if (res != NULL)
+    bad++;
+  close (fd);
+  remove (name);
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* 2026 (P122): on another core, lseek only remembers the position and
+   read reads at it (OS_GBPB 3), and a read into memory UnixLib knows
+   isn't a stack (an anonymous mmap, the heap) doesn't ask ARMEABISupport
+   (Multicore, 15 Dec: four SWIs to core 0 per lseek + read, now one).
+   The positions every other call sees must be as before: checked on the
+   aux thread, with a read-only and a read/write descriptor, then
+   lseek + read of 4 KB at scattered places for 2 s, into an anonymous
+   mmap and into a stack buffer, every byte checked.  */
+#define LR_SZ (256 * 1024)
+static const char *lr_name = "<Wimp$ScrapDir>.ULLseekRead";
+static long lr_reads_map, lr_reads_stack;
+
+static unsigned char
+lr_byte (unsigned pos)
+{
+  return (unsigned char) (pos * 13 + (pos >> 9));
+}
+
+static void *
+lr_worker (void *arg)
+{
+  (void) arg;
+  long bad = 0;
+  char b[64];
+#define LCHK(c, what) do { if (!(c)) { printf ("WRONG: %s\n", what); bad++; } } while (0)
+  /* Read-only.  */
+  int fd = open (lr_name, O_RDONLY);
+  LCHK (fd >= 0, "open read-only");
+  LCHK (lseek (fd, 1000, SEEK_SET) == 1000, "lseek 1000");
+  LCHK (lseek (fd, 0, SEEK_CUR) == 1000, "SEEK_CUR after lseek");
+  LCHK (read (fd, b, 10) == 10 && (unsigned char) b[0] == lr_byte (1000)
+	&& (unsigned char) b[9] == lr_byte (1009), "read at 1000");
+  LCHK (read (fd, b, 10) == 10 && (unsigned char) b[0] == lr_byte (1010),
+	"next read continues at 1010");
+  LCHK (lseek (fd, 0, SEEK_CUR) == 1020, "SEEK_CUR after reads");
+  LCHK (lseek (fd, 5, SEEK_CUR) == 1025, "SEEK_CUR +5");
+  LCHK (read (fd, b, 1) == 1 && (unsigned char) b[0] == lr_byte (1025),
+	"read after SEEK_CUR");
+  LCHK (lseek (fd, -10, SEEK_END) == LR_SZ - 10, "SEEK_END - 10");
+  LCHK (read (fd, b, 64) == 10 && (unsigned char) b[0] == lr_byte (LR_SZ - 10),
+	"short read at the end");
+  LCHK (read (fd, b, 64) == 0, "then end of file");
+  LCHK (lseek (fd, LR_SZ + 5000, SEEK_SET) == LR_SZ + 5000, "lseek past the end");
+  LCHK (read (fd, b, 10) == 0, "read past the end: end of file");
+  LCHK (lseek (fd, 0, SEEK_CUR) == LR_SZ + 5000, "still past the end");
+  LCHK (lseek (fd, LR_SZ, SEEK_SET) == LR_SZ && read (fd, b, 10) == 0,
+	"read at the end: end of file");
+  LCHK (lseek (fd, 7, SEEK_SET) == 7 && pread (fd, b, 4, 2000) == 4
+	&& (unsigned char) b[0] == lr_byte (2000), "pread after lseek");
+  LCHK (read (fd, b, 2) == 2 && (unsigned char) b[0] == lr_byte (7),
+	"read after pread continues at 7");
+  int fd2 = dup (fd);
+  LCHK (lseek (fd2, 3000, SEEK_SET) == 3000 && lseek (fd, 0, SEEK_CUR) == 3000,
+	"a dup shares the position");
+  close (fd2);
+  close (fd);
+  /* Read/write: past the end is only remembered; a write there fills
+     the gap with zeros.  */
+  fd = open (lr_name, O_RDWR);
+  LCHK (fd >= 0, "open read/write");
+  LCHK (lseek (fd, LR_SZ + 100, SEEK_SET) == LR_SZ + 100 && read (fd, b, 4) == 0,
+	"read/write: read past the end: end of file");
+  struct stat st;
+  LCHK (fstat (fd, &st) == 0 && st.st_size == LR_SZ, "not extended by it");
+  LCHK (lseek (fd, 500, SEEK_SET) == 500 && write (fd, "WXYZ", 4) == 4,
+	"write after lseek");
+  LCHK (lseek (fd, 0, SEEK_CUR) == 504, "position after the write");
+  LCHK (lseek (fd, 498, SEEK_SET) == 498 && read (fd, b, 8) == 8
+	&& memcmp (b + 2, "WXYZ", 4) == 0 && (unsigned char) b[0] == lr_byte (498)
+	&& (unsigned char) b[7] == lr_byte (505), "read back around it");
+  LCHK (lseek (fd, LR_SZ + 100, SEEK_SET) == LR_SZ + 100 && write (fd, "Q", 1) == 1,
+	"write past the end");
+  LCHK (fstat (fd, &st) == 0 && st.st_size == LR_SZ + 101, "extended to it");
+  LCHK (lseek (fd, LR_SZ + 50, SEEK_SET) == LR_SZ + 50 && read (fd, b, 51) == 51
+	&& b[0] == 0 && b[49] == 0 && b[50] == 'Q', "the gap is zeros");
+  LCHK (ftruncate (fd, LR_SZ) == 0, "truncate back");
+  LCHK (lseek (fd, 500, SEEK_SET) == 500, "lseek 500");
+  {
+    char put[4] = { (char) lr_byte (500), (char) lr_byte (501),
+		    (char) lr_byte (502), (char) lr_byte (503) };
+    LCHK (write (fd, put, 4) == 4, "put the bytes back");
+  }
+  close (fd);
+  /* lseek + read for 2 s each, into an anonymous mmap, then a stack
+     buffer.  */
+  fd = open (lr_name, O_RDONLY);
+  unsigned char *map = mmap (0, 4096, PROT_READ | PROT_WRITE,
+			     MAP_PRIVATE | MAP_ANON, -1, 0);
+  unsigned char stk[4096];
+  for (int which = 0; which < 2; which++)
+    {
+      unsigned char *buf = which ? stk : map;
+      long n = 0;
+      unsigned pos = 0;
+      long long t0 = now_ns ();
+      while (now_ns () - t0 < 2000000000LL)
+	{
+	  pos = (pos + 7 * 4096 + 123) % (LR_SZ - 4096);
+	  if (lseek (fd, pos, SEEK_SET) != (off_t) pos
+	      || read (fd, buf, 4096) != 4096)
+	    {
+	      bad++;
+	      continue;
+	    }
+	  for (int i = 0; i < 4096; i += 97)
+	    if (buf[i] != lr_byte (pos + i))
+	      {
+		bad++;
+		break;
+	      }
+	  n++;
+	}
+      if (which)
+	lr_reads_stack = n;
+      else
+	lr_reads_map = n;
+    }
+  munmap (map, 4096);
+  close (fd);
+  return (void *) bad;
+}
+
+static int
+lseekread_mode (void)
+{
+  FILE *f = fopen (lr_name, "wb");
+  if (f == NULL)
+    {
+      printf ("WRONG: can't make %s\nFAIL\n", lr_name);
+      return 1;
+    }
+  for (unsigned i = 0; i < LR_SZ; i++)
+    fputc (lr_byte (i), f);
+  fclose (f);
+  pthread_t t;
+  void *res = (void *) 1;
+  if (make (&t, lr_worker, NULL) == 0)
+    pthread_join (t, &res);
+  remove (lr_name);
+  printf ("lseekread: on another core, lseek + read of 4 KB in 2 s: %ld into"
+	  " an mmap, %ld into a stack buffer; %ld wrong\n", lr_reads_map,
+	  lr_reads_stack, (long) res);
+  printf ("%s\n", res ? "FAIL" : "PASS");
+  return res != NULL;
+}
+
+/* 2026: register integrity on core 0 while workers send SWIs (riscos-mesa,
+   16 Dec: 0 A.D.'s main thread on core 0 had r2 replaced by r10's value
+   between two register-only instructions, with its task pool on the
+   workers).  Core-0 threads (the main thread too), switched by UnixLib's
+   ticker, run an ARM loop that keeps r0-r12 in a known relation and checks
+   it at every step; aux threads meanwhile send SWIs to core 0 (getenv:
+   OS_ReadVarVal; lseek + read: OS_Args, OS_GBPB) as fast as they can.
+   Any register changed behind the code's back is caught, with all 13.  */
+extern int rc_spin (void);
+unsigned int rc_regs[13];
+__asm__ (".text\n"
+	 ".arm\n"
+	 ".align 2\n"
+	 ".global rc_spin\n"
+	 ".type rc_spin, %function\n"
+	 "rc_spin:\n\t"
+	 "push {r4-r11, lr}\n\t"
+	 "mov r0, #0\n\t"
+	 "mov r1, #0x01000000\n\t"
+	 "mov r2, #0x02000000\n\t"
+	 "mov r3, #0x03000000\n\t"
+	 "mov r4, #0x04000000\n\t"
+	 "mov r5, #0x05000000\n\t"
+	 "mov r6, #0x06000000\n\t"
+	 "mov r7, #0x07000000\n\t"
+	 "mov r8, #0x08000000\n\t"
+	 "mov r9, #0x09000000\n\t"
+	 "mov r10, #0x0a000000\n\t"
+	 "mov r11, #0x0b000000\n\t"
+	 "mov r12, #0x0c000000\n"
+	 "1:\n\t"
+	 "eor lr, r1, r0\n\tcmp lr, #0x01000000\n\tbne 9f\n\t"
+	 "eor lr, r2, r0\n\tcmp lr, #0x02000000\n\tbne 9f\n\t"
+	 "eor lr, r3, r0\n\tcmp lr, #0x03000000\n\tbne 9f\n\t"
+	 "eor lr, r4, r0\n\tcmp lr, #0x04000000\n\tbne 9f\n\t"
+	 "eor lr, r5, r0\n\tcmp lr, #0x05000000\n\tbne 9f\n\t"
+	 "eor lr, r6, r0\n\tcmp lr, #0x06000000\n\tbne 9f\n\t"
+	 "eor lr, r7, r0\n\tcmp lr, #0x07000000\n\tbne 9f\n\t"
+	 "eor lr, r8, r0\n\tcmp lr, #0x08000000\n\tbne 9f\n\t"
+	 "eor lr, r9, r0\n\tcmp lr, #0x09000000\n\tbne 9f\n\t"
+	 "eor lr, r10, r0\n\tcmp lr, #0x0a000000\n\tbne 9f\n\t"
+	 "eor lr, r11, r0\n\tcmp lr, #0x0b000000\n\tbne 9f\n\t"
+	 "eor lr, r12, r0\n\tcmp lr, #0x0c000000\n\tbne 9f\n\t"
+	 "add r0, r0, #1\n\tadd r1, r1, #1\n\tadd r2, r2, #1\n\t"
+	 "add r3, r3, #1\n\tadd r4, r4, #1\n\tadd r5, r5, #1\n\t"
+	 "add r6, r6, #1\n\tadd r7, r7, #1\n\tadd r8, r8, #1\n\t"
+	 "add r9, r9, #1\n\tadd r10, r10, #1\n\tadd r11, r11, #1\n\t"
+	 "add r12, r12, #1\n\t"
+	 "tst r0, #0x100000\n\t"
+	 "beq 1b\n\t"
+	 "mov r0, #0\n\t"
+	 "pop {r4-r11, pc}\n"
+	 "9:\n\t"
+	 "ldr lr, =rc_regs\n\t"
+	 "stmia lr, {r0-r12}\n\t"
+	 "mov r0, #1\n\t"
+	 "pop {r4-r11, pc}\n\t"
+	 ".ltorg\n"
+	 ".size rc_spin, .-rc_spin\n");
+
+/* The same loop for 32K steps (about 10 ms): the Wimp variant polls
+   between calls, as a game's main loop does each frame.  */
+extern int rc_spin_short (void);
+__asm__ (".text\n"
+	 ".arm\n"
+	 ".align 2\n"
+	 ".global rc_spin_short\n"
+	 ".type rc_spin_short, %function\n"
+	 "rc_spin_short:\n\t"
+	 "push {r4-r11, lr}\n\t"
+	 "mov r0, #0\n\t"
+	 "mov r1, #0x01000000\n\tmov r2, #0x02000000\n\tmov r3, #0x03000000\n\t"
+	 "mov r4, #0x04000000\n\tmov r5, #0x05000000\n\tmov r6, #0x06000000\n\t"
+	 "mov r7, #0x07000000\n\tmov r8, #0x08000000\n\tmov r9, #0x09000000\n\t"
+	 "mov r10, #0x0a000000\n\tmov r11, #0x0b000000\n\tmov r12, #0x0c000000\n"
+	 "1:\n\t"
+	 "eor lr, r1, r0\n\tcmp lr, #0x01000000\n\tbne 9f\n\t"
+	 "eor lr, r2, r0\n\tcmp lr, #0x02000000\n\tbne 9f\n\t"
+	 "eor lr, r3, r0\n\tcmp lr, #0x03000000\n\tbne 9f\n\t"
+	 "eor lr, r4, r0\n\tcmp lr, #0x04000000\n\tbne 9f\n\t"
+	 "eor lr, r5, r0\n\tcmp lr, #0x05000000\n\tbne 9f\n\t"
+	 "eor lr, r6, r0\n\tcmp lr, #0x06000000\n\tbne 9f\n\t"
+	 "eor lr, r7, r0\n\tcmp lr, #0x07000000\n\tbne 9f\n\t"
+	 "eor lr, r8, r0\n\tcmp lr, #0x08000000\n\tbne 9f\n\t"
+	 "eor lr, r9, r0\n\tcmp lr, #0x09000000\n\tbne 9f\n\t"
+	 "eor lr, r10, r0\n\tcmp lr, #0x0a000000\n\tbne 9f\n\t"
+	 "eor lr, r11, r0\n\tcmp lr, #0x0b000000\n\tbne 9f\n\t"
+	 "eor lr, r12, r0\n\tcmp lr, #0x0c000000\n\tbne 9f\n\t"
+	 "add r0, r0, #1\n\tadd r1, r1, #1\n\tadd r2, r2, #1\n\t"
+	 "add r3, r3, #1\n\tadd r4, r4, #1\n\tadd r5, r5, #1\n\t"
+	 "add r6, r6, #1\n\tadd r7, r7, #1\n\tadd r8, r8, #1\n\t"
+	 "add r9, r9, #1\n\tadd r10, r10, #1\n\tadd r11, r11, #1\n\t"
+	 "add r12, r12, #1\n\t"
+	 "tst r0, #0x8000\n\t"
+	 "beq 1b\n\t"
+	 "mov r0, #0\n\t"
+	 "pop {r4-r11, pc}\n"
+	 "9:\n\t"
+	 "ldr lr, =rc_regs\n\t"
+	 "stmia lr, {r0-r12}\n\t"
+	 "mov r0, #1\n\t"
+	 "pop {r4-r11, pc}\n\t"
+	 ".ltorg\n"
+	 ".size rc_spin_short, .-rc_spin_short\n");
+
+static volatile int rc_stop, rc_bad;
+static volatile long rc_swis;
+static const char *rc_name = "<Wimp$ScrapDir>.ULRegCheck";
+
+static void
+rc_report (const char *who)
+{
+  if (rc_bad++ < 3)
+    {
+      printf ("WRONG (%s): registers r0-r12:", who);
+      for (int i = 0; i < 13; i++)
+	printf (" %08X", rc_regs[i]);
+      printf ("\n");
+      for (int i = 1; i < 13; i++)
+	if ((rc_regs[i] ^ rc_regs[0]) != (unsigned) i << 24)
+	  {
+	    unsigned want = rc_regs[0] | ((unsigned) i << 24);
+	    int from = -1;
+	    for (int j = 0; j < 13; j++)
+	      if (j != i && rc_regs[i] == rc_regs[j])
+		from = j;
+	    printf ("  r%d is %08X, should be %08X%s", i, rc_regs[i], want,
+		    from >= 0 ? " (another register's value: r" : "");
+	    if (from >= 0)
+	      printf ("%d)", from);
+	    printf ("\n");
+	  }
+    }
+}
+
+static void *
+rc_core0 (void *arg)
+{
+  long n = 0;
+  while (!rc_stop)
+    {
+      if (rc_spin () != 0)
+	rc_report ((const char *) arg);
+      n++;
+    }
+  return (void *) n;
+}
+
+static void *
+rc_sender (void *arg)
+{
+  (void) arg;
+  long n = 0;
+  int fd = open (rc_name, O_RDONLY);
+  char buf[256];
+  while (!rc_stop)
+    {
+      if (getenv ("Wimp$ScrapDir") == NULL)
+	n += 0;
+      if (fd >= 0)
+	{
+	  lseek (fd, (n * 97) % 3000, SEEK_SET);
+	  (void) read (fd, buf, sizeof buf);
+	}
+      n++;
+    }
+  if (fd >= 0)
+    close (fd);
+  __atomic_add_fetch (&rc_swis, n, __ATOMIC_RELAXED);
+  return NULL;
+}
+
+static int rc_wimp;
+
+static int
+regcheck_mode (int seconds)
+{
+  setvbuf (stdout, NULL, _IONBF, 0);
+  printf ("regcheck: start\n");
+  FILE *f = fopen (rc_name, "wb");
+  if (f)
+    {
+      for (int i = 0; i < 4096; i++)
+	fputc (i & 255, f);
+      fclose (f);
+    }
+  pthread_attr_t c0;
+  pthread_attr_init (&c0);
+  pthread_attr_setmwc_np (&c0, 0);
+  pthread_t c[3], w[3];
+  static const char *names[3] = { "core-0 thread 1", "core-0 thread 2",
+				  "core-0 thread 3" };
+  int nc = 0, nw = 0;
+  for (int i = 0; i < 3; i++)
+    if (pthread_create (&c[nc], &c0, rc_core0, (void *) names[i]) == 0)
+      nc++;
+  for (int i = 0; i < 3; i++)
+    if (make (&w[nw], rc_sender, NULL) == 0)
+      nw++;
+  printf ("regcheck: %d core-0 threads and %d senders made\n", nc, nw);
+  long main_n = 0, polls = 0;
+  int task = 0;
+  /* (regcheck wimp) The main thread is a Wimp task that polls between
+     short bursts, as 0 A.D.'s does each frame: MWC then serves the
+     workers' SWIs in this task's turns, and doorbells come while core 0
+     runs the main thread in USR mode between polls.  */
+  if (rc_wimp
+      && _swix (0x400C0, _INR (0, 3) | _OUT (1), 310, 0x4B534154,
+		"ULRegCheck", 0, &task) != NULL)
+    {
+      printf ("regcheck: Wimp_Initialise failed\n");
+      task = 0;
+    }
+  long long t0 = now_ns ();
+  while (now_ns () - t0 < (long long) seconds * 1000000000LL)
+    {
+      if (task)
+	{
+	  int block[64];
+	  int reason = 0;
+	  for (int k = 0; k < 4; k++)
+	    {
+	      if (rc_spin_short () != 0)
+		rc_report ("main thread (Wimp)");
+	      main_n++;
+	    }
+	  /* Wimp_Poll, null events wanted.  */
+	  if (_swix (0x400C7, _INR (0, 1) | _OUT (0), 0, block, &reason)
+	      == NULL)
+	    polls++;
+	}
+      else
+	{
+	  if (rc_spin () != 0)
+	    rc_report ("main thread");
+	  main_n++;
+	}
+    }
+  if (task)
+    {
+      printf ("regcheck: %ld Wimp_Polls; main loops are 32K steps\n", polls);
+      _swix (0x400DD, _INR (0, 1), task, 0x4B534154);	/* Wimp_CloseDown */
+    }
+  rc_stop = 1;
+  printf ("regcheck: stopping (main did %ld loops)\n", main_n);
+  long cn[3] = { 0, 0, 0 };
+  for (int i = 0; i < nc; i++)
+    {
+      void *r;
+      pthread_join (c[i], &r);
+      cn[i] = (long) r;
+    }
+  for (int i = 0; i < nw; i++)
+    pthread_join (w[i], NULL);
+  remove (rc_name);
+  printf ("regcheck: %d s, %d core-0 threads + main, %d senders; loops of"
+	  " 1M steps: main %ld, threads %ld %ld %ld; sender rounds %ld"
+	  " (each getenv + lseek + read); %d wrong\n", seconds, nc, nw, main_n,
+	  cn[0], cn[1], cn[2], (long) rc_swis, rc_bad);
+  printf ("%s\n", rc_bad || nc != 3 || nw != 3 ? "FAIL" : "PASS");
+  return rc_bad != 0;
+}
+
+/* 2026 (P126): UnixLib$CtxCheck must catch a switched-out thread's saved
+   registers being written.  A core-0 thread spins in rc_spin; while it is
+   switched out the main thread copies its saved r10 into its saved r2
+   (what 0 A.D.'s M5b looked like).  With UnixLib$CtxCheck 1 the program
+   must stop (abort) with <Wimp$ScrapDir>.ULCtxCheck naming r2; without
+   it, rc_spin reports the wrong r2 and the test says so.  The save area
+   pointer is the thread's second word (__PTHREAD_CONTEXT_OFFSET).  */
+static void *
+cc_spin (void *arg)
+{
+  (void) arg;
+  for (;;)
+    if (rc_spin () != 0)
+      {
+	rc_report ("ctxcorrupt thread");
+	return (void *) 1;
+      }
+}
+
+static int
+ctxcorrupt_mode (void)
+{
+  setvbuf (stdout, NULL, _IONBF, 0);
+  pthread_attr_t c0;
+  pthread_attr_init (&c0);
+  pthread_attr_setmwc_np (&c0, 0);
+  pthread_t t;
+  if (pthread_create (&t, &c0, cc_spin, NULL) != 0)
+    {
+      printf ("WRONG: thread not made\nFAIL\n");
+      return 1;
+    }
+  usleep (200000);			/* it runs, and is switched out */
+  int *ctx = ((int **) t)[1];
+  printf ("ctxcorrupt: the thread's saved r2 %08X, r10 %08X; r2 := r10\n",
+	  (unsigned) ctx[2], (unsigned) ctx[10]);
+  ctx[2] = ctx[10];
+  usleep (500000);			/* it runs again */
+  printf ("ctxcorrupt: still running: UnixLib$CtxCheck didn't stop it\n");
+  printf ("%s\n", rc_bad ? "(rc_spin saw the wrong r2)" : "");
+  return 1;
+}
+
+/* 2026 (P128): UnixLib$CtxCheck's callback-block check must catch the
+   block being written between the kernel writing it and UnixLib using
+   it.  A thread on another core keeps writing &DEADBEEF into the block's
+   r2 slot while core-0 threads spin in rc_spin and the ticker switches
+   them.  With UnixLib$CtxCheck 1 the program must stop with
+   <Wimp$ScrapDir>.ULCtxCheck naming the callback block and r2 (or a
+   save area, if the write lands later).  The block's address is
+   __ul_global.pthread_callevery_rma (offset 112, GBL_PTH_CALLEVERY_RMA).  */
+extern char __ul_global[];
+static volatile int cb_stop;
+
+static void *
+cb_writer (void *arg)
+{
+  volatile unsigned int *block = arg;
+  while (!cb_stop)
+    block[2] = 0xDEADBEEFu;
+  return NULL;
+}
+
+static int
+cbcorrupt_mode (void)
+{
+  setvbuf (stdout, NULL, _IONBF, 0);
+  volatile unsigned int *block = *(volatile unsigned int **) (__ul_global + 112);
+  pthread_attr_t c0;
+  pthread_attr_init (&c0);
+  pthread_attr_setmwc_np (&c0, 0);
+  pthread_t t, w;
+  if (pthread_create (&t, &c0, cc_spin, NULL) != 0
+      || make (&w, cb_writer, (void *) block) != 0)
+    {
+      printf ("WRONG: threads not made\nFAIL\n");
+      return 1;
+    }
+  printf ("cbcorrupt: block %p; a thread on another core writes its r2\n",
+	  (void *) block);
+  long n = 0;
+  long long t0 = now_ns ();
+  while (now_ns () - t0 < 10000000000LL)
+    {
+      if (rc_spin () != 0)
+	rc_report ("cbcorrupt main");
+      n++;
+    }
+  cb_stop = 1;
+  printf ("cbcorrupt: 10 s and not stopped (main %ld loops, %d wrong seen):"
+	  " UnixLib$CtxCheck didn't catch it\n", n, rc_bad);
+  return 1;
+}
+
+/* 2026 (P118): an aux thread making a thread with an attribute asking
+   for core 0: it is an aux thread all the same (as before), and with
+   UnixLib$MWCTrace set the trace says so.  */
+extern int __ul_mwc_aux_self (void);
+static void *
+c0a_child (void *arg)
+{
+  (void) arg;
+  return __ul_mwc_aux_self () ? (void *) 1 : (void *) 2;
+}
+
+static void *
+c0a_parent (void *arg)
+{
+  (void) arg;
+  pthread_attr_t a;
+  pthread_attr_init (&a);
+  pthread_attr_setmwc_np (&a, 0);
+  pthread_t t;
+  void *r = NULL;
+  if (pthread_create (&t, &a, c0a_child, NULL) != 0)
+    return (void *) 3;
+  pthread_join (t, &r);
+  return r;
+}
+
+static int
+core0fromaux_mode (void)
+{
+  pthread_t t;
+  void *r = NULL;
+  make (&t, c0a_parent, NULL);
+  pthread_join (t, &r);
+  printf ("core0fromaux: the child of an aux thread asking for core 0 is %s"
+	  " (c0a_child at %p)\n", r == (void *) 1 ? "an aux thread"
+	  : r == (void *) 2 ? "a core-0 thread" : "not made", (void *) c0a_child);
+  int bad = r != (void *) 1;
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
 static int
 mapahead_mode (void)
 {
@@ -2738,6 +3387,247 @@ pmprace_mode (void)
   int bad = pr_bad[0] || pr_bad[1];
   printf ("%s\n", bad ? "FAIL" : "PASS");
   return bad;
+}
+
+/* (P129) The cache's trim on an aux thread let the lock go between
+   batches of pages it gave back, and another thread's new mapping could
+   take the later batches' cached pages meanwhile; they were then given
+   back from under it (0 A.D. on the ARMX6).  */
+#include <setjmp.h>
+#include <signal.h>
+#define TR_AUX (1536u * 4096u)	/* 6 MB */
+#define TR_C0 (1200u * 4096u)	/* 4.7 MB */
+static volatile int tr_stop;
+static volatile long tr_aux_rounds, tr_aux_bad;
+static sigjmp_buf tr_jmp;
+static volatile unsigned int tr_fault_addr;
+
+static void
+tr_segv (int sig, siginfo_t *si, void *uc)
+{
+  (void) sig;
+  (void) uc;
+  tr_fault_addr = (unsigned int) si->si_addr;
+  siglongjmp (tr_jmp, 1);
+}
+
+static void *
+trimrace_worker (void *arg)
+{
+  (void) arg;
+  while (!tr_stop)
+    {
+      unsigned char *p = mmap (NULL, TR_AUX, PROT_READ | PROT_WRITE,
+			       MAP_PRIVATE | MAP_ANON, -1, 0);
+      if (p == MAP_FAILED)
+	{
+	  tr_aux_bad++;
+	  continue;
+	}
+      for (size_t i = 0; i < TR_AUX; i += 4096)
+	p[i] = 1;
+      /* mremap's shrink is the call whose own hold is its only one
+	 (munmap's PTHREAD_UNSAFE is a second), so its trim lets the
+	 lock go.  */
+      void *k = mremap (p, TR_AUX, 4096, 0);
+      if (k != p)
+	tr_aux_bad++;
+      munmap (p, 4096);
+      tr_aux_rounds++;
+    }
+  return NULL;
+}
+
+static int
+trimrace_mode (int argc, char **argv)
+{
+  int rounds = argc > 2 ? atoi (argv[2]) : 600;
+  const char *c = getenv ("UnixLib$MMapCache");
+  printf ("trimrace: UnixLib$MMapCache %s, %d rounds\n", c ? c : "(unset)",
+	  rounds);
+  struct sigaction sa, old;
+  memset (&sa, 0, sizeof (sa));
+  sa.sa_sigaction = tr_segv;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, &old);
+  pthread_t t;
+  make (&t, trimrace_worker, NULL);
+  volatile long faults = 0, nonzero = 0, failed = 0;
+  volatile unsigned int first_fault = 0;
+  long long t0 = now_ns ();
+  for (int r = 0; r < rounds; r++)
+    {
+      unsigned char *volatile q = mmap (NULL, TR_C0, PROT_READ | PROT_WRITE,
+			       MAP_PRIVATE | MAP_ANON, -1, 0);
+      if (q == MAP_FAILED)
+	{
+	  failed++;
+	  continue;
+	}
+      static volatile size_t i;
+      i = 0;
+      if (sigsetjmp (tr_jmp, 1))
+	{
+	  if (!faults++)
+	    first_fault = tr_fault_addr;
+	  i += 4096;
+	}
+      for (; i < TR_C0; i += 4096)
+	{
+	  nonzero += q[i] != 0;
+	  q[i] = 2;
+	}
+      munmap (q, TR_C0);
+    }
+  long long t1 = now_ns ();
+  tr_stop = 1;
+  pthread_join (t, NULL);
+  sigaction (SIGSEGV, &old, NULL);
+  printf ("trimrace: %d rounds here, %ld on the aux thread, %lld ms;"
+	  " faults %ld (first at &%08X), not zeroed %ld, mmap failed %ld/%ld\n",
+	  rounds, tr_aux_rounds, (t1 - t0) / 1000000, faults, first_fault,
+	  nonzero, failed, tr_aux_bad);
+  int bad = faults || nonzero || failed || tr_aux_bad;
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad;
+}
+
+/* (P130) A fatal SIGSEGV's report says where the data address is.  */
+static int
+fatalmap_mode (void)
+{
+  volatile char *p = mmap (NULL, 3 * 4096, PROT_READ | PROT_WRITE,
+			   MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (p == MAP_FAILED || mprotect ((char *) p + 4096, 4096, PROT_NONE))
+    {
+      printf ("WRONG: no mapping\nFAIL\n");
+      return 1;
+    }
+  printf ("fatalmap: writing to &%08X (PROT_NONE); the report should say"
+	  " so\n", (unsigned int) (p + 4096 + 12));
+  fflush (stdout);
+  p[4096 + 12] = 1;
+  printf ("WRONG: no fault\nFAIL\n");
+  return 1;
+}
+
+/* (P132) UnixLib$TickerSolo.  */
+extern unsigned int __pthread_ticker_state (int *running, int *held);
+static volatile int ts_stop;
+static volatile unsigned long ts_aux_work[2], ts_c0_work;
+static pthread_mutex_t ts_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t ts_c = PTHREAD_COND_INITIALIZER;
+static volatile int ts_flag;
+
+static void *
+ts_aux (void *arg)
+{
+  int id = (int) (long) arg;
+  while (!ts_stop)
+    {
+      ts_aux_work[id]++;
+      if (id == 1 && ts_flag == 1)
+	{
+	  struct timespec d = { 0, 200000000 };
+	  nanosleep (&d, NULL);
+	  pthread_mutex_lock (&ts_m);
+	  ts_flag = 2;
+	  pthread_cond_signal (&ts_c);
+	  pthread_mutex_unlock (&ts_m);
+	}
+    }
+  return NULL;
+}
+
+static void *
+ts_core0 (void *arg)
+{
+  long long end = now_ns () + 1000000000LL;
+  (void) arg;
+  while (now_ns () < end)
+    ts_c0_work++;
+  return NULL;
+}
+
+/* Spin for MS milliseconds; returns the ticker calls meanwhile.  */
+static unsigned int
+ts_spin (int ms, int *running, int *held, unsigned long *loops)
+{
+  int r, h;
+  unsigned int t0 = __pthread_ticker_state (&r, &h);
+  long long end = now_ns () + (long long) ms * 1000000;
+  unsigned long n = 0;
+  while (now_ns () < end)
+    n++;
+  unsigned int t1 = __pthread_ticker_state (running, held);
+  *loops = n;
+  return t1 - t0;
+}
+
+static int
+tickersolo_mode (void)
+{
+  const char *v = getenv ("UnixLib$TickerSolo");
+  int bad = 0, r, h;
+  unsigned long n;
+  printf ("tickersolo: UnixLib$TickerSolo %s\n", v ? v : "(unset)");
+  pthread_t a[2], c;
+  for (int i = 0; i < 2; i++)
+    make (&a[i], ts_aux, (void *) (long) i);
+  /* Long enough for the switcher's recheck (every 64 switches).  */
+  unsigned int k = ts_spin (2000, &r, &h, &n);
+  printf ("tickersolo: main alone on core 0, first 2 s: %u ticks, running %d,"
+	  " held %d\n", k, r, h);
+  k = ts_spin (1000, &r, &h, &n);
+  printf ("tickersolo: main alone on core 0, next 1 s: %u ticks, running %d,"
+	  " held %d\n", k, r, h);
+  if (k > 2 || r || !h)
+    {
+      printf ("WRONG: the ticker should be off\n");
+      bad++;
+    }
+  pthread_attr_t c0;
+  pthread_attr_init (&c0);
+  pthread_attr_setmwc_np (&c0, 0);
+  if (pthread_create (&c, &c0, ts_core0, NULL) != 0)
+    {
+      printf ("WRONG: no core-0 thread\nFAIL\n");
+      return 1;
+    }
+  k = ts_spin (500, &r, &h, &n);
+  printf ("tickersolo: with a second core-0 thread, 0.5 s: %u ticks,"
+	  " running %d, held %d; main %lu loops, the other %lu\n", k, r, h, n,
+	  ts_c0_work);
+  if (k < 5 || !r || h || n == 0 || ts_c0_work == 0)
+    {
+      printf ("WRONG: the ticker should run, and both threads progress\n");
+      bad++;
+    }
+  pthread_join (c, NULL);
+  k = ts_spin (1000, &r, &h, &n);
+  printf ("tickersolo: that thread ended, 1 s: %u ticks, running %d, held %d\n",
+	  k, r, h);
+  if (k > 2 || r || !h)
+    {
+      printf ("WRONG: the ticker should be off again\n");
+      bad++;
+    }
+  long long t0 = now_ns ();
+  pthread_mutex_lock (&ts_m);
+  ts_flag = 1;
+  while (ts_flag != 2)
+    pthread_cond_wait (&ts_c, &ts_m);
+  pthread_mutex_unlock (&ts_m);
+  printf ("tickersolo: a condition wait woken by an aux thread: %lld ms\n",
+	  (now_ns () - t0) / 1000000);
+  ts_stop = 1;
+  for (int i = 0; i < 2; i++)
+    pthread_join (a[i], NULL);
+  printf ("tickersolo: aux work %lu and %lu\n", ts_aux_work[0], ts_aux_work[1]);
+  if (!ts_aux_work[0] || !ts_aux_work[1])
+    bad++;
+  printf ("%s\n", bad ? "FAIL" : "PASS");
+  return bad != 0;
 }
 
 /* (P79) Octave's gap 23: a pthread_atfork prepare handler that joins a
@@ -4767,12 +5657,35 @@ main (int argc, char **argv)
     return mapexec_mode ();
   if (strcmp (mode, "bigmap") == 0)
     return bigmap_mode ();
+  if (strcmp (mode, "preadmix") == 0)
+    return preadmix_mode ();
+  if (strcmp (mode, "lseekread") == 0)
+    return lseekread_mode ();
+  if (strcmp (mode, "regcheck") == 0)
+    return regcheck_mode (argc > 2 ? atoi (argv[2]) : 20);
+  if (strcmp (mode, "ctxcorrupt") == 0)
+    return ctxcorrupt_mode ();
+  if (strcmp (mode, "cbcorrupt") == 0)
+    return cbcorrupt_mode ();
+  if (strcmp (mode, "regcheckwimp") == 0)
+    {
+      rc_wimp = 1;
+      return regcheck_mode (argc > 2 ? atoi (argv[2]) : 20);
+    }
+  if (strcmp (mode, "core0fromaux") == 0)
+    return core0fromaux_mode ();
   if (strcmp (mode, "closedown") == 0)
     return closedown_mode ();
   if (strcmp (mode, "pmpmt") == 0)
     return pmpmt_mode ();
   if (strcmp (mode, "eprintf") == 0)
     return eprintf_mode ();
+  if (strcmp (mode, "trimrace") == 0)
+    return trimrace_mode (argc, argv);
+  if (strcmp (mode, "fatalmap") == 0)
+    return fatalmap_mode ();
+  if (strcmp (mode, "tickersolo") == 0)
+    return tickersolo_mode ();
   if (strcmp (mode, "pmprace") == 0)
     return pmprace_mode ();
   if (strcmp (mode, "popenfork") == 0)
@@ -5064,6 +5977,10 @@ main (int argc, char **argv)
 	  printf ("suspend: MWC level %u: %d\n", mwc ? __ul_mwc.level : 0, e);
 	  if (mwc)
 	    CHECK (e == ENOTSUP, "before level 6: ENOTSUP (%d)", e);
+	  /* Without MWC a thread on this core can be suspended: let it go
+	     again, or the join below deadlocks (no runnable threads).  */
+	  if (e == 0)
+	    pthread_resume_thread (t[0]);
 	  sus_stop = 1;
 	  pthread_join (t[0], NULL);
 	  printf ("%d checks, %d wrong\n%s\n", checks, fails, fails ? "FAIL" : "PASS");

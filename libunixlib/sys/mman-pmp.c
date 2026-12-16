@@ -981,7 +981,18 @@ pmp_refix (struct pmp *a, unsigned first, unsigned n, int prot)
 }
 
 /* (P54) Cached pages beyond the limit go back to RISC OS, the highest
-   first, down to three quarters of it.  */
+   first, down to three quarters of it.
+
+   2026 (P129, from 0 A.D. on the ARMX6, M8: a memset into a page of a
+   new mapping faulted)  At most BATCH pages a pmp_release.  The pages
+   trimmed aren't the caller's: they were cached when this scan saw them.
+   A release of more than BATCH pages lets the lock go between batches
+   (P77, on another core), and meanwhile another thread's mmap could take
+   the cached pages of a later batch (KEPT, then MAPPED, zeroed and in
+   use); that batch then read them as the new mapping's and gave them
+   back, so the new mapping had pages with nothing behind them.  One
+   batch is read and made BUSY with the lock held, and the scan goes on
+   from what the pages are when the lock is back.  */
 static void
 pmp_trim (void)
 {
@@ -1001,7 +1012,8 @@ pmp_trim (void)
 	    }
 	  unsigned end = p;
 	  while (p > 0 && a->kind[p - 1] == PG_CACHED
-		 && end - (p - 1) <= pmp_cached - target)
+		 && end - (p - 1) <= pmp_cached - target
+		 && end - (p - 1) <= BATCH)
 	    p--;
 	  pmp_release (a, p, end - p, PG_FREE);
 	}
@@ -1332,6 +1344,30 @@ __pmp_stats (unsigned int *out)
   out[5] = pst.swis;
   out[6] = pmp_cached;
   out[7] = pmp_count;
+  return 1;
+}
+
+/* 2026 (P130): for a fatal fault's report (signal/post.c): if ADDR is in
+   one of UnixLib's mmap areas, which, and what its page is.  0 if not
+   ours.  Reads only (no lock: the program is ending).  */
+int
+__pmp_describe (const void *addr, char *buf, size_t len)
+{
+  static const char *const kinds[] =
+    { "free (not mapped)", "reserved (no memory behind it)", "mapped",
+      "PROT_NONE (hidden)", "cached (freed, still mapped)",
+      "stale (not mapped in)", "busy (being given back)",
+      "kept (being mapped)" };
+  struct pmp *a = pmp_holds (addr, 1);
+  if (!a)
+    return 0;
+  unsigned pg = ((const char *) addr - a->base) / PAGE;
+  unsigned k = a->kind[pg];
+  snprintf (buf, len, "UnixLib's mmap area %d (base &%08X, %u pages, "
+	    "%u cached), page %u: %s, prot %u",
+	    (int) (a - pmps) + 1, (unsigned) a->base, a->pages, pmp_cached,
+	    pg, k < sizeof (kinds) / sizeof (kinds[0]) ? kinds[k] : "?",
+	    (unsigned) a->prot[pg]);
   return 1;
 }
 

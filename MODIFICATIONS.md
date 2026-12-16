@@ -3415,6 +3415,297 @@ After such a run, no later program on the Pi could reserve 64 MB until a reboot.
 - `mwcruntest bigmap` (new): 3800, 2900 and 2048 MB are refused with ENOMEM in under 5 µs, with no new area. 64 MB `PROT_NONE` still reserves.
 - OpenJDK's `bigmap` reproducer, built with this library: every probe of 2 GB and more fails at once, "allocatable: 2047 MB". `bigmap check` (64 MB) then succeeds.
 
+### P117. pread and pwrite remember the position instead of setting it back (`unix/dev.c`) - commit `4251c67`
+
+**Problem (OpenJDK, 12 Dec).** Java's font test took 38.2 s on worker cores against 11.1 s on core 0. MWCInfo showed 18,139 `OS_Args` calls, which waited 26.9 s for core 0 to do 3 ms of work. Each `pread` was four SWIs:
+1. `OS_Args` GetFilePtr;
+2. `OS_Args` GetExtent;
+3. `OS_GBPB 3`;
+4. `OS_Args` SetFilePtr, to put the pointer back.
+
+From a worker, each of these is a round trip to core 0.
+
+**Change.** The descriptor's position goes into the table of remembered positions instead of being set back. That table is already used for a position past the end (W28): it is set as the file pointer by the next read, write or exec, and lseek and the next pread read it with no SWI. A run of preads is two SWIs each (GetExtent and `OS_GBPB 3`). `pwrite` is the same, with one SWI each.
+- A handle that stays open after close (one from the OS, such as a redirection's) gets the position back as its pointer at close, as before.
+- The extent check stays, so a read past the end never reaches the filing system.
+
+**Verification (Pi, MWC 0.46c).** `mwcruntest preadmix` (new) checks that the position other calls see doesn't change: read and lseek after preads, a dup's position, write after pwrite, end of file, and past the end with the gap of zeros. It then times 2,000 preads of 512 bytes on a worker.
+
+| Build | `OS_Args` calls (MWCInfo) | Time |
+|---|---|---|
+| 5.0.3.14-rc1 | 6,000 | 670 µs a pread |
+| This change | 2,001 | 629 µs a pread |
+
+- The `OS_Args` waits fall from 0.94 s to 0.07 s.
+- On a quiet machine `OS_GBPB` dominates. On a busy core 0, where OpenJDK's `OS_Args` waited 15–20 ms each, the saving is the waits.
+- `preadtest` passes, and the full regression set is as for 5.0.3.14-rc1.
+
+### P118. `UnixLib$MWCTrace` notes a core-0 thread asked for from an aux thread (`pthread/create.c`, `pthread/mwcrun.c`) - commit `5fe5b75`
+
+**Problem (OpenJDK, 12 Dec).** A thread made by an aux thread is an aux thread, whatever its attribute says. OpenJDK's AWT Wimp thread was made from a Java thread on a worker with `pthread_attr_setmwc_np (&a, 0)`. So it ran on a worker, and its forwarded `Wimp_PollIdle` stalled the program (MWC 0.47b now refuses it). Nothing showed that the attribute had been overruled.
+
+**Change.**
+- `pthread_create` on an aux thread with an attribute asking for core 0 counts it, and remembers the start routine.
+- The next `UnixLib$MWCTrace` line written from core 0 is preceded by `create: core 0 asked from an aux thread: aux (times, fn)`. The trace can't be written from aux threads, so `trace_line` was split out of `__ul_mwc_trace`.
+- Behaviour is unchanged.
+
+**Verification (Pi, MWC 0.47b).** `mwcruntest core0fromaux` (new): an aux thread makes a thread asking for core 0, and it is an aux thread (PASS). The trace reads `create: core 0 asked from an aux thread: aux (times, fn) 00000001 00010D28`, which is the test's `c0a_child`.
+
+### P119. The main thread's stack isn't freed when its node is cleaned up (`pthread/context.c`) - commit `d11f6f1`
+
+**Problem.** `mwcruntest exitmain` without MWC: the main thread calls `pthread_exit`, three threads finish, and the program's exit ends in "Internal error: abort on data transfer" in ARMEABISupport (+&1228), shown as "Application may have gone wrong". 5.0.3.14-rc1 does the same, so it is old.
+- **Cause:** a double free. `__pthread_cleanup_idle` freed the main thread's ARMEABISupport stack, whose handle is in its node from `__get_main_stack`. SharedUnixLibrary then freed the same handle (`PROC_STACK`) at the exit.
+- **Why MWC hid it:** with MWC, the program ends from the idle thread by another path.
+
+**Change.** The stack whose handle is the process's main stack handle (`sulproc->stack_handle`) is left for the exit to free, as the main stack always was. Other threads' stacks are freed as before.
+
+**Verification (Pi).**
+- **Without MWC:** `exitmain` ended cleanly 3 times out of 3, with no error box.
+- **With MWC 0.47b:** also 3 out of 3.
+- **The rest of the set,** with and without MWC: the core-0 sets (LockKeys … ITimer), MWCModes, MWCStack, MWCAsk, UpCall6, ExitJoin, the fork, exit and Stage2 sets, and 19 mwcruntest modes behaved as before.
+- **Not this change:** `Clock`'s "reads between OS_ReadMonotonicTime's" check fails with MWC 0.47b (27–38 of 100,000 reads late). The 5.0.3.14-rc2 `clocktest` fails the same way, and it passed with MWC 0.46/0.47a, so the cause is MWC 0.47b. Reported to Multicore.
+- A test fix found on the way: `mwcruntest suspend` without MWC suspended a core-0 thread and never resumed it, so its join deadlocked.
+
+### P120. Core 0's counter clock agrees with OS_ReadMonotonicTime near a centisecond (`time/clk_gettime.c`) - commit `c42fa78`
+
+**Problem.** `clocktest` check 5 with MWC 0.47b: 27–38 of 100,000 `clock_gettime (CLOCK_MONOTONIC)` reads on core 0 were "late", a few microseconds into a centisecond that OS_ReadMonotonicTime, read just after, hadn't reached. The rc2 `clocktest` did the same, and it passed with MWC 0.46/0.47a, so the timing had changed, not UnixLib. 30 in 100,000 is a lead of about 3 us.
+- **Cause:** since P72, core 0 reads MWC's counter (CNTVCT) directly, from an anchor taken once. The anchor's time is read just after its counter value, so it is a moment late. The OS's centisecond also goes up only when core 0 takes the tick interrupt, some microseconds after the timer reloads. ARMv7/v8 can take a pending interrupt lazily: an ISB, a SWI or another exception makes it happen (ROOL forum, "HAL timer issues", Jeffrey Lee, Dec 2026). ROOL's proposed nanosecond timer also says OS_ReadMonotonicTime64 and OS_ReadMonotonicTime aren't guaranteed to always agree. So a counter-only clock can't promise the OS's centisecond at a boundary.
+
+**Change.**
+- **Away from a centisecond:** if the counter's time is more than 250 us (`C0_BAND`) from one, it is used as before, with no SWI. That is about 95% of reads.
+- **Near one:** the counter is read, then OS_ReadMonotonicTime (whose SWI takes any pending tick interrupt first), and the time is clamped into that centisecond. A time that only goes up, clamped into a centisecond that only goes up, still only goes up.
+- **If they disagree by more than 2 ms (`C0_LIMIT`):** core 0 goes back to the HAL way (T8). The last time given is first raised to the counter's time, so the clock can't go back.
+- **Unchanged:** aux threads, the anchor itself, and everything without MWC.
+
+**Verification (Pi 4, MWC 0.47b).**
+- **`clocktest`:** 6 runs, check 5 "0 early, 0 late" each time; reads still cost 0.15–0.20 us.
+- **The rest of the set:** the core-0 set (LockKeys … ITimer), MWCRun, MWCModes, MWCStack, MWCAsk, UpCall6, ExitJoin, the fork and Stage2 sets, 19 mwcruntest modes, `core0fromaux` and `exitmain` ×3 behaved as in rc3.
+
+### P121. A Thumb undefined instruction's pc, when RISC OS reports it as an error (`signal/post.c`) - commit `120f650`
+
+**Problem.** Found while answering Strada's TaskWindow report. `__ul_exception_from_error`, the path for a hardware exception that RISC OS reports as an error (&80000000), took 4 off the dump's pc for an undefined instruction. That is right for ARM code. In Thumb state the CPU's return address for an undefined instruction is the instruction + 2, whether it is a 16-bit or a 32-bit instruction. So a handler's `arm_pc`, and the "Fatal signal" registers, would be 2 bytes before the instruction. The other path, the environment's undefined-instruction handler, already took 2 off in Thumb state (P87).
+
+**Change.** Take 2 off when the dump's CPSR has the T bit, and 4 otherwise. Prefetch and data aborts (8) are the same in both states and are unchanged.
+
+**Verification (Pi 4, MWC 0.47b).**
+- **New test `illpctest`:** an ARM `udf`, a Thumb 16-bit `udf` and a Thumb 32-bit `udf.w`, each with a SA_SIGINFO handler that checks `arm_pc` and carries on after the instruction. All three gave the instruction's own address.
+- **The fix itself isn't exercised:** on this Pi the signal came through the handler path. A build without P121 gave the same, right result, and the test can't make RISC OS take the error path. The handler path's Thumb rule, which P121 copies, is confirmed by the test.
+- **The rest of the set:** faulttest, the core-0 set (Clock included), the fork, Stage2 and exitmain sets, 19 mwcruntest modes, `core0fromaux`, and the MWC set (whose `fault` mode raised its usual box) behaved as in rc4.
+- **One unexplained hang:** the first version of the test (all cases in one run, no guard) froze the desktop once, and the owner restarted the Pi. Since then the test runs one case per argument, with unbuffered output, a guard against more than 10 signals, and nops before each Thumb `udf`. That version, and the full run, passed.
+
+### P122. One SWI to core 0 for lseek + read on another core, not four (`unix/dev.c`) - commit `d6eb7ba`
+
+**Problem.** Multicore, 15 Dec: on a thread on another core (MWC), each `lseek` + 4 KB `read` sent four SWIs to core 0. Every forwarded SWI is a round trip, however little work core 0 does for it. On the ARMX6, the OS_Args and ARMEABISupport_StackOp calls cost 4.1 s of filet2's 10 s.
+- **`lseek` (SEEK_SET):** OS_Args GetExtent, to decide whether the position is past the end, then OS_Args SetFilePtr.
+- **`read`:** ARMEABISupport_StackOp, from `touch_stack_pages` asking whether the buffer is in a stack, even for filet2's anonymous mmap; then OS_GBPB 4.
+
+**Change.**
+- **`lseek` on another core:** the position is only remembered, inside the file or past it, as a pread's already is (P117). It uses no SWI. On core 0 the pointer is set at once, as before. Everything already treats a remembered position as the descriptor's position: SEEK_CUR, read, write, pread, exec, and close (P117).
+- **`read` at a remembered position, on any core:** OS_GBPB 3 reads at the position, one SWI. If no bytes were read, the position stays remembered; otherwise the pointer is after them, as OS_GBPB 3 leaves it.
+  - **A handle open for writing:** the extent is read first, so a position past the end is never set as the pointer (which would extend the file). That's two SWIs.
+  - **A read-only handle** (opened here with OPENIN, so it can't be extended): an error, such as a position past the end, falls back to the old way, which gives end of file.
+  - **A handle from the OS** (a redirection's) always counts as writable.
+- **`touch_stack_pages`:** no SWI for memory UnixLib knows isn't a stack: the program and its heap in application space, the heap's dynamic area, and UnixLib's own mmap area. Other buffers are asked about as before.
+
+**Verification (Pi 4, MWC 0.47b level 15).**
+- **New `mwcruntest lseekread` (on an aux thread),** checking:
+  - read-only: lseek and SEEK_CUR, reads that continue, short reads at the end and end of file;
+  - past the end: end of file, with the position kept;
+  - pread after lseek, and a dup's shared position;
+  - read/write: a read past the end doesn't extend the file, a write after lseek lands in place, and a write past the end fills the gap with zeros;
+  - then 2 s each of lseek + read of 4 KB into an anonymous mmap and into a stack buffer, every 97th byte checked.
+  - Result: PASS, 0 wrong.
+- **`*MWCInfo` over one run:** 3,187 reads gave OS_GBPB +3,201, OS_Args +21 (set-up only) and StackOp +1,601 (the stack-buffer half only). rc5 gave 1 OS_GBPB, 2 OS_Args and 1 StackOp per read.
+- **Speed on the Pi is unchanged** at about 800 reads a second: core 0's SD card read (about 530 us each) is most of it there. The waits saved are what dominated Multicore's ARMX6 figures.
+- **The rest of the set** behaved as in rc5: the core-0 set (LSeek, Clock), the fork, Stage2 and exitmain sets, 19 mwcruntest modes (`preadmix` included), `core0fromaux`, faulttest, illpctest, and the MWC set (with its usual fault box).
+
+### P123. fegetexceptflag and feupdateenv; /dev/dsp gives ENODEV for a read-only open and with no DigitalRenderer (`fenv/`, `include/fenv.h`, `sound/dsp.c`) - commit `d4a77cf`
+
+From the GNU Octave port's gaps 28, 30 and 32 (`Octave/work/UNIXLIB-GAPS.md`, its riscos9 work: HDF5, libsndfile, PortAudio, curl).
+
+**Gap 28.** `<fenv.h>` declared `fegetexceptflag` and `feupdateenv`, but `libunixlib.a` didn't have them, and both were declared returning `void` (C99: `int`). HDF5's `H5Tinit_float.c` uses `if (feupdateenv (&e) < 0)`.
+- **Change:** both added (new code, `fenv/fegetexcptflg.c` and `fenv/feupdateenv.c`), and both now declared `int`.
+  - `fegetexceptflag` stores the flags `fetestexcept` reads.
+  - `feupdateenv` keeps the exceptions raised now, installs ENVP with `fesetenv`, then raises them again with `feraiseexcept`.
+- **Compatibility:** the SCL already provided both as `int`. A caller that ignored a `void` result is unaffected.
+
+**Gap 30.** `/dev/dsp` only plays (reads return nothing). An open for reading alone succeeded, so PortAudio's OSS host API listed an input device that never recorded.
+- **Change:** an `O_RDONLY` open fails with ENODEV. Write and read/write opens are unchanged.
+
+**Gap 32.** With no SharedSoundBuffer and no DigitalRenderer (RISC OS on Linux, ROL), the open failed with the RISC OS error "File 'System:Modules.DRenderer' not found".
+- **Change:** when DigitalRenderer still can't be found after trying to load it, the error is ENODEV, so a port can say there is no sound device.
+
+**Not changed:**
+- **Gap 29 (`_POSIX_VERSION` 199009L):** raising it would tell configure scripts that UnixLib has all of POSIX.1-2008, which it doesn't. The four libraries test each feature themselves.
+- **Gap 31 (`select` on `/dev/dsp` always ready):** blocking writes already pace playback correctly. Real readiness is a larger change, left for later.
+
+**Verification.**
+- **Host:** `make check` passes; the /dev/dsp host tests (180 checks) include the new read-only case.
+- **New test `fenvtest`,** run on RISC OS on Linux (5.31-39, the machine TestAgent reaches as of 16 Dec):
+  - 1/0 gives FE_DIVBYZERO, which `fegetexceptflag` returns;
+  - `feholdexcept` clears it, and 1/3 then gives FE_INEXACT;
+  - `feupdateenv` returns 0 and leaves both flags set;
+  - rounding is unchanged;
+  - `/dev/dsp` O_RDONLY gives ENODEV.
+  - Result: PASSED.
+- **On the same machine** (no sound modules), an `O_WRONLY` open of `/dev/dsp` now gives ENODEV.
+
+### P124. getenv of a RISC OS variable keeps a buffer per thread (`unix/ul_getenv.c`) - commit `6cca29b`
+
+**Problem.** `getenv` of a name with a `$` (a RISC OS variable) put the value in a malloc'd buffer kept in one static variable, and the next call freed it. With threads, two calls at once freed each other's buffer, or the same one twice, corrupting the heap. A thread switch on core 0 between the `free` and the store could do it too.
+- **How it was found:** with the new `mwcruntest regcheck` on the ARMX6 (MWC), three threads on other cores reading `Wimp$ScrapDir`. The program died at `pthread_join`, with a data abort freeing a worker's malloc cache and the bytes "SCSI" (the start of the value) in a freed block's links.
+
+**Change.**
+- **Before any thread exists:** the one buffer is used as before.
+- **Once threads exist:** each thread has its own buffer (thread-specific data from a key made once, freed when the thread ends), so a value stays valid until the same thread's next call. That is what a single-threaded program always had.
+- **If the key can't be made:** values are not freed, a small leak rather than a race.
+
+**Verification.**
+- **ARMX6 (MWC 0.47 A9, level 15),** `regcheck 60`: 3 core-0 threads plus the main thread checking r0–r12 at every step (503M steps), and 3 worker threads doing getenv + lseek + read (about 40,000 rounds). 0 wrong, no crash. Before the fix, the 20 s run crashed.
+- **RISC OS on Linux (5.31-39, one core),** `regcheck 10`: 6 threads switched by the ticker, 235,301 getenv rounds, 0 wrong.
+- **The core-0 set on RISC OS on Linux:** LockKeys through ITimer, Fenv and FirstTouch all pass. Procs "fails" there only because it asks for 2, 3 and 64 cores on a 1-core machine.
+- **Found on the way, not UnixLib:** `illpctest`'s 32-bit Thumb `udf.w` shuts RISC OS on Linux down; the ARM and 16-bit Thumb cases are fine. Reported to the ROL test bed.
+
+**`regcheck`** was written for riscos-mesa's 0 A.D. M5b report (core 0's r2 took r10's value). It didn't reproduce that.
+
+### P125. Core 0 takes over the big lock from a thread MWC no longer knows (`pthread/mwcrun.c`) - commit `e499d06`
+
+**Problem.** At `Wimp_CloseDown` MWC ends a task's threads on other cores and frees their records. One that held UnixLib's big lock never let go, and core 0 waited for it for ever ("UnixLib: core 0 still waiting for the big lock", the desktop stopped).
+- **Why the takeover failed:** core 0 already takes the lock over from a thread that faulted or was killed (`owner_dead`). But it took `MWC_ThreadInfo`'s error, which means MWC doesn't know the thread, as "alive". P115 had handled the same case for joins.
+- **How it was found:** on the ARMX6, with `mwcruntest regcheckwimp`, a Wimp task closing down while its worker threads were in forwarded SWIs. The owner had to stop the task with Alt+Break.
+
+**Change.** That error counts as dead too. The existing checks still apply first: the lock still has that owner, with the same handle, and the node is still a thread.
+
+**Verification (ARMX6, MWC 0.47 A9 build).** `regcheckwimp 30` and `20` now end normally after `Wimp_CloseDown`.
+
+### P126. UnixLib$CtxCheck: check a switched-out thread's saved registers (`pthread/context.c`, `incl-local/pthread.h`) - commit `b0c4d4d`
+
+**Why.** For 0 A.D.'s M5b (riscos-mesa, Multicore, 0AD, 16 Dec): core 0's r2 took r10's value between two register-only instructions, with the task pool on other cores. Register tests (UnixLib's regcheck and regcheckwimp, Multicore's MWCTest33–35) found no restore path at fault. Multicore suggested checking whether a thread's saved context is written while it is switched out.
+
+**Change.** With `UnixLib$CtxCheck` set (not 0; read once):
+- **Switching out:** `__pthread_context_switch` copies the outgoing thread's saved r0–r15 and cpsr, with a checksum.
+- **Switching in:** before the incoming thread runs, they are checked, before an asynchronous cancellation changes the pc.
+- **On a difference:** a report goes to `<Wimp$ScrapDir>.ULCtxCheck`, written with SWIs (no stdio, no heap). For each changed word it gives the old and new value and whose saved value the new one is, then all 17 saved words. The thread is then sent to `__ul_ctx_check_stop`, which writes one line to stderr and aborts.
+- **Nothing is printed on the screen.**
+- **Unset (the default):** one test per switch, no other change.
+- **Struct:** `struct __pthread_saved_context` (internal) gains its fields at the end, after everything the assembler uses. New threads start with no checksum.
+
+**Verification (ARMX6, MWC).**
+- **New `mwcruntest ctxcorrupt`:** the main thread copies a switched-out core-0 thread's saved r10 into its saved r2. The check caught it: "r2 (word 2 …): saved &020F18E1, now &0A0F18E1 (the saved r10's value)", then SIGABRT, rc 198.
+- **No false alarms:** with the check on, `regcheck 20` and `regcheckwimp 20` pass, 0 wrong.
+- **The core-0 set, native on the ARMX6:** LockKeys … ITimer, Fenv, IllPC (all three cases) and Fault behaved as before.
+
+### P127. No UpCall 6 handler on RISC OS for Linux (`pthread/upcall6.c`) - commit `138f6ae`
+
+**Problem.** Multicore, 16 Dec: on RISC OS on Linux (5.31-39, the Pi 4), a program making `OS_UpCall 6` with r2 = "V3DR" got "Illegal Instruction" in SVC mode, in the RMA. That is UnixLib's UpCall 6 handler (P21). It is copied into the RMA and uses `MRS`/`MSR` on the CPSR, which code loaded from disc can't use on RISC OS for Linux. That's why UnixLib's other mode changes go through its HAL there (`__ul_global.pvops`, O1).
+
+**Change.** UpCallV isn't claimed when `__ul_global.pvops` is set. RISC OS for Linux has no V3DRender to make these UpCalls, so nothing is lost.
+
+**Verification.**
+- **RISC OS on Linux:** `up6test off` passes, and plain `up6test` runs with no Illegal Instruction. Its three "wrong" lines are only that nothing claims the UpCalls there now, as intended.
+- **ARMX6 (native, MWC):** `up6test`, `up6test off` and `up6test fwd` all pass, as before.
+
+### P128. UnixLib$CtxCheck also checks the callback register block and the restore (`signal/_signal.s`, `pthread/_context.s`, `pthread/context.c`) - commit `8193da4`
+
+**Why.** 0AD's RunM9 (16 Dec): with P126's check on, 0 A.D. ran 3½ minutes into a fight and died (a SIGILL in libMesaGPU, lr = r7 = r9 = a data address). The switch-out check stayed quiet. 0AD asked for the two places it doesn't see (Multicore's step 3):
+- the callback register block, between the kernel writing it and UnixLib using it;
+- what the final `LDMIA r14, {r0-r14}^` loads.
+
+**Change.** Still only with `UnixLib$CtxCheck` set, read at start-up now (`__ul_ctx_check_init`, from `__pthread_prog_init`):
+- **`__h_cback` entry:** copies the 17 words of the callback register block as the kernel wrote them (`__ul_ctx_dbg[7..23]`).
+- **`return_quickly`** (no switch) and **`__pthread_callback` entry** (before the copy to the save area): compare the block with that copy, and use the copy up. A yield writes the block itself and finds no copy. `__h_cback_common` drops it.
+- **The end of the switch:** a copy of the incoming thread's save area is made (after an asynchronous cancellation changes its pc).
+- **Just before the restore's `LDMIA`:** the save area is compared with that copy.
+- **On a difference:** the check records which word, its old and new value, and where, then sets the pc being restored to `__ul_ctx_check_stop` (now built as ARM code: the T bit is cleared with it). The stop routine writes `<Wimp$ScrapDir>.ULCtxCheck` and a line on stderr, then aborts. Nothing is printed on the screen.
+
+**Limits.**
+- A write landing before `__h_cback` takes its copy can't be seen: the copy itself is then wrong.
+- Nor can one in the few instructions after the last check.
+
+**Verification (ARMX6, MWC 0.47 A9 build).**
+- **New `mwcruntest cbcorrupt`:** a thread on another core keeps writing &DEADBEEF into the block's r2 while core-0 threads spin. The check caught it: "the callback register block changed between the kernel writing it and UnixLib using it … r2 (word 2): was &020BE83F, now &DEADBEEF", then a stop.
+  - Before that, twice, a spinning thread got r2 = &DEADBEEF unseen: the limits above.
+- **`ctxcorrupt`:** still caught by P126's check.
+- **No false alarms:** with every check on, `regcheck 20` (24 + 68 loops) and `regcheckwimp 20` (605 polls) pass, 0 wrong.
+- **Host:** `make check` passes.
+
+### P129. The mmap cache's trim gives back one batch of pages at a time (`sys/mman-pmp.c`) - commit `1ff86c9`
+
+**Problem.** Found while reading the mmap code for 0 A.D.'s M8 (a memset into an unmapped page on the ARMX6, 16 Dec). riscos-mesa later showed that M8 was a different fault: the condition flags changed between a `cmp` and a `bls`, and a clearing loop then ran through 114 MB of the heap. This one is separate and real, but rare.
+
+When more pages are cached than the cache's limit, `pmp_trim` gives the highest cached pages back to RISC OS in runs, through `pmp_release`. A run could be longer than one batch (128 pages). Between batches, a thread on another core lets the big lock go for the SWIs (P77). Meanwhile another thread's `mmap` could take cached pages from a later batch of the same run: KEPT, then MAPPED, zeroed and in use. The trim's next batch then read them as mapped pages and gave them back. The new mapping was left with pages that had nothing behind them, so its next touch faulted.
+
+**When it can happen.** Only when the trim runs in a call whose own hold is the thread's only hold, on another core. `mremap` shrinking a mapping is one such call. `munmap`'s `PTHREAD_UNSAFE` is a second hold, so `munmap` never lets the lock go. malloc's calls are under malloc's lock.
+
+**Change.** `pmp_trim` passes at most 128 pages to each `pmp_release`. One batch's pages are read and marked BUSY with the lock held, and the scan goes on from what the pages are once the lock is back. The SWIs made are the same.
+
+**Verification.**
+- **ARMX6, MWC 0.47 build 88: new `mwcruntest trimrace 600`** (`UnixLib$MMapCache 4`). A thread on another core maps 6 MB and shrinks it to one page with `mremap`, while core 0 maps 4.7 MB and writes every page, and a SIGSEGV handler counts faults. It passes on rc12: 0 faults, every page zeroed.
+  - The rc11 library passed too (600 rounds, and 1,500 with `munmap`). The window is a few hundred microseconds and was never hit. So the fix rests on the reading above, not on a reproduction.
+- **On the same run:** `mapcache`, `pmprace`, `pmpmt` and the default `mwcruntest` set all pass.
+
+### P130. A fatal SIGSEGV/SIGBUS report names the data address and what holds it (`signal/post.c`, `sys/mman-pmp.c`) - commit `21d36b1`
+
+**Why.** M8's report gave the registers but not the faulting address, nor whose memory it was. Telling a heap use-after-free from a dynamic area with nothing behind it took a disassembly. Multicore asked for `*Where` after each crash for the same reason.
+
+**Change.** After the registers, the report for SIGSEGV and SIGBUS adds a "Data address" line:
+- **The address** comes from the exception path (P87). Otherwise it is decoded from the faulting ARM instruction.
+- **If it is in one of UnixLib's mmap areas:** the area, its base and size, how many pages are cached, and the page's state (free, reserved, mapped, PROT_NONE, cached, stale, busy, kept) and protection. The new `__pmp_describe` reads these without the lock, since the program is ending.
+- **Otherwise:** the dynamic area that holds it, by name, base, size and largest size, and whether the address is past its current size (found with `OS_DynamicArea` 3 and 2). If no area holds it: "the application space" or "no dynamic area found".
+
+**Verification (ARMX6).** New `mwcruntest fatalmap` writes into a PROT_NONE page of its own mapping with no handler. The report says: "Data address &6203F00C: UnixLib's mmap area 1 (base &6203E000, 16384 pages, 125 cached), page 1: PROT_NONE (hidden), prot 0".
+
+### P131. UnixLib$CtxCheck also checks the copy of the callback block into the save area (`pthread/_context.s`, `pthread/context.c`) - commit `e35a902`
+
+**Why.** 0AD's run 4 of the 10-run series (16 Dec, UnixLib 5.0.3.13, MWC build 89) repeated M5b exactly: r2 took r10's value between two register-only instructions in `etna_draw_vbo`. 0AD noted that r10 is 8 words after r2, and asked whether any core-0 path copies registers in two halves of eight.
+
+UnixLib's does. `__pthread_callback` copies the callback block into the thread's save area with two `LDMIA`/`STMIA` pairs of eight registers (a3, a4, v1–v6). Word 2 travels in v1 in the first pair, and word 10 in v1 in the second. Nothing checked that copy:
+- P128 compares the block with `__h_cback`'s copy *before* it;
+- P126's sum is taken from the save area *after* it.
+
+A wrong copy would have passed both.
+
+**Change.** With `UnixLib$CtxCheck` set:
+- **At `__pthread_callback`'s entry:** when the block matches `__h_cback`'s copy, the check marks the copy as checked (`__ul_ctx_dbg[1]` = 2) instead of dropping it.
+- **`skip_contextswitch`:** drops the mark, since it makes no copy.
+- **`__pthread_context_switch`:** with the mark set, it compares the outgoing thread's save area (r0–r15 and the PSR) with that copy before taking P126's sum. On a difference, the thread's pc becomes `__ul_ctx_check_stop`. Its report says "the callback register block was copied into the thread's save area wrongly", with the word, both values and the block.
+- **A callback taken during the switch** (the scheduler runs in USR mode) goes through `skip_contextswitch` and drops the mark. Its block copy can therefore never be compared with the first switch's save area: that switch goes unchecked rather than raising a false alarm.
+
+**Coverage with `UnixLib$CtxCheck` now:** from `__h_cback`'s entry to the final `LDMIA`, every word of a switched thread's registers is compared at each step: the block, the copy into the save area, the time switched out, and the restore. Still not covered: a change before `__h_cback` takes its copy (the kernel's side), and the few instructions after the last check.
+
+**Verification (ARMX6, MWC 0.47 build 89, check on).**
+- **`regcheck 20` and `regcheckwimp 20`** (core-0 threads switched by the ticker while workers forward SWIs): 0 wrong, no false alarm.
+- **`cbcorrupt`** (a worker keeps writing &DEADBEEF into the block's r2), run twice each with rc11 and with rc13:
+  - rc11 caught nothing in either 10-second run (about 500 wrong values each). The P128 checks only see a write that lands between the copy and the compare, and that is a matter of timing.
+  - rc13 missed once, and in its second run the new check caught it: "the callback register block was copied into the thread's save area wrongly … r2 (word 2): was &020BEC05, now &DEADBEEF".
+- **`ctxcorrupt`:** still caught by P126's check ("r2 … (the saved r10's value)").
+- The stderr line at a stop now reads "a thread's registers were changed outside it", for every kind; the file has the details.
+
+### P132. UnixLib$TickerSolo: no thread ticker while one thread is on core 0 (`pthread/ticker.c`, `pthread/exit.c`) - commit `f4022e4`
+
+**Why.** 0AD's r17 (16 Dec): rc13 with every `UnixLib$CtxCheck` check on, and M8 came back (the flags changed between `cmp` and `bls` in `u_vbuf_set_vertex_buffers`) with no check firing. UnixLib's switch is cleared step by step, but its callback handler still runs on core 0, 50 times a second, in the middle of 0 A.D.'s main thread.
+
+With the pool, the helpers and Ion on the workers, the main thread is the only core-0 thread apart from MWC's idle thread. The ticker runs anyway, because it counts every thread, workers included. Each tick switches the main thread out to the idle thread and back. 0AD asked for a way to switch it off, so that a crash without it would rule UnixLib's handler out altogether.
+
+**Change.** Opt-in, with `UnixLib$TickerSolo` set (not "0") and threads on other cores (MWC):
+- **The ticker doesn't run** while at most one of the program's live core-0 threads, not counting the idle thread, remains. `__pthread_start_ticker` declines to start it.
+- **The idle thread is made before MWC is on.** So the switcher's periodic recheck stops the ticker and removes the Wimp filters (the post-filter would start it again) the first time it finds this.
+- **`pthread_exit` of a core-0 thread** stops the ticker again when one is left.
+- **A new core-0 thread** starts the ticker as before.
+- **Meanwhile,** core-0 threads change only when one blocks or yields. The idle thread's work (an aux thread's fault, signal or exit request) waits for the main thread to block or yield. A program whose only core-0 thread never blocks would see those late, which is why it is opt-in.
+- **New `__pthread_ticker_state`** (ticks, running, held), for the test.
+
+Without the variable, nothing changes.
+
+**Verification (ARMX6, MWC 0.47 build 89).**
+- **New `mwcruntest tickersolo`** (`TickerSolo` sets the variable), with two aux threads working:
+  - main alone on core 0: the recheck stopped the ticker within the first 2 s (32 ticks), then 0 ticks in the next second (running 0, held 1);
+  - a second core-0 thread: the ticker ran again (25 ticks in 0.5 s), and both threads made progress (160,378 and 132,140 loops);
+  - after it ended: 0 ticks in 1 s, held again;
+  - a condition wait on core 0 that an aux thread signals after 200 ms took 200 ms.
+- **With the variable set,** the default `mwcruntest` set passes, and so does `regcheck 10` (3 core-0 threads + main: the ticker runs; 0 wrong).
+- **Without it,** the default set passes as before.
+
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 
 **Problem.** Found by Rob Heaton (riscos-gcc16, his report 20, 2026-10); confirmed in our tree. With a DDEUtils prefix set for the task (`*Prefix <dir>`), `__get_dde_prefix ()` never returned: the program hung at start-up. StrongED, DDE make and UnixLib's own `chdir ()` set the prefix. The function is called at start-up (`__unixinit`), in vfork, `getcwd ()` and `chdir ()`.

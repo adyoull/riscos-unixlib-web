@@ -23,6 +23,9 @@
 #include <internal/swiparams.h>
 #include <internal/unix.h>
 #include <internal/symlinks.h>
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+#  include <internal/identity.h>
+#endif
 
 /* #define DEBUG */
 #ifdef DEBUG
@@ -178,7 +181,17 @@ __getdevtype (const char *filename, int ro_control)
    rather than in the handle structure, whose size SharedUnixLibrary
    fixes.  Before exec, remembered positions are set as file pointers
    (__fs_past_end_flush), as before 2026, so a child sees them.  0 means
-   none; otherwise the position + 1.  */
+   none; otherwise the position + 1.
+
+   (P117) pread and pwrite use it too, for a position inside the file:
+   OS_GBPB 3 and 1 leave the file pointer after the bytes moved, and
+   putting it back each time cost a SWI (with GetFilePtr before, two),
+   each a round trip to core 0 from a thread on another core (OpenJDK's
+   font scan, 12 Dec: 18,139 OS_Args, 26.9 s waiting for 3 ms of work).
+   So the descriptor's position is remembered instead, and set as the
+   pointer only when something uses it (the next read or write, exec),
+   as for one past the end; a run of preads then costs two SWIs each
+   (GetExtent and OS_GBPB 3), not four.  */
 static unsigned long long fs_past_end[256];
 
 static __inline__ void
@@ -215,6 +228,19 @@ fs_set_ptr_ (int handle, unsigned long pos, int neg)
 {
   const _kernel_oserror *err;
   __off_t extent;
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+  /* (P122) On a thread on another core (MWC) every SWI here is a round
+     trip to core 0, and an lseek made two (GetExtent, SetFilePtr): the
+     position is only remembered, inside the file or past it, and used by
+     the next read (OS_GBPB 3 at it) or write, as a pread's is (P117).
+     Multicore, 15 Dec: filet2's lseek + read sent four SWIs to core 0.
+     On core 0 the pointer is set at once, as before.  */
+  if (!neg && (unsigned) handle < 256 && __ul_mwc_thread () != NULL)
+    {
+      fs_past_end[handle] = (unsigned long long) pos + 1;
+      return NULL;
+    }
+#endif
   if (!neg && (unsigned) handle < 256
       && (err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL
       && pos > (unsigned long) extent)
@@ -244,6 +270,20 @@ fs_get_ptr (int handle, unsigned long *pos)
   const _kernel_oserror *err = SWI_OS_Args_GetFilePtr (handle, &ptr);
   *pos = (unsigned long) ptr;
   return err;
+}
+
+/* (P117) After a pread or pwrite moved the file pointer: the position
+   POS is remembered, to be set when something uses it, rather than set
+   now.  A handle out of the table's range is set at once, as before.  */
+static const _kernel_oserror *
+fs_keep_ptr (int handle, unsigned long pos)
+{
+  if ((unsigned) handle < 256)
+    {
+      fs_past_end[handle] = (unsigned long long) pos + 1;
+      return NULL;
+    }
+  return SWI_OS_Args_SetFilePtr (handle, (__off_t) pos);
 }
 
 /* Before a read or write: a remembered position.  For a read, 1 if it is
@@ -469,7 +509,19 @@ __fsclose (struct __unixlib_fd *file_desc)
   /* The last fd on the handle: forget a remembered position (even for
      a handle we don't close, which is used without one afterwards).  */
   if (!(file_desc->dflag & FILE_ISDIR))
-    fs_past_end_clear ((int) file_desc->devicehandle->handle);
+    {
+      int h = (int) file_desc->devicehandle->handle;
+      /* (P117) A handle that stays open (one from the OS, such as a
+	 redirection's) gets a position inside the file back as its
+	 pointer, as pread left it before.  */
+      __off_t extent;
+      if ((file_desc->dflag & FILE_HANDLE_FROM_OS) && (unsigned) h < 256
+	  && fs_past_end[h] != 0
+	  && SWI_OS_Args_GetExtent (h, &extent) == NULL
+	  && fs_past_end[h] - 1 <= (unsigned long long) (unsigned long) extent)
+	(void) SWI_OS_Args_SetFilePtr (h, (__off_t) (fs_past_end[h] - 1));
+      fs_past_end_clear (h);
+    }
 
   /* If we got the RISC OS file handle from OS, we don't close it.  */
   if (file_desc->dflag & FILE_HANDLE_FROM_OS)
@@ -532,6 +584,9 @@ __fsclose (struct __unixlib_fd *file_desc)
    that aren't in a stack (heap, dynamic areas) aren't touched at all.
    ARMEABISupport is asked about every buffer: one that is in another
    thread's stack can be anywhere, below this thread's stack pointer too.  */
+#if !defined(__TARGET_SCL__)
+extern int __pmp_mmap_holds (const void *addr, size_t len);
+#endif
 static void
 touch_stack_pages (const void *data, size_t nbyte)
 {
@@ -540,6 +595,23 @@ touch_stack_pages (const void *data, size_t nbyte)
 
   if (nbyte == 0)
     return;
+#if !defined(__TARGET_SCL__)
+  /* (P122) Memory UnixLib knows isn't a stack: the program and its heap
+     in application space, the heap's dynamic area, and UnixLib's own
+     mmap area (anonymous mmaps).  ARMEABISupport's stacks are never in
+     these.  Asking ARMEABISupport is a SWI: on another core, a round trip
+     to core 0 on every read (Multicore, 15 Dec: filet2's buffer is an
+     anonymous mmap).  Anything else is asked about as before.  */
+  {
+    const struct ul_memory *mem = &__ul_memory;
+    unsigned a = (unsigned) lo, e = a + nbyte;
+    if (e > a
+	&& ((a >= mem->robase && e <= mem->rwbreak)
+	    || (mem->dalomem != 0 && a >= mem->dalomem && e <= mem->dabreak)
+	    || __pmp_mmap_holds (lo, nbyte)))
+      return;
+  }
+#endif
   void *handle = __unixlib_stack_find (lo);
   (void) stack;
   /* W30: an own stack is mapped already.  */
@@ -580,16 +652,51 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
     {
       const _kernel_oserror *err;
       unsigned not_read;
-      if (fs_past_end_settle ((int) file_desc->devicehandle->handle, 1, &err))
-	return 0;		/* past the end: end of file */
-      if (err)
-	return __ul_seterr (err, EOPSYS);
+      int handle = (int) file_desc->devicehandle->handle;
 #ifdef __ARM_EABI__
       if (nbyte > 0)
 	touch_stack_pages (data, nbyte);
 #endif
-      if ((err = SWI_OS_GBPB_ReadBytes ((int) file_desc->devicehandle->handle,
-					data, nbyte, &not_read)) != NULL)
+      /* (P122) A remembered position (an lseek on another core, a pread,
+	 one past the end): read at it with OS_GBPB 3, one SWI, instead of
+	 setting the pointer first (with GetExtent, three).  OS_GBPB 3
+	 leaves the pointer after the bytes read; if none were read, the
+	 position stays remembered.  A handle open for writing could be
+	 extended by a pointer past its extent, so there the extent is read
+	 first (two SWIs); a read-only one can't be, and an error there
+	 (a position past the end, say) is left to the usual way below.  */
+      if (nbyte > 0 && (unsigned) handle < 256 && fs_past_end[handle] != 0)
+	{
+	  unsigned long pos = (unsigned long) (fs_past_end[handle] - 1);
+	  /* (Opened here with OPENIN; a handle from the OS, such as a
+	     redirection's, may be open for writing whatever the fd says.)  */
+	  int rdonly = (file_desc->fflag & O_ACCMODE) == O_RDONLY
+		       && !(file_desc->dflag & FILE_HANDLE_FROM_OS);
+	  __off_t extent;
+	  if (!rdonly)
+	    {
+	      if ((err = SWI_OS_Args_GetExtent (handle, &extent)) != NULL)
+		return __ul_seterr (err, EOPSYS);
+	      if (pos >= (unsigned long) extent)
+		return 0;	/* past the end: end of file */
+	    }
+	  if ((err = _swix (OS_GBPB, _INR (0, 4) | _OUT (3), 3, handle, data,
+			    (unsigned) nbyte, (unsigned) pos, &not_read))
+	      == NULL)
+	    {
+	      if (not_read < (unsigned) nbyte)
+		fs_past_end[handle] = 0;	/* the pointer is after them */
+	      return nbyte - not_read;
+	    }
+	  if (!rdonly)
+	    return __ul_seterr (err, EOPSYS);
+	}
+      if (fs_past_end_settle (handle, 1, &err))
+	return 0;		/* past the end: end of file */
+      if (err)
+	return __ul_seterr (err, EOPSYS);
+      if ((err = SWI_OS_GBPB_ReadBytes (handle, data, nbyte, &not_read))
+	  != NULL)
 	return __ul_seterr (err, EOPSYS);
 
       return nbyte - not_read;
@@ -622,14 +729,16 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
    off meanwhile, so another thread's read, write or lseek on the same
    descriptor can't come in between (the position a thread sees is never
    moved by a pread).  A position remembered past the extent (W28) isn't
-   touched.  OFF is checked by the caller.  */
+   touched.  OFF is checked by the caller.  (P117) The position is
+   remembered (fs_keep_ptr), not put back at once.  */
 ssize_t
 __fspread (struct __unixlib_fd *file_desc, void *data, size_t nbyte,
 	   unsigned long long off)
 {
   int handle = (int) file_desc->devicehandle->handle;
   const _kernel_oserror *err;
-  __off_t ptr, extent;
+  unsigned long ptr;
+  __off_t extent;
   unsigned left = 0;
   ssize_t done = 0;
 
@@ -640,7 +749,8 @@ __fspread (struct __unixlib_fd *file_desc, void *data, size_t nbyte,
     touch_stack_pages (data, nbyte);
 #endif
   __pthread_disable_ints ();
-  if ((err = SWI_OS_Args_GetFilePtr (handle, &ptr)) == NULL
+  /* (P117) The position: a remembered one costs no SWI.  */
+  if ((err = fs_get_ptr (handle, &ptr)) == NULL
       && (err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL
       && off < (unsigned long) extent)
     {
@@ -651,7 +761,7 @@ __fspread (struct __unixlib_fd *file_desc, void *data, size_t nbyte,
 		   (unsigned) count, (unsigned) off, &left);
       if (!err)
 	done = (ssize_t) (count - left);
-      const _kernel_oserror *err2 = SWI_OS_Args_SetFilePtr (handle, ptr);
+      const _kernel_oserror *err2 = fs_keep_ptr (handle, ptr);
       if (!err)
 	err = err2;
     }
@@ -667,21 +777,21 @@ __fspwrite (struct __unixlib_fd *file_desc, const void *data, size_t nbyte,
 {
   int handle = (int) file_desc->devicehandle->handle;
   const _kernel_oserror *err;
-  __off_t ptr;
+  unsigned long ptr;
   unsigned left = 0;
   ssize_t done = 0;
 
   if (file_desc->dflag & FILE_ISDIR)
     return __set_errno (EISDIR);
   __pthread_disable_ints ();
-  if ((err = SWI_OS_Args_GetFilePtr (handle, &ptr)) == NULL)
+  if ((err = fs_get_ptr (handle, &ptr)) == NULL)	/* (P117) */
     {
       /* Past the extent RISC OS fills the gap with zeros, as POSIX does.  */
       err = _swix (OS_GBPB, _INR (0, 4) | _OUT (3), 1, handle, data,
 		   (unsigned) nbyte, (unsigned) off, &left);
       if (!err)
 	done = (ssize_t) (nbyte - left);
-      const _kernel_oserror *err2 = SWI_OS_Args_SetFilePtr (handle, ptr);
+      const _kernel_oserror *err2 = fs_keep_ptr (handle, ptr);
       if (!err)
 	err = err2;
     }
