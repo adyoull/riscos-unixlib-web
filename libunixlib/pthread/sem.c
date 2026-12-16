@@ -83,9 +83,9 @@
 #include <pthread.h>
 #include <internal/unix.h>
 
-#ifdef PTHREAD_DEBUG_SEMS
+/* web57: __ul_clock_os (rc4) is declared here; GCC 14 and later refuse
+   an implicit declaration.  */
 #include <internal/os.h>
-#endif
 #include <internal/mwc.h>
 
 /* 2026 (riscos-mesa): waiting threads block, as on a condition variable.
