@@ -30,6 +30,7 @@
 #endif
 #include <internal/machine-gmon.h>
 #include <pthread.h>
+#include "../signal/align.h"
 
 /*#define DEBUG 1*/
 #ifdef DEBUG
@@ -939,6 +940,8 @@ exit_status_1 (int return_code)
 		  (unsigned int) __pthread_running_thread);
 #endif
 
+  /* 2026 (web58): where unaligned accesses were done after the fault.  */
+  __ul_align_report ();
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
   __ul_mwc_task_exit ();
 #endif

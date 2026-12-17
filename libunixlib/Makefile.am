@@ -844,6 +844,7 @@ if UNIXLIB_BUILDING_SCL
 signal_src =
 else
 signal_src = \
+	signal/align.c \
 	signal/init.c \
 	signal/kill.c \
 	signal/killpg.c \

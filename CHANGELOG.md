@@ -5,6 +5,25 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.14-rc14-web58 (unreleased, experimental, browser only; branch mwc)
+
+- **Unaligned loads and stores done after the fault** (`signal/align.c`).
+  RISC OS on the ARMX6 (i.MX6) traps them (SCTLR.A set); the Pi's allows
+  ARMv7's unaligned LDR/STR/LDRH/STRH. WebKit stored a halfword at an odd
+  address and ended there. An LDR, STR, LDRH, STRH or LDRSH (ARM or Thumb,
+  every addressing mode, unprivileged forms too) whose address isn't a
+  multiple of its size is now done a byte at a time and the thread
+  carries on after it: on core 0 from the error handler
+  (`__ul_exception_from_error`, undoing what `__h_error` did, errno too),
+  on other cores from MWC's fault entry (FSR 0b00001; MWC_ResumeContext).
+  MWC's fault entry is now always set for this; the program's own
+  handlers still run there only with `UnixLib$MWCFaults` "1".
+  Each place is counted and listed on stderr at exit and after a fatal
+  signal, to be fixed in the source. On core 0 an access in the middle
+  of a multi-instruction IT block is left to the signal (the way back
+  can't restore the IT bits; GCC's -mrestrict-it never makes those).
+  Tested against the CPU under QEMU (48 encodings, tests/host/align).
+
 ## 5.0.3.14-rc1-web56 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.14-rc1** (5.0.3.13, the same code as rc69,

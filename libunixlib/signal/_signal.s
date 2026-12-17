@@ -462,6 +462,16 @@ __h_error:
 	MOV	a1, #0			@ snapshot on our sp stack.
 	STR	a1, [v1]
 
+	@ 2026 (web58): errno as it was, for a fault done after all
+	@ (signal/align.c: __ul_exception_from_error puts it back).
+	@ (errno isn't per thread: __UNIXLIB_ERRNO_THREADED 0.)
+	LDR	a1, .L6+20	@=errno
+ PICEQ "LDR	a1, [v6, a1]"
+	LDR	a2, [a1]
+	LDR	a1, .L6+16	@=__ul_errno_at_error
+ PICEQ "LDR	a1, [v6, a1]"
+	STR	a2, [a1]
+
 	@ Set errno to EOPSYS
 	MOV	a2, #EOPSYS
 	__set_errno	a2, a1, v6
@@ -503,6 +513,8 @@ __h_error:
 	WORD	__ul_callbackfp
 	WORD	__ul_errbuf_errblock
 	WORD	__pthread_running_thread
+	WORD	__ul_errno_at_error
+	WORD	errno
 
 unrecoverable_error:
 	@ Bit 31-was set, therefore it was a hardware error.

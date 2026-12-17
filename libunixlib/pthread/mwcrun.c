@@ -52,6 +52,7 @@
 #include <kernel.h>
 #include <internal/identity.h>
 #include <ucontext.h>
+#include "../signal/align.h"
 
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 
@@ -106,6 +107,7 @@ static struct
 {
   int failed;			/* activation failed: no aux threads */
   int fault_entry;		/* (P92) MWC_SetFaultEntry set */
+  int faults_wanted;		/* (web58) UnixLib$MWCFaults "1" */
   pthread_t idle;		/* the core-0 idle thread */
   uint32_t cnt0_lo, cnt0_hi;	/* the counter ... */
   uint64_t mono0;		/* ... and __ul_monotonic_ns at the same time */
@@ -1842,6 +1844,28 @@ __ul_mwc_worker_fault (unsigned int *blk, int handle)
   int kind = blk[0];
   int signo = kind == 1 ? SIGILL : SIGSEGV;
   unsigned int pc = blk[3];
+  /* 2026 (web58): an alignment fault (FSR 0b00001: the ARMX6 traps
+     them) is done a byte at a time and the thread carries on after it
+     (signal/align.c); MWC_ResumeContext puts the IT bits back too.  */
+  if (kind == 4 && (blk[1] & 0x40f) == 0x001)
+    {
+      unsigned int r[17];
+      memcpy (r, blk + 4, 16 * 4);
+      r[15] = pc;
+      r[16] = blk[20];
+      if (__ul_align_fix (r, 1))
+	{
+	  memcpy (blk + 4, r, 16 * 4);
+	  blk[20] = r[16];
+	  mwc_resume_context (blk);
+	  /* Only if MWC couldn't: end as before.  */
+	  worker_fault_end (self, blk, handle);
+	}
+    }
+  /* (web58) The fault entry is always set now, for the above; the
+     program's own handler runs here only when asked (P92).  */
+  if (!rt.faults_wanted)
+    worker_fault_end (self, blk, handle);
   unsigned int addr = kind == 4 ? blk[2] : pc;
   struct sigaction *act = &__u->sigstate.actions[signo];
   __sighandler_t h = act->sa_handler;
@@ -2142,7 +2166,11 @@ __ul_mwc_activate (void)
   /* 2026 (P92): MWC 0.45 (level 14) hands an aux thread's fault to the
      thread itself (__ul_mwc_fault_entry), so its signal handler can run
      there and carry on.  */
-  if (__ul_mwc.level >= 14 && fault_entry_wanted ())
+  /* (web58) Set whenever MWC can, so that unaligned accesses on other
+     cores are done after the fault (signal/align.c); the program's own
+     handlers run there only with UnixLib$MWCFaults "1", as before.  */
+  rt.faults_wanted = fault_entry_wanted ();
+  if (__ul_mwc.level >= 14)
     {
       if (_swix (MWC_SWI (MWC_SetFaultEntry), _IN(0),
 		 (unsigned int) __ul_mwc_fault_entry) == NULL)

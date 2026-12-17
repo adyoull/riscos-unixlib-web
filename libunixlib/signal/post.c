@@ -18,6 +18,7 @@
 #include <internal/unix.h>
 #include <internal/sigstate.h>
 #include <internal/swiparams.h>
+#include "align.h"
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 #  include <internal/mwc.h>
 #endif
@@ -75,6 +76,9 @@ __signal_have_saved_regs (int signo)
    __ul_exception_from_error, used by post_signal; core 0 only, with the
    switcher held off (__h_error).  */
 static unsigned int exc_regs[17];	/* r0-r15, cpsr */
+static void __attribute__ ((noreturn)) __signal_restart (struct sigcontext *ctx);
+/* errno before __h_error set it to EOPSYS (_signal.s).  */
+int __ul_errno_at_error;
 static unsigned int exc_addr;
 static int exc_code;
 static int exc_signo;			/* the signal they are for, or 0 */
@@ -196,6 +200,21 @@ __ul_exception_from_error (unsigned int errnum)
      a 16-bit or a 32-bit one, as the handler path above already allows
      for (P87); this path took 4 off, 2 bytes before the instruction.  */
   exc_regs[15] = d[15] - (kind == 0 ? ((exc_regs[16] & 0x20) ? 2 : 4) : 8);
+  /* 2026 (web58): an unaligned load or store where the machine traps
+     them (the ARMX6): done a byte at a time, and the program carries on
+     after it (align.c).  What __h_error did is undone first: the
+     signal handler level, the switcher hold, errno.  */
+  if (kind == 2 && __ul_align_fix (exc_regs, 0))
+    {
+      struct sigcontext uc;
+      memcpy (&uc.arm_r0, exc_regs, 16 * 4);
+      uc.arm_cpsr = exc_regs[16];
+      errno = __ul_errno_at_error;
+      __ul_global.executing_signalhandler--;
+      if (__ul_global.pthread_system_running)
+	__pthread_enable_ints ();
+      __signal_restart (&uc);
+    }
   exc_addr = exc_regs[15];
   if (kind == 2 && !(exc_regs[16] & 0x20)
       && __valid_address ((void *) exc_regs[15], (void *) (exc_regs[15] + 4)))
@@ -690,6 +709,7 @@ __write_backtrace (int signo)
 
   if (signo != 0)
     fprintf (stderr, "\nFatal signal received: %s\n\n", strsignal (signo));
+  __ul_align_report ();
 
 #ifdef __ARM_EABI__
   {
