@@ -632,6 +632,9 @@ _Exit (int status)
   __ul_mwc_exit_if_aux (2, status);	/* (P17) */
   __ul_exit_begun = 1;		/* (P31) */
 #endif
+  /* 2026 (web58): where unaligned accesses were done after the fault
+     (signal/align.c), while stderr is still open.  */
+  __ul_align_report ();
   /* Close all open streams, write out buffered output data and
      delete tmpfile() temporary files.  */
   __stdioexit ();
@@ -940,8 +943,6 @@ exit_status_1 (int return_code)
 		  (unsigned int) __pthread_running_thread);
 #endif
 
-  /* 2026 (web58): where unaligned accesses were done after the fault.  */
-  __ul_align_report ();
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
   __ul_mwc_task_exit ();
 #endif
