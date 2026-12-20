@@ -83,8 +83,8 @@
 #include <pthread.h>
 #include <internal/unix.h>
 
-/* web57: __ul_clock_os (rc4) is declared here; GCC 14 and later refuse
-   an implicit declaration.  */
+/* 2026 (P134): unconditionally, for __ul_clock_os (sem_wait_until, rc4):
+   GCC 14 and later make an implicit declaration an error.  */
 #include <internal/os.h>
 #include <internal/mwc.h>
 

@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.15-rc1-web59 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.15-rc1** (5.0.3.14-rc15, -rc16 and the 5.0.3.14
+  release before it): P134 (declarations GCC 14 and later need), P135 (key
+  destructors at thread exit as POSIX has them), P136 (no StackOp for a read
+  into the thread's own stack), P137 (a core-0 thread's sleep is a timed
+  wait, so MWC's Core0Wait can be used), P138 (getenv of a RISC OS variable
+  with one OS_ReadVarVal), P139 (recursive mutex relock and unlock without
+  the hold). The web changes (web50-web58) are kept as they were.
+
 ## 5.0.3.14-rc14-web58 (unreleased, experimental, browser only; branch mwc)
 
 - **Unaligned loads and stores done after the fault** (`signal/align.c`).
@@ -426,6 +436,65 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.15-rc1 (2026-12-20, pre-release, tag v5.0.3.15-rc1)
+
+Performance: fewer SWIs sent to core 0 from threads on other cores (MWC), and less use of UnixLib's program-wide lock. No interface changes (libtool `-version-info` 22:0:17, as 5.0.3.14).
+- **P136:** a read or write into the calling thread's own stack makes no `ARMEABISupport_StackOp` call (it was two per call).
+- **P137:** a core-0 thread's `sleep`/`usleep`/`nanosleep` in a Wimp task (and `nanosleep`'s last 20 ms) is a timed wait rather than a loop of yields, so with MWC core 0 can idle. Sleeps no longer end up to a centisecond early.
+- **P138:** `getenv` of a RISC OS variable takes one OS_ReadVarVal, not two (values under 255 bytes).
+- **P139:** relocking a recursive mutex the thread holds, and unlocking it while held more than once, take nothing (P74 did this for the first lock and last unlock).
+- **New test** `perftest` (`getenv`, `mutex`, `read`, `sleep`).
+
+**Tested:** Pi 4 (RISC OS 5.31, MWC 1.16): `perftest` passes (5.0.3.14 fails two of its sleep checks); the regression set (`RA`, the MWC set `RB` with `mwcruntest regcheck`, `regcheckwimp`, `lseekread`) gives the same results as 5.0.3.14. Timings (5.0.3.14 → rc1): 2,000 `getenv` on core 0 3.2 → 1.4 ms, on a worker 16-26 → 8-11 ms; 100,000 recursive relocks 22.9 → 2.9 ms; four threads sharing a recursive mutex 504 → 28 ms; 2,000 reads into a stack buffer on a worker 1,172 → 1,084 ms (StackOp calls 2,001 → 0); regcheck sender rounds 37,899 → 40,465. Not yet run on the ARMX6.
+
+## 5.0.3.14 (2026-12-17, tag v5.0.3.14)
+
+The same code as 5.0.3.14-rc16. libtool `-version-info` 22:0:17 (functions added since 5.0.3.13: `fegetexceptflag`, `feupdateenv`; the shared library is still `libunixlib.so.5`).
+
+**Tested:** on the owner's Pi 4 (native RISC OS 5.31, MWC loaded), rc16's regression set passes:
+- the `UnixLibTests.zip` programs: clock, errno, eventfd, the exit, fork, fault and heap tests, fenv, keys, locks, `pthread_once`, scheduling, semaphores, shared memory, socket pairs, strings, suspend, timed waits and the ticker;
+- the MWC set: `MWCAsk`, `MWCRun`, `MWCStack`, `MWCModes`, `Stage2`, `TrimRace`, `TickerSolo`, `UpCall6`, and `mwcruntest regcheck`, `regcheckwimp` and `lseekread`.
+
+The deliberate faults (`Fault`, `Stage2`'s `free` and `lock`, `MWCModes`' guard page) end as they should. Each rc was also run on the ARMX6 (i.MX6, MWC) or RISC OS on Linux as it came out; rc1–rc5 on the Pi 4 as well. Ports built on the rcs include 0 A.D., the web browser (Strada), OpenJDK, Octave and riscos-mesa.
+
+**Since 5.0.3.13, in short:**
+- **Threads on other cores (MWC):**
+  - `pthread_join` after `Wimp_CloseDown` returns (P115).
+  - A Wimp task closing down while such a thread held UnixLib's lock no longer stops the desktop (P125).
+  - `getenv` of a `$` variable from two threads at once no longer corrupts the heap (P124).
+  - File reads there take one SWI to core 0, not four (P122). `pread`/`pwrite` take fewer SWIs (P117).
+  - The mmap page cache's trim can't take pages from another thread's new mapping (P129).
+  - The monotonic clock on core 0 doesn't run ahead of OS_ReadMonotonicTime (P120).
+- **Threads in general:**
+  - Key destructors at thread exit follow POSIX: other keys keep their values, and values set again are handled in further rounds (P135).
+  - A main thread's `pthread_exit` no longer crashes at exit without MWC (P119).
+- **Faults:**
+  - A fatal SIGSEGV/SIGBUS report names the data address and what holds it (P130).
+  - A Thumb undefined instruction's pc is right (P121).
+- **New functions:** `fegetexceptflag`, `feupdateenv` (P123).
+- **Other fixes:**
+  - `/dev/dsp` refuses read-only opens and missing sound modules with ENODEV (P123).
+  - Anonymous `mmap` of 2 GB or more fails at once (P116).
+  - The `UpCall 6` handler isn't installed on RISC OS on Linux (P127).
+  - Builds with GCC 14 and later (P134).
+- **Diagnostics, off unless set:** `UnixLib$CtxCheck` checks every step of the thread switch (P126, P128, P131); `UnixLib$TickerSolo` keeps the ticker off while one thread is on core 0 (P132); `UnixLib$MWCTrace` notes core-0 threads made from other cores (P118).
+
+## 5.0.3.14-rc16 (2026-12-17, pre-release, tag v5.0.3.14-rc16)
+
+5.0.3.14-rc15 plus P135. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC.
+
+- **Key destructors at thread exit follow POSIX** (P135, from riscos-mesa and OpenJDK):
+  - a destructor now sees the thread's other keys' values, which before were NULL if set after its own key;
+  - values a destructor sets again are handled in later rounds;
+  - more than 50 keys with destructors all get them.
+- **New host test:** `tests/host/keydest`.
+
+## 5.0.3.14-rc15 (2026-12-17, pre-release, tag v5.0.3.14-rc15)
+
+5.0.3.14-rc14 plus P134. libtool `-version-info` 21:1:16 (unchanged). The code is the same as rc14's (every object disassembles the same), so no new hardware run was needed.
+
+- **Builds with GCC 14 and later:** five missing declarations, which those compilers treat as errors (P134, from Strada).
+
 ## 5.0.3.14-rc14 (2026-12-16, pre-release, tag v5.0.3.14-rc14)
 
 5.0.3.14-rc13 plus P132. libtool `-version-info` 21:1:16 (unchanged). Tested on the ARMX6 with MWC (0.47, A9 build 89).
