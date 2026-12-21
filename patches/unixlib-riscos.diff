@@ -15962,10 +15962,10 @@ index 2109ed1b..2302e9b0 100644
  @ will be used during write_backtrace() to know when we can dump the CPSR
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/align.c b/gcc4/recipe/files/gcc/libunixlib/signal/align.c
 new file mode 100644
-index 00000000..215f7efb
+index 00000000..4c32f4e5
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/align.c
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,421 @@
 +/* Unaligned loads and stores, done a byte at a time after the fault.
 +
 +   2026 (web58, Strada on the i.MX6): RISC OS on the ARMX6 runs with
@@ -16007,6 +16007,12 @@ index 00000000..215f7efb
 +{
 +  unsigned int pc;
 +  unsigned int count;
++  /* (web63) the first fix's instruction (ARM word, or Thumb hw1 << 16 |
++     hw2), address, size and direction, to name the code in the report */
++  unsigned int insn;
++  unsigned int addr;
++  unsigned char size;
++  unsigned char load;
 +} sites[SITES];
 +
 +static unsigned int fixed_total;
@@ -16017,7 +16023,8 @@ index 00000000..215f7efb
 +
 +/* Count one fix at PC.  Safe from any core at once (atomics only).  */
 +static void
-+note (unsigned int pc)
++note (unsigned int pc, unsigned int insn, unsigned int addr,
++      unsigned int size, int load)
 +{
 +  __atomic_add_fetch (&fixed_total, 1, __ATOMIC_RELAXED);
 +  unsigned int h = ((pc >> 1) * 2654435761u) >> 23;
@@ -16031,7 +16038,13 @@ index 00000000..215f7efb
 +	  if (__atomic_compare_exchange_n (&sites[k].pc, &z, pc, 0,
 +					   __ATOMIC_ACQ_REL,
 +					   __ATOMIC_ACQUIRE))
-+	    p = pc;
++	    {
++	      p = pc;
++	      sites[k].insn = insn;
++	      sites[k].addr = addr;
++	      sites[k].size = size;
++	      sites[k].load = load;
++	    }
 +	  else
 +	    p = z;
 +	}
@@ -16071,7 +16084,10 @@ index 00000000..215f7efb
 +      if (best < 0)
 +	break;
 +      shown[best] = 1;
-+      fprintf (stderr, "  &%08X %u\n", sites[best].pc, sites[best].count);
++      fprintf (stderr, "  &%08X %u  %s%u at &%08X, instruction &%08X\n",
++	       sites[best].pc, sites[best].count,
++	       sites[best].load ? "load" : "store", sites[best].size * 8,
++	       sites[best].addr, sites[best].insn);
 +    }
 +  if (dec)
 +    fprintf (stderr, "UnixLib: %u unaligned accesses not done (the last at "
@@ -16326,14 +16342,19 @@ index 00000000..215f7efb
 +  memset (&a, 0, sizeof (a));
 +  /* A data abort: the instruction itself was fetched, so it can be read
 +     (the caller makes sure of that for other faults).  */
++  unsigned int insn;
 +  if (thumb)
 +    {
 +      const unsigned short *h = (const unsigned short *) pc;
 +      unsigned int hw1 = h[0], hw2 = (hw1 >> 11) >= 0x1d ? h[1] : 0;
++      insn = hw1 << 16 | hw2;
 +      decode_thumb (r, hw1, hw2, &a);
 +    }
 +  else
-+    decode_arm (r, *(const unsigned int *) pc, &a);
++    {
++      insn = *(const unsigned int *) pc;
++      decode_arm (r, insn, &a);
++    }
 +  if (!a.ok || (a.addr & (a.size - 1)) == 0)
 +    return 0;			/* not ours: some other fault */
 +  unsigned int next = thumb ? it_advance (cpsr) : cpsr;
@@ -16363,7 +16384,7 @@ index 00000000..215f7efb
 +    }
 +  r[15] = pc + a.ilen;
 +  r[16] = next;
-+  note (pc);
++  note (pc, insn, a.addr, a.size, a.load);
 +  return 1;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/align.h b/gcc4/recipe/files/gcc/libunixlib/signal/align.h
