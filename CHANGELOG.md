@@ -5,6 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.15-rc7-web62 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.15-rc7** (rc4-rc7): P158/P160 (malloc's large
+  blocks zeroed again by default; UnixLib$MallocZero 0 for unzeroed), P159
+  (UnixLib$MallocCheck), P161 (core-0 threads take turns again: a release of
+  the outermost hold yields when the ticker has moved).
+- Conflicts: version strings, the test list (mchktest added), patches
+  regenerated.
+
 ## 5.0.3.15-rc3-web61 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.15-rc3:** P156 (a worker thread no longer
@@ -457,6 +466,41 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.15-rc7 (2026-12-21, pre-release, tag v5.0.3.15-rc7)
+
+- **P161:** core-0 threads take turns properly again when one of them spends most of its time inside UnixLib.
+  - Before, a tick that came while UnixLib held thread switching off was dropped. A thread calling `clock_gettime`, malloc or stdio in a loop could keep core 0 for up to a second.
+  - Now the switch happens as soon as switching is allowed again.
+  - This was the cause of TickerSolo's occasional failure.
+- **New tests:** `mwcruntest cbgap` and `perftest zfill` (zero-fill bandwidth).
+
+**Tested:** Pi 4 and ARMX6. TickerSolo passes every run on both, and RA and RB are the same as before.
+
+## 5.0.3.15-rc6 (2026-12-21, pre-release, tag v5.0.3.15-rc6)
+
+- **P160:** malloc's blocks of 64 KB and over are zeroed again by default, as before P152. Ported code that wrongly relies on zeroed memory is common, so this is the safer default.
+  - `*Set UnixLib$MallocZero 0` before starting a program gives rc2's faster unzeroed blocks.
+  - Large mallocs cost what they did before rc2.
+
+**Tested:** Pi 4. RA and RB are the same as before, apart from TickerSolo, a timing flake in that test that rc5's behaviour shows too.
+
+## 5.0.3.15-rc5 (2026-12-21, pre-release, tag v5.0.3.15-rc5)
+
+- **P159:** `*Set UnixLib$MallocCheck 1` before starting a program to check its heap use.
+  - A bad free, a double free, or a free of a written-over block is reported with the caller, then the program aborts.
+  - New memory is filled with &AA and freed memory with &55.
+  - It is slow, for testing only. GTK and Strada asked for it, for Strada's fontconfig crash.
+- **New test:** `mchktest`.
+
+**Tested:** Pi 4. RA and RB are the same as 5.0.3.14, and `mchktest` behaves as expected with the check on and off.
+
+## 5.0.3.15-rc4 (2026-12-21, pre-release, tag v5.0.3.15-rc4)
+
+- **P158:** `*Set UnixLib$MallocZero 1` before starting a program makes malloc's large blocks (64 KB and over) zeroed again, as before P152. It's a test switch, for crashes that might come from code wrongly relying on that (Strada asked for it).
+- **New test:** `perftest mzero`.
+
+**Tested:** Pi 4, with and without the variable. Nothing else changed since rc3.
+
 ## 5.0.3.15-rc3 (2026-12-21, pre-release, tag v5.0.3.15-rc3)
 
 From GTK's report (20 Dec): with `UnixLib$MWC 1`, a GLib thread on a worker slept owning UnixLib's big lock, and the desktop stopped.
