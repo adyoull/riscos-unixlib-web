@@ -45,6 +45,8 @@ static struct
   unsigned int addr;
   unsigned char size;
   unsigned char load;
+  /* (web64) the code round it: 16 bytes before the instruction, 16 from it */
+  unsigned char code[32];
 } sites[SITES];
 
 static unsigned int fixed_total;
@@ -76,6 +78,7 @@ note (unsigned int pc, unsigned int insn, unsigned int addr,
 	      sites[k].addr = addr;
 	      sites[k].size = size;
 	      sites[k].load = load;
+	      memcpy (sites[k].code, (const void *) ((pc & ~1u) - 16), 32);
 	    }
 	  else
 	    p = z;
@@ -120,6 +123,13 @@ __ul_align_report (void)
 	       sites[best].pc, sites[best].count,
 	       sites[best].load ? "load" : "store", sites[best].size * 8,
 	       sites[best].addr, sites[best].insn);
+      if (line < 16)
+	{
+	  fputs ("    code", stderr);
+	  for (int b = 0; b < 32; b++)
+	    fprintf (stderr, "%s%02X", b == 16 ? " | " : " ", sites[best].code[b]);
+	  fputc ('\n', stderr);
+	}
     }
   if (dec)
     fprintf (stderr, "UnixLib: %u unaligned accesses not done (the last at "
