@@ -39,6 +39,12 @@ static struct
 {
   unsigned int pc;
   unsigned int count;
+  /* (web63) the first fix's instruction (ARM word, or Thumb hw1 << 16 |
+     hw2), address, size and direction, to name the code in the report */
+  unsigned int insn;
+  unsigned int addr;
+  unsigned char size;
+  unsigned char load;
 } sites[SITES];
 
 static unsigned int fixed_total;
@@ -49,7 +55,8 @@ static unsigned int declined_pc;
 
 /* Count one fix at PC.  Safe from any core at once (atomics only).  */
 static void
-note (unsigned int pc)
+note (unsigned int pc, unsigned int insn, unsigned int addr,
+      unsigned int size, int load)
 {
   __atomic_add_fetch (&fixed_total, 1, __ATOMIC_RELAXED);
   unsigned int h = ((pc >> 1) * 2654435761u) >> 23;
@@ -63,7 +70,13 @@ note (unsigned int pc)
 	  if (__atomic_compare_exchange_n (&sites[k].pc, &z, pc, 0,
 					   __ATOMIC_ACQ_REL,
 					   __ATOMIC_ACQUIRE))
-	    p = pc;
+	    {
+	      p = pc;
+	      sites[k].insn = insn;
+	      sites[k].addr = addr;
+	      sites[k].size = size;
+	      sites[k].load = load;
+	    }
 	  else
 	    p = z;
 	}
@@ -103,7 +116,10 @@ __ul_align_report (void)
       if (best < 0)
 	break;
       shown[best] = 1;
-      fprintf (stderr, "  &%08X %u\n", sites[best].pc, sites[best].count);
+      fprintf (stderr, "  &%08X %u  %s%u at &%08X, instruction &%08X\n",
+	       sites[best].pc, sites[best].count,
+	       sites[best].load ? "load" : "store", sites[best].size * 8,
+	       sites[best].addr, sites[best].insn);
     }
   if (dec)
     fprintf (stderr, "UnixLib: %u unaligned accesses not done (the last at "
@@ -358,14 +374,19 @@ __ul_align_fix (unsigned int *r, int it_restorable)
   memset (&a, 0, sizeof (a));
   /* A data abort: the instruction itself was fetched, so it can be read
      (the caller makes sure of that for other faults).  */
+  unsigned int insn;
   if (thumb)
     {
       const unsigned short *h = (const unsigned short *) pc;
       unsigned int hw1 = h[0], hw2 = (hw1 >> 11) >= 0x1d ? h[1] : 0;
+      insn = hw1 << 16 | hw2;
       decode_thumb (r, hw1, hw2, &a);
     }
   else
-    decode_arm (r, *(const unsigned int *) pc, &a);
+    {
+      insn = *(const unsigned int *) pc;
+      decode_arm (r, insn, &a);
+    }
   if (!a.ok || (a.addr & (a.size - 1)) == 0)
     return 0;			/* not ours: some other fault */
   unsigned int next = thumb ? it_advance (cpsr) : cpsr;
@@ -395,6 +416,6 @@ __ul_align_fix (unsigned int *r, int it_restorable)
     }
   r[15] = pc + a.ilen;
   r[16] = next;
-  note (pc);
+  note (pc, insn, a.addr, a.size, a.load);
   return 1;
 }
