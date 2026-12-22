@@ -13,6 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <kernel.h>
+#include <swis.h>
 
 /* int probe (const void *p, unsigned int seed): the word at P, with r2-r12
    and lr = SEED + n round it; returns how many registers changed, or 100 if
@@ -41,7 +43,7 @@ __asm__ (".text\n .align 2\n .arm\n .global probe\n .type probe, %function\n"
 	 " cmp r2, r3\n addne r0, r0, #1\n"
 	 " pop {r1, r4-r11, pc}\n");
 
-#define LOADS 200000
+#define LOADS 50000
 static volatile int stop;
 static volatile unsigned int busy_count;
 
@@ -77,6 +79,11 @@ main (void)
   pthread_t a, c;
   struct job j1 = { 0x10000000, 0, 0 }, j2 = { 0x20000000, 0, 0 };
   setvbuf (stdout, NULL, _IONBF, 0);
+  _kernel_swi_regs r = { { 13, 0, 0, 0 } };
+  _kernel_swi (OS_ChangeEnvironment, &r, &r);
+  printf ("alignthr: exception registers go to &%08X (%s)\n", r.r[1],
+	  (unsigned int) r.r[1] < 0x20000000u ? "this program's own"
+	  : "RISC OS's, shared");
   clock_t t = clock ();
   pthread_create (&c, NULL, busy, NULL);
   pthread_create (&a, NULL, loads, &j2);

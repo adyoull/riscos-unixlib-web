@@ -5,6 +5,17 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.16-web70 (unreleased, experimental, browser only; branch mwc)
+
+- **Each program has its own exception register block** (environment handler
+  13). It was left as RISC OS's own, which every task shares: another task's
+  fault between a program's fault and UnixLib's reading of the block gave the
+  program that task's registers. A repaired unaligned access (the ARMX6) then
+  ended the program (seen: aligntest while another task was crashing), and a
+  crash report could show another program's registers. The caller's block is
+  put back at exit, as the other handlers are.
+- alignthr says where the block is, and does 50,000 loads a thread.
+
 ## 5.0.3.16-web69 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.16** (and the 5.0.3.15 release): P167 (the

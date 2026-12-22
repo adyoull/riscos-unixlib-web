@@ -1157,10 +1157,16 @@ handlers:
 	.word	__h_event	@ Event
 	.word	__h_exit	@ Exit
 	.word	0		@ Unknown SWI  FIXME: why not __h_sigsys ?
-	.word	0		@ Exception registers
+	@ 2026: our own block (r0-r15, CPSR), not the one all tasks share:
+	@ another task's fault, before __ul_exception_from_error read it,
+	@ gave this one that task's registers.
+	.word	__ul_exc_dump	@ Exception registers
 	.word	0		@ Application space
 	.word	0		@ Currently active object
 	.word	0		@ UpCall
+
+	.local	__ul_exc_dump
+	.comm	__ul_exc_dump, 17 * 4, 4
 
 #if PIC
 	.text
