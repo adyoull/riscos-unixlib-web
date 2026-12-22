@@ -5,6 +5,12 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.15-rc10-web68 (unreleased, experimental, browser only; branch mwc)
+
+- pthread_setname_np on a thread of one's own on a worker core always reaches
+  MWC (!Cores shows it). Called before the creator had stored the thread's
+  MWC handle, the name was lost.
+
 ## 5.0.3.15-rc10-web67 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.15-rc10:** P164 (lrint, llrint of 0.5: 0, was

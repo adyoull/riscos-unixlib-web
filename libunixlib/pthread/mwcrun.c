@@ -1745,13 +1745,18 @@ __ul_mwc_priority (pthread_t thread, int set, int *prio)
 void
 __ul_mwc_set_name (pthread_t thread)
 {
-  if (__ul_mwc_on && thread->mwc_aux && thread->mwc_handle != 0
+  /* 2026 (web68): r0 = 0 for a thread that names itself, as it may do
+     so before its creator has stored mwc_handle (it starts on another
+     core inside ThreadCreate): the name was then lost, and MWC's monitor
+     showed the program's (Strada's "WebKit main").  */
+  int self = thread == aux_self ();
+  if (__ul_mwc_on && thread->mwc_aux && (self || thread->mwc_handle != 0)
       && __ul_mwc.level >= 3)
     {
       char name[16];
       short_name (name, thread->name);
       (void) _swix (MWC_SWI (MWC_SetThreadName), _INR(0,1),
-		    thread->mwc_handle, name);
+		    self ? 0 : thread->mwc_handle, name);
     }
 }
 
