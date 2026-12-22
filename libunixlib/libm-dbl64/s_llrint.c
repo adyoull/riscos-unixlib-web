@@ -59,9 +59,10 @@ __llrint (double x)
 	  i0 &= 0xfffff;
 	  i0 |= 0x100000;
 
-	  /* T is 0 when X rounds to 0 (0.5): J0 is then -1023, and a shift by
-	     more than 31 (ARM takes its low 8 bits) gave 2.  As glibc now.  */
-	  result = (j0 < 0 ? 0 : i0 >> (20 - j0));
+	  /* 2026 (P164, from Strada, 22 Dec): rounded to 0, whose exponent
+	     would make the shift 1043 (or 150): undefined, and 2 on ARM
+	     (it takes the count's low 8 bits) for lrint (0.5).  */
+	  result = j0 < 0 ? 0 : i0 >> (20 - j0);
 	}
     }
   else if (j0 < (int32_t) (8 * sizeof (long long int)) - 1)
