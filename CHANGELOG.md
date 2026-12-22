@@ -5,6 +5,18 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.16-web69 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.16** (and the 5.0.3.15 release): P167 (the
+  shared library's exports), P168 (a thread that carries on from a fault
+  handler keeps its own registers), P169 (web68's thread naming, its version
+  taken), P170 and P171 (a second thread's fault, and smaller gaps).
+- **web58's unaligned-access repair (the ARMX6) had P168's fault too:** on
+  core 0 it let go of the switcher's hold on the signal handler stack before
+  carrying on. It uses P168's way out now. Test: tests/riscos/alignthr.c.
+- Conflicts: version strings, web68's naming code, CHANGELOG; patches
+  regenerated.
+
 ## 5.0.3.15-rc10-web68 (unreleased, experimental, browser only; branch mwc)
 
 - pthread_setname_np on a thread of one's own on a worker core always reaches
@@ -491,6 +503,70 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.16 (2026-12-22, tag v5.0.3.16)
+
+The same code as 5.0.3.16-rc1. libtool `-version-info` 23:1:18 (no new functions; the shared library is still `libunixlib.so.5`).
+
+**Please use this in place of 5.0.3.15,** which can crash programs that carry on after a SIGSEGV or SIGILL handler, such as Java.
+
+- **Carrying on after a fault:** a thread keeps its own registers, whether another thread is running (P168, broken in 5.0.3.15) or faulting too (P170, broken in every earlier version).
+- **Thread names:** a thread on another core that names itself at its start shows that name in !Cores (P169).
+- **Smaller gaps closed:** a worker thread's fault report, and unlocking a lock that is freed straight after (P171).
+
+**Tested (with rc1's code):**
+- **Java (OpenJDK) on the Pi 4, MWC 1.18:** its null-check and stack-overflow tests, which crashed with 5.0.3.15, pass on one core and on the worker cores.
+- **ARMX6, MWC 1.18:** the new `FaultThr` tests pass, and the regression sets RA and RB give the same results as before.
+- **Shared library:** passes the check against GCCSDK's symbols. Not run on RISC OS.
+
+## 5.0.3.16-rc1 (2026-12-22, pre-release, tag v5.0.3.16-rc1)
+
+Fixes a serious fault in 5.0.3.15. **Programs that carry on after a SIGSEGV or SIGILL handler, such as Java, shouldn't use 5.0.3.15 or its rc7 to rc10.**
+
+- **P168:** a thread that carries on after a fault handler keeps its registers. With 5.0.3.15 it could crash at a small address such as 0x30, if other threads were running on the same core. From OpenJDK.
+- **P170:** two threads faulting at about the same time no longer get each other's registers. 5.0.3.14 and earlier have this fault too.
+- **P169:** a thread on another core that names itself at its start shows that name in !Cores. From Strada and Octave.
+- **P171:** two smaller gaps of the same kind, in a worker thread's fault report and in unlocking a lock that is freed straight after.
+- **New test:** `FaultThr`.
+
+**Tested:** on the ARMX6 (MWC 1.18), the new tests and the other fault tests pass, and RB gives the same results as before. 5.0.3.15 crashes in the new tests. The shared library passes the symbol check. The Pi 4 and Java were still to be tried when this was tagged.
+
+## 5.0.3.15 (2026-12-22, tag v5.0.3.15)
+
+The code of 5.0.3.15-rc10; the static library is the same. P167 affects the shared library only. libtool `-version-info` 23:0:18 (`aligned_alloc` is new; the shared library is still `libunixlib.so.5`).
+
+**Tested:**
+- **Pi 4 and ARMX6 (native RISC OS, MWC 1.18):** `cvttest` and `mwcruntest prio` pass on both. On the Pi, the regression sets RA and RB give the same results as before.
+- **RISC OS on Linux (emulated, 5.31-39):** the thread, signal, clock, string and file tests pass without MWC. The exceptions are old limits of that system: `attest`'s access check, and `shmtest` with ARMEABISupport 1.05.
+- **Shared library:** builds and passes the check against GCCSDK's symbols. Not run on RISC OS.
+- **Ports:** Strada 0.0.0.316 is linked with rc10 and runs on both machines. 0 A.D. ran on rc9; no other port has run on rc10 yet.
+
+**Since 5.0.3.14, in short:**
+- **Threads on one core:**
+  - A thread that spends its time inside UnixLib can no longer keep the others waiting for up to a second (P161).
+  - `sleep` in a Wimp task is a timed wait, not a loop of yields, so the core can idle (P137).
+- **Threads on other cores (MWC):**
+  - Thread priorities, including `SCHED_FIFO`/`SCHED_RR` and nice, with MWC 1.17 or later (P162, P163). Nothing changes without it.
+  - A thread no longer sleeps holding UnixLib's lock, which could stop the desktop (P156, P157).
+  - Fewer SWIs sent to core 0: `getenv` (P138), reads and writes into the stack (P136), and stat and open (P145–P149, P151).
+- **Maths and formatting:**
+  - `lrint` and its family give 0 for 0.5, not 2 (P164).
+  - `rint` and `nearbyint` are right from 262144 to 524288 (P166).
+  - `asprintf` no longer crashes on `%lld` before `%s` (P165).
+  - `strtod` and printf's floats are thread-safe (P140).
+  - Square roots use the VFP instruction (P154).
+- **Memory:**
+  - `aligned_alloc` (P142); `qsort_r` is declared, and safe when memory runs out (P141).
+  - Large mallocs are zeroed, as in 5.0.3.14. `UnixLib$MallocZero 0` turns that off for speed (P152, P158, P160).
+- **Files:**
+  - `poll` follows POSIX (P143).
+  - A failed open for writing no longer leaves an empty directory (P144).
+  - A read can't extend a file opened with `O_RDONLY|O_TRUNC` (P151).
+- **Speed:** semaphores (P153), recursive mutexes (P139) and console output (P150).
+- **Diagnostics, off unless set:** `UnixLib$MallocCheck` checks the heap (P159); `UnixLib$LockStats` reports lock waits (P155).
+- **Shared library:** exports `__dtoa_result_D2A` again (P167; missing since rc2).
+
+**Known limit:** on RISC OS on Linux with MWC, `CLOCK_MONOTONIC` can differ between core 0 and other cores (P120's check, since 5.0.3.14).
+
 ## 5.0.3.15-rc10 (2026-12-22, pre-release, tag v5.0.3.15-rc10)
 
 - **P164:** `lrint`, `llrint`, `lrintf` and `llrintf` of 0.5 and -0.5 give 0 (they gave 2 and -2). From Strada.
