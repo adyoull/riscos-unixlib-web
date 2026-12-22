@@ -59,7 +59,9 @@ __lrint (double x)
 	  i0 &= 0xfffff;
 	  i0 |= 0x100000;
 
-	  result = i0 >> (20 - j0);
+	  /* T is 0 when X rounds to 0 (0.5): J0 is then -1023, and a shift by
+	     more than 31 (ARM takes its low 8 bits) gave 2.  As glibc now.  */
+	  result = (j0 < 0 ? 0 : i0 >> (20 - j0));
 	}
     }
   else if (j0 < (int32_t) (8 * sizeof (long int)) - 1)
