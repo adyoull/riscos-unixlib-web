@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a..307c355d 100644
+index e887b17a6..307c355d8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -151,10 +151,12 @@ fenv_src = \
@@ -364,7 +364,7 @@ index e887b17a..307c355d 100644
  
  install-headers:
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/__stat.c b/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
-index d7a6a308..8a7608cb 100644
+index d7a6a308b..8a7608cb8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/__stat.c
 @@ -91,6 +91,7 @@ __stat (unsigned objtype, unsigned loadaddr, unsigned execaddr,
@@ -376,7 +376,7 @@ index d7a6a308..8a7608cb 100644
  	mode |= S_IFCHR;
  	break;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/_exist.s b/gcc4/recipe/files/gcc/libunixlib/common/_exist.s
-index b550eb0f..250f9bf0 100644
+index b550eb0f1..250f9bf07 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/_exist.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/_exist.s
 @@ -25,6 +25,7 @@ __get_feature_imagefs_is_file:
@@ -388,7 +388,7 @@ index b550eb0f..250f9bf0 100644
  __feature_imagefs_is_file_internal:
  	.word	1
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/_riscosify.s b/gcc4/recipe/files/gcc/libunixlib/common/_riscosify.s
-index 7b45988a..7b7f4b9d 100644
+index 7b45988ad..7b7f4b9d1 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/_riscosify.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/_riscosify.s
 @@ -41,6 +41,7 @@ __set_riscosify_control:
@@ -400,7 +400,7 @@ index 7b45988a..7b7f4b9d 100644
  __riscosify_control_internal:
  	.word	0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/canonicalise_handle.c b/gcc4/recipe/files/gcc/libunixlib/common/canonicalise_handle.c
-index efd47a45..ac7fc32e 100644
+index efd47a45d..ac7fc32ef 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/canonicalise_handle.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/canonicalise_handle.c
 @@ -3,6 +3,7 @@
@@ -439,7 +439,7 @@ index efd47a45..ac7fc32e 100644
  				       &bufsize)) != NULL)
      {
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/env.c b/gcc4/recipe/files/gcc/libunixlib/common/env.c
-index c9673b75..9af4dd49 100644
+index c9673b755..9af4dd494 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/env.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/env.c
 @@ -9,6 +9,9 @@
@@ -490,7 +490,7 @@ index c9673b75..9af4dd49 100644
    return 0;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/exist.c b/gcc4/recipe/files/gcc/libunixlib/common/exist.c
-index 31157e29..13ff5fdd 100644
+index 31157e298..13ff5fddf 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/exist.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/exist.c
 @@ -19,8 +19,8 @@ int
@@ -505,7 +505,7 @@ index 31157e29..13ff5fdd 100644
  
  #if __UNIXLIB_SYMLINKS
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/global.c b/gcc4/recipe/files/gcc/libunixlib/common/global.c
-index 261be72d..0c136f36 100644
+index 261be72da..0c136f36f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/global.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/global.c
 @@ -1,7 +1,16 @@
@@ -526,7 +526,7 @@ index 261be72d..0c136f36 100644
 +#endif
 +
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/objattr.c b/gcc4/recipe/files/gcc/libunixlib/common/objattr.c
-index da78ae41..712a6cb7 100644
+index da78ae419..712a6cb71 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/objattr.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/objattr.c
 @@ -37,14 +37,18 @@ get_attrs (const char *ux_file, char *buffer, size_t buf_len,
@@ -587,7 +587,7 @@ index da78ae41..712a6cb7 100644
  
  #if __UNIXLIB_SYMLINKS
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/prefix.c b/gcc4/recipe/files/gcc/libunixlib/common/prefix.c
-index 0653d667..2e6504a8 100644
+index 0653d667e..2e6504a8b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/prefix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/prefix.c
 @@ -25,9 +25,12 @@ __get_dde_prefix (void)
@@ -606,7 +606,7 @@ index 0653d667..2e6504a8 100644
        /* Filter out zero length results.  */
        size_t size = end_prefix - prefix;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c b/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c
-index b5e931d4..b829a879 100644
+index b5e931d45..b829a879a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/riscosify.c
 @@ -560,8 +560,13 @@ translate_or_null (int create_dir, int flags,
@@ -683,7 +683,7 @@ index b5e931d4..b829a879 100644
  
        if (*in == '<')
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/serial.c b/gcc4/recipe/files/gcc/libunixlib/common/serial.c
-index 4ec2b7a4..0271b796 100644
+index 4ec2b7a47..0271b7965 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/serial.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/serial.c
 @@ -62,8 +62,8 @@ __get_file_ino (const char *directory, const char *filename)
@@ -698,7 +698,7 @@ index 4ec2b7a4..0271b796 100644
  	}
      }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/common/symlinks.c b/gcc4/recipe/files/gcc/libunixlib/common/symlinks.c
-index d27945a4..dc9707ab 100644
+index d27945a40..dc9707ab6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/common/symlinks.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/common/symlinks.c
 @@ -21,7 +21,8 @@
@@ -786,7 +786,7 @@ index d27945a4..dc9707ab 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce..0e3b158b 100644
+index 53fe31ce1..0e3b158bf 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -799,7 +799,7 @@ index 53fe31ce..0e3b158b 100644
  AC_CONFIG_HEADER(config.h)
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/crt/crt0.s b/gcc4/recipe/files/gcc/libunixlib/crt/crt0.s
-index 95da33a9..daa14b99 100644
+index 95da33a94..daa14b99c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/crt/crt0.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/crt/crt0.s
 @@ -25,6 +25,7 @@ _start:
@@ -811,7 +811,7 @@ index 95da33a9..daa14b99 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/crt/gcrt0.s b/gcc4/recipe/files/gcc/libunixlib/crt/gcrt0.s
-index a16a82f4..af58de6f 100644
+index a16a82f4c..af58de6fa 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/crt/gcrt0.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/crt/gcrt0.s
 @@ -25,6 +25,7 @@ _start:
@@ -823,7 +823,7 @@ index a16a82f4..af58de6f 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d561..deee948b 100644
+index 7775d5614..deee948b0 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
@@ -849,7 +849,7 @@ index 7775d561..deee948b 100644
  What
 diff --git a/gcc4/recipe/files/gcc/libunixlib/fenv/fegetexcptflg.c b/gcc4/recipe/files/gcc/libunixlib/fenv/fegetexcptflg.c
 new file mode 100644
-index 00000000..a31684dc
+index 000000000..a31684dc0
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/fenv/fegetexcptflg.c
 @@ -0,0 +1,16 @@
@@ -871,7 +871,7 @@ index 00000000..a31684dc
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/fenv/feupdateenv.c b/gcc4/recipe/files/gcc/libunixlib/fenv/feupdateenv.c
 new file mode 100644
-index 00000000..8246c287
+index 000000000..8246c287b
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/fenv/feupdateenv.c
 @@ -0,0 +1,22 @@
@@ -898,7 +898,7 @@ index 00000000..8246c287
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/gcccompat/_eh_support.s b/gcc4/recipe/files/gcc/libunixlib/gcccompat/_eh_support.s
-index 44f62367..842b108b 100644
+index 44f62367c..842b108b5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/gcccompat/_eh_support.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/gcccompat/_eh_support.s
 @@ -44,6 +44,7 @@ scl_name:
@@ -910,7 +910,7 @@ index 44f62367..842b108b 100644
  scl_pos_block:
  	@ Start address of SharedCLibrary module.
 diff --git a/gcc4/recipe/files/gcc/libunixlib/gdtoa/gdtoaimp.h b/gcc4/recipe/files/gcc/libunixlib/gdtoa/gdtoaimp.h
-index 1f841067..9f5a8440 100644
+index 1f841067e..9f5a8440c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/gdtoa/gdtoaimp.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/gdtoa/gdtoaimp.h
 @@ -477,10 +477,17 @@ extern double rnd_prod(double, double), rnd_quot(double, double);
@@ -933,7 +933,7 @@ index 1f841067..9f5a8440 100644
  #define MULTIPLE_THREADS
  extern pthread_mutex_t __gdtoa_locks[2];
 diff --git a/gcc4/recipe/files/gcc/libunixlib/gdtoa/misc.c b/gcc4/recipe/files/gcc/libunixlib/gdtoa/misc.c
-index 8d2888e2..83415f46 100644
+index 8d2888e24..83415f467 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/gdtoa/misc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/gdtoa/misc.c
 @@ -30,15 +30,16 @@ THIS SOFTWARE.
@@ -1076,7 +1076,7 @@ index 8d2888e2..83415f46 100644
  		p5 = p51;
  		}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/gen-auto.pl b/gcc4/recipe/files/gcc/libunixlib/gen-auto.pl
-index 052e8c28..4a4ecd9e 100755
+index 052e8c280..4a4ecd9eb 100755
 --- a/gcc4/recipe/files/gcc/libunixlib/gen-auto.pl
 +++ b/gcc4/recipe/files/gcc/libunixlib/gen-auto.pl
 @@ -117,9 +117,20 @@ print STUBS "/* This file is automatically generated by 'gen-auto.pl'.\n"
@@ -1126,7 +1126,7 @@ index 052e8c28..4a4ecd9e 100755
  
  exit 0;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/gmon/_profile.s b/gcc4/recipe/files/gcc/libunixlib/gmon/_profile.s
-index 36e599e2..47052349 100644
+index 36e599e25..470523493 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/gmon/_profile.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/gmon/_profile.s
 @@ -438,6 +438,7 @@ wimp_filter_enable_timer:
@@ -1138,7 +1138,7 @@ index 36e599e2..47052349 100644
  	.global	__profiler_interrupt_handler_start
  	.hidden	__profiler_interrupt_handler_start
 diff --git a/gcc4/recipe/files/gcc/libunixlib/grp/getgrgid_r.c b/gcc4/recipe/files/gcc/libunixlib/grp/getgrgid_r.c
-index 36f5b79a..d9490d06 100644
+index 36f5b79aa..d9490d066 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/grp/getgrgid_r.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/grp/getgrgid_r.c
 @@ -6,6 +6,7 @@
@@ -1212,7 +1212,7 @@ index 36f5b79a..d9490d06 100644
    if (result != NULL)
      *result = resbuf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/grp/getgrnam_r.c b/gcc4/recipe/files/gcc/libunixlib/grp/getgrnam_r.c
-index 2813d026..5fe9487b 100644
+index 2813d0263..5fe9487bd 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/grp/getgrnam_r.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/grp/getgrnam_r.c
 @@ -14,18 +14,46 @@
@@ -1278,7 +1278,7 @@ index 2813d026..5fe9487b 100644
    if (result != NULL)
      *result = result_buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
-index 7f01c57f..e03ed770 100644
+index 7f01c57f1..e03ed7706 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
 @@ -45,6 +45,8 @@
@@ -1341,7 +1341,7 @@ index 7f01c57f..e03ed770 100644
  	.text
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/at.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/at.h
 new file mode 100644
-index 00000000..bbf5a89f
+index 000000000..bbf5a89fe
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/at.h
 @@ -0,0 +1,17 @@
@@ -1364,7 +1364,7 @@ index 00000000..bbf5a89f
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/byteset.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/byteset.h
 new file mode 100644
-index 00000000..45605aa0
+index 000000000..45605aa00
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/byteset.h
 @@ -0,0 +1,45 @@
@@ -1414,7 +1414,7 @@ index 00000000..45605aa0
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
-index e45417ee..dfbc395e 100644
+index e45417ee9..dfbc395e9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/dev.h
 @@ -38,8 +38,9 @@ __BEGIN_DECLS
@@ -1476,7 +1476,7 @@ index e45417ee..dfbc395e 100644
  extern void *__customopen (struct __unixlib_fd *__fd, const char *file, int __mode);
  extern int __customclose (struct __unixlib_fd *__fd);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/fd.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/fd.h
-index 776bd647..bc52b0d4 100644
+index 776bd6478..bc52b0d4d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/fd.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/fd.h
 @@ -40,7 +40,62 @@ struct __unixlib_fd
@@ -1544,7 +1544,7 @@ index 776bd647..bc52b0d4 100644
  /* Macro for checking file descriptor validity.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/firsttouch.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/firsttouch.s
 new file mode 100644
-index 00000000..34d29952
+index 000000000..34d29952a
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/firsttouch.s
 @@ -0,0 +1,49 @@
@@ -1599,7 +1599,7 @@ index 00000000..34d29952
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/identity.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/identity.h
 new file mode 100644
-index 00000000..f9d077a9
+index 000000000..f9d077a95
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/identity.h
 @@ -0,0 +1,37 @@
@@ -1642,7 +1642,7 @@ index 00000000..f9d077a9
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h
 new file mode 100644
-index 00000000..cb36ec08
+index 000000000..cb36ec08e
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h
 @@ -0,0 +1,224 @@
@@ -1872,7 +1872,7 @@ index 00000000..cb36ec08
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/neon.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/neon.h
 new file mode 100644
-index 00000000..3eae302f
+index 000000000..3eae302ff
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/neon.h
 @@ -0,0 +1,26 @@
@@ -1903,7 +1903,7 @@ index 00000000..3eae302f
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/os.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/os.h
-index deb5f8de..f0794862 100644
+index deb5f8de6..f0794862a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/os.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/os.h
 @@ -22,7 +22,21 @@
@@ -2185,7 +2185,7 @@ index deb5f8de..f0794862 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/pvops.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/pvops.s
 new file mode 100644
-index 00000000..72c26fd6
+index 000000000..72c26fd6c
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/pvops.s
 @@ -0,0 +1,77 @@
@@ -2267,7 +2267,7 @@ index 00000000..72c26fd6
 +.Lpv_chg_done\@:
 +	.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/swiparams.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/swiparams.h
-index 943fb0df..3b3d4906 100644
+index 943fb0df2..3b3d49063 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/swiparams.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/swiparams.h
 @@ -40,11 +40,39 @@
@@ -2320,7 +2320,7 @@ index 943fb0df..3b3d4906 100644
  
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/symlinks.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/symlinks.h
-index 4770ea4e..54a73d5b 100644
+index 4770ea4e0..54a73d5b6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/symlinks.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/symlinks.h
 @@ -24,6 +24,19 @@ int
@@ -2345,7 +2345,7 @@ index 4770ea4e..54a73d5b 100644
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/ticker.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/ticker.s
 new file mode 100644
-index 00000000..4363ea24
+index 000000000..4363ea246
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/ticker.s
 @@ -0,0 +1,251 @@
@@ -2601,7 +2601,7 @@ index 00000000..4363ea24
 +\p\()_end:
 +.endm
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
-index 9f578713..cc056cc7 100644
+index 9f5787137..cc056cc79 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/unix.h
 @@ -208,6 +208,9 @@ struct ul_global
@@ -2739,7 +2739,7 @@ index 9f578713..cc056cc7 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/wordstr.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/wordstr.h
 new file mode 100644
-index 00000000..3aec8d6e
+index 000000000..3aec8d6e6
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/wordstr.h
 @@ -0,0 +1,20 @@
@@ -2764,7 +2764,7 @@ index 00000000..3aec8d6e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-index eed3e61e..182cea9f 100644
+index eed3e61ef..182cea9ff 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -99,8 +99,22 @@ struct __pthread_thread
@@ -3044,7 +3044,7 @@ index eed3e61e..182cea9f 100644
  /* Assembly functions */
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h
-index b7ed72c2..b8ae177a 100644
+index b7ed72c2f..b8ae177ad 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/socket.h
 @@ -13,6 +13,9 @@
@@ -3330,7 +3330,7 @@ index b7ed72c2..b8ae177a 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/stat.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/stat.h
-index 7d5e3e97..7719f890 100644
+index 7d5e3e97a..7719f8904 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/stat.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/sys/stat.h
 @@ -14,6 +14,36 @@ __BEGIN_DECLS
@@ -3371,7 +3371,7 @@ index 7d5e3e97..7719f890 100644
  
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h
-index 81bf3f80..88437561 100644
+index 81bf3f803..88437561c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/unistd.h
 @@ -16,6 +16,23 @@ __BEGIN_DECLS
@@ -3400,7 +3400,7 @@ index 81bf3f80..88437561 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/bits/pthreadtypes.h b/gcc4/recipe/files/gcc/libunixlib/include/bits/pthreadtypes.h
 new file mode 100644
-index 00000000..9684fc97
+index 000000000..9684fc97b
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/bits/pthreadtypes.h
 @@ -0,0 +1,139 @@
@@ -3544,7 +3544,7 @@ index 00000000..9684fc97
 +
 +#endif /* __BITS_PTHREADTYPES_H */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/bits/wchar.h b/gcc4/recipe/files/gcc/libunixlib/include/bits/wchar.h
-index c52cd651..7aa483e2 100644
+index c52cd651d..7aa483e27 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/bits/wchar.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/bits/wchar.h
 @@ -26,7 +26,16 @@
@@ -3567,7 +3567,7 @@ index c52cd651..7aa483e2 100644
  
  #endif	/* bits/wchar.h */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/complex.h b/gcc4/recipe/files/gcc/libunixlib/include/complex.h
-index 448b0ca7..fea13d78 100644
+index 448b0ca78..fea13d784 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/complex.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/complex.h
 @@ -84,7 +84,10 @@ __BEGIN_DECLS
@@ -3583,7 +3583,7 @@ index 448b0ca7..fea13d78 100644
  #  define _Mlong_double_	long double
  # endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/dirent.h b/gcc4/recipe/files/gcc/libunixlib/include/dirent.h
-index a2cd0985..d1577539 100644
+index a2cd09851..d15775391 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/dirent.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/dirent.h
 @@ -76,6 +76,12 @@ typedef struct __dir_stream DIR;
@@ -3600,7 +3600,7 @@ index a2cd0985..d1577539 100644
     Return a pointer to a struct dirent describing the entry,
     or NULL for EOF or error.  The storage returned may be overwritten
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/errno.h b/gcc4/recipe/files/gcc/libunixlib/include/errno.h
-index c4ad90dc..db8bed4d 100644
+index c4ad90dc7..db8bed4d2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/errno.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/errno.h
 @@ -197,15 +197,29 @@ __BEGIN_DECLS
@@ -3637,7 +3637,7 @@ index c4ad90dc..db8bed4d 100644
  #define __errno errno
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/fcntl.h b/gcc4/recipe/files/gcc/libunixlib/include/fcntl.h
-index 95403c9c..f1c161ec 100644
+index 95403c9c4..f1c161ec7 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/fcntl.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/fcntl.h
 @@ -93,6 +93,10 @@ __BEGIN_DECLS
@@ -3688,7 +3688,7 @@ index 95403c9c..f1c161ec 100644
     argument because that is what `mode_t' will be widened to.
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/features.h b/gcc4/recipe/files/gcc/libunixlib/include/features.h
-index 1455b684..b528c7e2 100644
+index 1455b6841..b528c7e2b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/features.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/features.h
 @@ -453,6 +453,10 @@ extern int __dynamic_da_max_size __attribute__ ((__weak__));
@@ -3703,7 +3703,7 @@ index 1455b684..b528c7e2 100644
  extern int __stack_size __attribute__ ((__weak__));
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/fenv.h b/gcc4/recipe/files/gcc/libunixlib/include/fenv.h
-index ee28e070..3ff9204a 100644
+index ee28e070c..3ff9204a3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/fenv.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/fenv.h
 @@ -20,8 +20,9 @@ __BEGIN_DECLS
@@ -3732,7 +3732,7 @@ index ee28e070..3ff9204a 100644
  #  ifndef __TARGET_SCL__
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/ifaddrs.h b/gcc4/recipe/files/gcc/libunixlib/include/ifaddrs.h
 new file mode 100644
-index 00000000..c46cf9d1
+index 000000000..c46cf9d1e
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/ifaddrs.h
 @@ -0,0 +1,46 @@
@@ -3783,7 +3783,7 @@ index 00000000..c46cf9d1
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/limits.h b/gcc4/recipe/files/gcc/libunixlib/include/limits.h
-index 898d16e9..ca57fdba 100644
+index 898d16e9a..ca57fdba3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/limits.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/limits.h
 @@ -59,7 +59,10 @@
@@ -3799,7 +3799,7 @@ index 898d16e9..ca57fdba 100644
  
  /* Maximum value that an unsigned long long int can hold.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/locale.h b/gcc4/recipe/files/gcc/libunixlib/include/locale.h
-index 8806f81e..53bb7f29 100644
+index 8806f81ec..53bb7f29a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/locale.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/locale.h
 @@ -133,6 +133,12 @@ extern locale_t newlocale(int category_mask, const char *locale,
@@ -3816,7 +3816,7 @@ index 8806f81e..53bb7f29 100644
  #  endif
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/malloc.h b/gcc4/recipe/files/gcc/libunixlib/include/malloc.h
-index c3ea78d9..cf658686 100644
+index c3ea78d93..cf658686a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/malloc.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/malloc.h
 @@ -10,6 +10,34 @@
@@ -3855,7 +3855,7 @@ index c3ea78d9..cf658686 100644
  extern void free_unlocked (void *state, void * mem);
  extern void *realloc_unlocked (void *state, void *ptr, size_t bytes);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/math.h b/gcc4/recipe/files/gcc/libunixlib/include/math.h
-index 52312b1d..aa5b711b 100644
+index 52312b1dc..aa5b711b4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/math.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/math.h
 @@ -39,6 +39,9 @@ __BEGIN_DECLS
@@ -3888,7 +3888,7 @@ index 52312b1d..aa5b711b 100644
     instead of `double' and appending l to each function name.  */
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/net/if.h b/gcc4/recipe/files/gcc/libunixlib/include/net/if.h
-index 08110ea0..acf665ed 100644
+index 08110ea05..acf665ed5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/net/if.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/net/if.h
 @@ -194,7 +194,8 @@ struct ifconf
@@ -3910,7 +3910,7 @@ index 08110ea0..acf665ed 100644
  __END_DECLS
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/pthread.h b/gcc4/recipe/files/gcc/libunixlib/include/pthread.h
-index 6879876b..6eb8b034 100644
+index 6879876b1..6eb8b034d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/pthread.h
 @@ -24,99 +24,14 @@
@@ -4095,7 +4095,7 @@ index 6879876b..6eb8b034 100644
  pthread_get_thread_registers(pthread_t thread, struct mcontext *buffer);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sched.h b/gcc4/recipe/files/gcc/libunixlib/include/sched.h
-index 2e424fb3..b2d483d2 100644
+index 2e424fb33..b2d483d28 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/sched.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sched.h
 @@ -16,6 +16,11 @@ __BEGIN_DECLS
@@ -4111,7 +4111,7 @@ index 2e424fb3..b2d483d2 100644
  
  #endif /* __SCHED_H */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/semaphore.h b/gcc4/recipe/files/gcc/libunixlib/include/semaphore.h
-index 74baee83..0fe3db65 100644
+index 74baee83f..0fe3db65b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/semaphore.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/semaphore.h
 @@ -39,8 +39,11 @@
@@ -4155,7 +4155,7 @@ index 74baee83..0fe3db65 100644
  __END_DECLS
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/signal.h b/gcc4/recipe/files/gcc/libunixlib/include/signal.h
-index b936eaec..867ca1ec 100644
+index b936eaecb..867ca1ec8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/signal.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/signal.h
 @@ -19,8 +19,11 @@
@@ -4194,7 +4194,7 @@ index b936eaec..867ca1ec 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/spawn.h b/gcc4/recipe/files/gcc/libunixlib/include/spawn.h
 new file mode 100644
-index 00000000..77cd5928
+index 000000000..77cd59282
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/spawn.h
 @@ -0,0 +1,130 @@
@@ -4329,7 +4329,7 @@ index 00000000..77cd5928
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/stdint.h b/gcc4/recipe/files/gcc/libunixlib/include/stdint.h
-index c2174c5b..aa9fb467 100644
+index c2174c5b3..aa9fb467b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/stdint.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/stdint.h
 @@ -171,9 +171,15 @@ typedef unsigned long int uintmax_t;
@@ -4352,7 +4352,7 @@ index c2174c5b..aa9fb467 100644
  
  /* Limits of `wint_t'.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/stdio.h b/gcc4/recipe/files/gcc/libunixlib/include/stdio.h
-index 0386fb12..5af79a7d 100644
+index 0386fb124..5af79a7d9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/stdio.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/stdio.h
 @@ -50,8 +50,11 @@ typedef struct __iobuf __FILE;
@@ -4396,7 +4396,7 @@ index 0386fb12..5af79a7d 100644
  #  endif
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/stdio_ext.h b/gcc4/recipe/files/gcc/libunixlib/include/stdio_ext.h
-index ee63f008..00832b28 100644
+index ee63f0084..00832b285 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/stdio_ext.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/stdio_ext.h
 @@ -1,5 +1,7 @@
@@ -4477,7 +4477,7 @@ index ee63f008..00832b28 100644
  
  __END_DECLS
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h b/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h
-index 4d0b7441..95487a55 100644
+index 4d0b7441c..95487a55b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/stdlib.h
 @@ -152,6 +152,39 @@ extern int __REDIRECT (mkstemp, (char *__template), mkstemp64)
@@ -4566,7 +4566,7 @@ index 4d0b7441..95487a55 100644
  #ifdef __USE_XOPEN_EXTENDED
  #  ifndef __TARGET_SCL__
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/string.h b/gcc4/recipe/files/gcc/libunixlib/include/string.h
-index ace9690b..713a6abc 100644
+index ace9690bb..713a6abc4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/string.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/string.h
 @@ -163,7 +163,11 @@ extern size_t strlen (const char *__s)
@@ -4601,7 +4601,7 @@ index ace9690b..713a6abc 100644
     __n characters into the newly allocated string.
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/swis.h b/gcc4/recipe/files/gcc/libunixlib/include/swis.h
-index 477b63ce..997d62d4 100644
+index 477b63cef..997d62d4f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/swis.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/swis.h
 @@ -1029,6 +1029,10 @@ __END_DECLS
@@ -4617,7 +4617,7 @@ index 477b63ce..997d62d4 100644
  #define VFPSupport_CreateContext       0x058ec1
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sys/auxv.h b/gcc4/recipe/files/gcc/libunixlib/include/sys/auxv.h
 new file mode 100644
-index 00000000..1a55caf0
+index 000000000..1a55caf07
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sys/auxv.h
 @@ -0,0 +1,92 @@
@@ -4714,7 +4714,7 @@ index 00000000..1a55caf0
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sys/mman.h b/gcc4/recipe/files/gcc/libunixlib/include/sys/mman.h
-index b658ff56..85d27a15 100644
+index b658ff562..85d27a15e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/sys/mman.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sys/mman.h
 @@ -37,6 +37,7 @@ __BEGIN_DECLS
@@ -4754,7 +4754,7 @@ index b658ff56..85d27a15 100644
     bytes.  Returns 0 if successful, -1 for errors (and sets errno).  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sys/random.h b/gcc4/recipe/files/gcc/libunixlib/include/sys/random.h
 new file mode 100644
-index 00000000..d368b03f
+index 000000000..d368b03f1
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sys/random.h
 @@ -0,0 +1,45 @@
@@ -4804,7 +4804,7 @@ index 00000000..d368b03f
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sys/stat.h b/gcc4/recipe/files/gcc/libunixlib/include/sys/stat.h
-index 95184b40..1b5bccb4 100644
+index 95184b404..1b5bccb4a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/sys/stat.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sys/stat.h
 @@ -78,7 +78,13 @@ typedef __blksize_t blksize_t;
@@ -4990,7 +4990,7 @@ index 95184b40..1b5bccb4 100644
  extern int fchmod (int __fd, __mode_t __mode) __THROW;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sys/statvfs.h b/gcc4/recipe/files/gcc/libunixlib/include/sys/statvfs.h
 new file mode 100644
-index 00000000..3238ae5b
+index 000000000..3238ae5b9
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sys/statvfs.h
 @@ -0,0 +1,92 @@
@@ -5088,7 +5088,7 @@ index 00000000..3238ae5b
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/sys/sysinfo.h b/gcc4/recipe/files/gcc/libunixlib/include/sys/sysinfo.h
 new file mode 100644
-index 00000000..ab0443ec
+index 000000000..ab0443ec0
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/sys/sysinfo.h
 @@ -0,0 +1,51 @@
@@ -5144,7 +5144,7 @@ index 00000000..ab0443ec
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/time.h b/gcc4/recipe/files/gcc/libunixlib/include/time.h
-index a239b5f8..18916b1d 100644
+index a239b5f8d..18916b1dc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/time.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/time.h
 @@ -211,11 +211,10 @@ extern int nanosleep (const struct timespec *__req,
@@ -5162,7 +5162,7 @@ index a239b5f8..18916b1d 100644
  
  /* System V compatibility.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/unistd.h b/gcc4/recipe/files/gcc/libunixlib/include/unistd.h
-index be382ba9..ca4bf236 100644
+index be382ba9e..ca4bf2366 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/unistd.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/unistd.h
 @@ -175,6 +175,35 @@ extern __off64_t lseek64 (int __fd, __off64_t __offset, int __whence)
@@ -5323,7 +5323,7 @@ index be382ba9..ca4bf236 100644
  /* Return the number of bytes in a page.  This is the system's page size,
     which is not necessarily the same as the hardware page size.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/unixlib/buildoptions.h b/gcc4/recipe/files/gcc/libunixlib/include/unixlib/buildoptions.h
-index b53e525b..827eb13c 100644
+index b53e525b4..827eb13c6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/unixlib/buildoptions.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/unixlib/buildoptions.h
 @@ -18,9 +18,11 @@
@@ -5351,7 +5351,7 @@ index b53e525b..827eb13c 100644
  #endif
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h b/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h
-index 221a53c5..e95aac7b 100644
+index 221a53c58..e95aac7b3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/unixlib/local.h
 @@ -139,6 +139,13 @@ extern const _kernel_oserror *__unixlib_write_coredump (const char *__dir);
@@ -5435,7 +5435,7 @@ index 221a53c5..e95aac7b 100644
  
  #endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/e_sqrt.c b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/e_sqrt.c
-index f38d32e3..10986356 100644
+index f38d32e32..109863564 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/e_sqrt.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/e_sqrt.c
 @@ -45,6 +45,19 @@
@@ -5464,7 +5464,7 @@ index f38d32e3..10986356 100644
  }
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_llrint.c b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_llrint.c
-index 88e8136..b0756be 100644
+index 88e8136d4..b0756be24 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_llrint.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_llrint.c
 @@ -59,7 +59,10 @@ __llrint (double x)
@@ -5480,7 +5480,7 @@ index 88e8136..b0756be 100644
      }
    else if (j0 < (int32_t) (8 * sizeof (long long int)) - 1)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_lrint.c b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_lrint.c
-index 1cd7eb3..c75b827 100644
+index 1cd7eb370..c75b827c3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_lrint.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_lrint.c
 @@ -59,7 +59,10 @@ __lrint (double x)
@@ -5496,7 +5496,7 @@ index 1cd7eb3..c75b827 100644
      }
    else if (j0 < (int32_t) (8 * sizeof (long int)) - 1)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_nearbyint.c b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_nearbyint.c
-index 32f5bf9..b2f23c2 100644
+index 32f5bf944..b2f23c21a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_nearbyint.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_nearbyint.c
 @@ -47,48 +47,27 @@ TWO52[2]={
@@ -5560,7 +5560,7 @@ index 32f5bf9..b2f23c2 100644
  }
  weak_alias (__nearbyint, nearbyint)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_rint.c b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_rint.c
-index e5f2412..0b27edf 100644
+index e5f241291..0b27edfc2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_rint.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-dbl64/s_rint.c
 @@ -45,44 +45,26 @@ TWO52[2]={
@@ -5622,7 +5622,7 @@ index e5f2412..0b27edf 100644
  weak_alias (__rint, rint)
  #ifdef NO_LONG_DOUBLE
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/e_sqrtf.c b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/e_sqrtf.c
-index 7648ef4b..afd0c27c 100644
+index 7648ef4bc..afd0c27ce 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/e_sqrtf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/e_sqrtf.c
 @@ -26,6 +26,15 @@ static	const float	one	= 1.0, tiny=1.0e-30;
@@ -5647,7 +5647,7 @@ index 7648ef4b..afd0c27c 100644
  }
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_llrintf.c b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_llrintf.c
-index 3b9a484..341169e 100644
+index 3b9a484a8..341169e00 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_llrintf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_llrintf.c
 @@ -62,7 +62,10 @@ __llrintf (float x)
@@ -5663,7 +5663,7 @@ index 3b9a484..341169e 100644
      }
    else
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_lrintf.c b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_lrintf.c
-index 2a156f7..d79f596 100644
+index 2a156f7ce..d79f59666 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_lrintf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_lrintf.c
 @@ -62,7 +62,10 @@ __lrintf (float x)
@@ -5679,7 +5679,7 @@ index 2a156f7..d79f596 100644
      }
    else
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_nearbyintf.c b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_nearbyintf.c
-index 7d6f262..53ed661 100644
+index 7d6f262f5..53ed6611f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_nearbyintf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_nearbyintf.c
 @@ -38,40 +38,27 @@ TWO23[2]={
@@ -5734,7 +5734,7 @@ index 7d6f262..53ed661 100644
  }
  weak_alias (__nearbyintf, nearbyintf)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_rintf.c b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_rintf.c
-index 4e5b409..a6282ed 100644
+index 4e5b409b2..a6282ed1c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_rintf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/libm-flt32/s_rintf.c
 @@ -38,35 +38,25 @@ TWO23[2]={
@@ -5786,7 +5786,7 @@ index 4e5b409..a6282ed 100644
  }
  weak_alias (__rintf, rintf)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/locale/iconv.c b/gcc4/recipe/files/gcc/libunixlib/locale/iconv.c
-index a01ab8f2..feb55121 100644
+index a01ab8f2c..feb55121b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/locale/iconv.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/locale/iconv.c
 @@ -38,7 +38,7 @@ SWI_Iconv_Open (const char *__tocode, const char *__fromcode, iconv_t *resultp)
@@ -5817,7 +5817,7 @@ index a01ab8f2..feb55121 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/locale/setlocale.c b/gcc4/recipe/files/gcc/libunixlib/locale/setlocale.c
-index 3acff458..97bb9cb0 100644
+index 3acff4580..97bb9cb0c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/locale/setlocale.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/locale/setlocale.c
 @@ -8,6 +8,7 @@
@@ -5910,7 +5910,7 @@ index 3acff458..97bb9cb0 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/module/pthticker.s b/gcc4/recipe/files/gcc/libunixlib/module/pthticker.s
 new file mode 100644
-index 00000000..5bc4e72e
+index 000000000..5bc4e72e4
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/module/pthticker.s
 @@ -0,0 +1,158 @@
@@ -6074,7 +6074,7 @@ index 00000000..5bc4e72e
 +	.end
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/getifaddrs.c b/gcc4/recipe/files/gcc/libunixlib/netlib/getifaddrs.c
 new file mode 100644
-index 00000000..68a7e624
+index 000000000..68a7e624f
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/getifaddrs.c
 @@ -0,0 +1,149 @@
@@ -6229,7 +6229,7 @@ index 00000000..68a7e624
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/getserv_r.c b/gcc4/recipe/files/gcc/libunixlib/netlib/getserv_r.c
 new file mode 100644
-index 00000000..3b4a4d79
+index 000000000..3b4a4d79f
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/getserv_r.c
 @@ -0,0 +1,142 @@
@@ -6377,7 +6377,7 @@ index 00000000..3b4a4d79
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/if_index.c b/gcc4/recipe/files/gcc/libunixlib/netlib/if_index.c
 new file mode 100644
-index 00000000..e0bb92ec
+index 000000000..e0bb92ec5
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/if_index.c
 @@ -0,0 +1,175 @@
@@ -6557,7 +6557,7 @@ index 00000000..e0bb92ec
 +  free (ptr);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyname.c b/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyname.c
-index b6950c6e..f14c4fba 100644
+index b6950c6ee..f14c4fba9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyname.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyname.c
 @@ -12,13 +12,14 @@ getservbyname (const char *__name, const char *__proto)
@@ -6579,7 +6579,7 @@ index b6950c6e..f14c4fba 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyport.c b/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyport.c
-index 4f0199f3..e9551ca4 100644
+index 4f0199f3d..e9551ca4e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyport.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/scl_getservbyport.c
 @@ -14,13 +14,14 @@ getservbyport (int __port, const char *__proto)
@@ -6602,7 +6602,7 @@ index 4f0199f3..e9551ca4 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/socketxfer.c b/gcc4/recipe/files/gcc/libunixlib/netlib/socketxfer.c
 new file mode 100644
-index 00000000..8d4070dc
+index 000000000..8d4070dcc
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/socketxfer.c
 @@ -0,0 +1,104 @@
@@ -6711,7 +6711,7 @@ index 00000000..8d4070dc
 +  return fd;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/ul_serv.c b/gcc4/recipe/files/gcc/libunixlib/netlib/ul_serv.c
-index 50bc9f27..62b80e4e 100644
+index 50bc9f27e..62b80e4e6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/netlib/ul_serv.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/ul_serv.c
 @@ -3,6 +3,7 @@
@@ -6949,7 +6949,7 @@ index 50bc9f27..62b80e4e 100644
    return serv;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/netlib/ul_socketpair.c b/gcc4/recipe/files/gcc/libunixlib/netlib/ul_socketpair.c
-index 9d432e62..0a3699e1 100644
+index 9d432e624..0a3699e1d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/netlib/ul_socketpair.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/netlib/ul_socketpair.c
 @@ -1,65 +1,137 @@
@@ -7128,7 +7128,7 @@ index 9d432e62..0a3699e1 100644
 +  return __set_errno (save_errno);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
-index fada8430..64901040 100644
+index fada84307..649010401 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
 @@ -28,251 +28,57 @@
@@ -7618,7 +7618,7 @@ index fada8430..64901040 100644
 -
  	.end
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s
-index 5fabf36a..673ed88a 100644
+index 5fabf36aa..673ed88a5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_ints.s
 @@ -20,6 +20,16 @@
@@ -7806,7 +7806,7 @@ index 5fabf36a..673ed88a 100644
  bad_semaphore:
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_upcall6.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_upcall6.s
 new file mode 100644
-index 00000000..8d242293
+index 000000000..8d242293e
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_upcall6.s
 @@ -0,0 +1,84 @@
@@ -7895,7 +7895,7 @@ index 00000000..8d242293
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_yield.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_yield.s
-index 864aa876..1543f7af 100644
+index 864aa8769..1543f7afc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/_yield.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_yield.s
 @@ -25,6 +25,13 @@ pthread_yield:
@@ -7944,7 +7944,7 @@ index 864aa876..1543f7af 100644
  	STR	a2, [a1, #8]
  	STR	a3, [a1, #12]	@ Save CPSR
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/attr.c b/gcc4/recipe/files/gcc/libunixlib/pthread/attr.c
-index d277b7b9..8b9dbd4f 100644
+index d277b7b98..8b9dbd4fc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/attr.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/attr.c
 @@ -5,6 +5,21 @@
@@ -7993,7 +7993,7 @@ index d277b7b9..8b9dbd4f 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/attrsched.c b/gcc4/recipe/files/gcc/libunixlib/pthread/attrsched.c
 new file mode 100644
-index 00000000..c3f238c1
+index 000000000..c3f238c16
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/attrsched.c
 @@ -0,0 +1,72 @@
@@ -8070,7 +8070,7 @@ index 00000000..c3f238c1
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c b/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c
-index d2c4bf2e..4e9f7128 100644
+index d2c4bf2ec..4e9f7128d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/cancel.c
 @@ -7,6 +7,22 @@
@@ -8130,7 +8130,7 @@ index d2c4bf2e..4e9f7128 100644
    return 0;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/cond.c b/gcc4/recipe/files/gcc/libunixlib/pthread/cond.c
-index dc805261..c19fecb4 100644
+index dc8052618..c19fecb43 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/cond.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/cond.c
 @@ -7,6 +7,8 @@
@@ -8368,7 +8368,7 @@ index dc805261..c19fecb4 100644
  
    cond->waiting = NULL;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
-index 43431904..a3dfcca1 100644
+index 434319045..a3dfcca11 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/context.c
 @@ -2,7 +2,13 @@
@@ -9057,7 +9057,7 @@ index 43431904..a3dfcca1 100644
    debug_printf ("-- __pthread_context_switch: New __pthread_running_thread=%08x\n",
  		__pthread_running_thread);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/create.c b/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
-index 1315ba7c..4b4c2a88 100644
+index 1315ba7cc..4b4c2a88a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/create.c
 @@ -12,12 +12,24 @@
@@ -9300,7 +9300,7 @@ index 1315ba7c..4b4c2a88 100644
  
    /* Set the frame pointer to zero.  During stack backtraces, a frame
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/detach.c b/gcc4/recipe/files/gcc/libunixlib/pthread/detach.c
-index 7eb548c8..d1eef0df 100644
+index 7eb548c84..d1eef0df0 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/detach.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/detach.c
 @@ -8,6 +8,7 @@
@@ -9328,7 +9328,7 @@ index 7eb548c8..d1eef0df 100644
    /* It will have already have been removed from the list of running threads */
    if (thread->state == STATE_UNALLOCED)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/exit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/exit.c
-index 868bf3be..c4aed5df 100644
+index 868bf3be7..c4aed5dff 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/exit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/exit.c
 @@ -8,6 +8,7 @@
@@ -9410,7 +9410,7 @@ index 868bf3be..c4aed5df 100644
      {
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/heldwait.c b/gcc4/recipe/files/gcc/libunixlib/pthread/heldwait.c
 new file mode 100644
-index 00000000..422d1735
+index 000000000..422d17357
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/heldwait.c
 @@ -0,0 +1,88 @@
@@ -9503,7 +9503,7 @@ index 00000000..422d1735
 +  return 1;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/join.c b/gcc4/recipe/files/gcc/libunixlib/pthread/join.c
-index 0efb1a8f..dca8d779 100644
+index 0efb1a8fe..dca8d7796 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/join.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/join.c
 @@ -9,6 +9,7 @@
@@ -9558,7 +9558,7 @@ index 0efb1a8f..dca8d779 100644
          if (status != NULL)
            *status = __pthread_running_thread->ret;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/key.c b/gcc4/recipe/files/gcc/libunixlib/pthread/key.c
-index 598bf3d5..b645ad14 100644
+index 598bf3d51..b645ad143 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/key.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/key.c
 @@ -141,25 +141,30 @@ pthread_setspecific (pthread_key_t key, const void *value)
@@ -9607,7 +9607,7 @@ index 598bf3d5..b645ad14 100644
    return NULL;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c b/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
-index 54bb6bff..a707ec96 100644
+index 54bb6bff0..a707ec96f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/keydest.c
 @@ -10,21 +10,75 @@
@@ -9697,7 +9697,7 @@ index 54bb6bff..a707ec96 100644
 +  __pthread_enable_ints ();
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/lock.c b/gcc4/recipe/files/gcc/libunixlib/pthread/lock.c
-index d3fe656e..ad8bc411 100644
+index d3fe656ef..ad8bc4119 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/lock.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/lock.c
 @@ -9,6 +9,19 @@
@@ -9842,7 +9842,7 @@ index d3fe656e..ad8bc411 100644
 +}
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c
-index b83909de..b02e3f3d 100644
+index b83909ded..b02e3f3d5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mutex.c
 @@ -3,8 +3,47 @@
@@ -10016,7 +10016,7 @@ index b83909de..b02e3f3d 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mwc.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mwc.c
 new file mode 100644
-index 00000000..8b498b7c
+index 000000000..8b498b7cc
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mwc.c
 @@ -0,0 +1,239 @@
@@ -10261,7 +10261,7 @@ index 00000000..8b498b7c
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
 new file mode 100644
-index 00000000..ce337585
+index 000000000..ce3375853
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
 @@ -0,0 +1,2735 @@
@@ -13001,7 +13001,7 @@ index 00000000..ce337585
 +	 && !__ul_mwc_on;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
-index 37f75aa7..a9b41e55 100644
+index 37f75aa70..a9b41e555 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/newnode.c
 @@ -12,6 +12,12 @@
@@ -13105,7 +13105,7 @@ index 37f75aa7..a9b41e55 100644
    return stack;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/np.c b/gcc4/recipe/files/gcc/libunixlib/pthread/np.c
-index b7d600ea..306bb220 100644
+index b7d600ea6..306bb220b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/np.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/np.c
 @@ -12,6 +12,9 @@
@@ -13247,7 +13247,7 @@ index b7d600ea..306bb220 100644
    memcpy (buffer->gregs, thread->saved_context->r, sizeof(gregset_t));
    /* FIXME: Do we need to copy the FP/VFP regs as well?  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/once.c b/gcc4/recipe/files/gcc/libunixlib/pthread/once.c
-index 3c9205e7..5ea6c176 100644
+index 3c9205e71..5ea6c176e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/once.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/once.c
 @@ -4,40 +4,87 @@
@@ -13351,7 +13351,7 @@ index 3c9205e7..5ea6c176 100644
    pthread_mutex_unlock (&once_mutex);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/ownstack.c b/gcc4/recipe/files/gcc/libunixlib/pthread/ownstack.c
 new file mode 100644
-index 00000000..62b2aa7e
+index 000000000..62b2aa7ec
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/ownstack.c
 @@ -0,0 +1,207 @@
@@ -13563,7 +13563,7 @@ index 00000000..62b2aa7e
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-index 94574945..73601c83 100644
+index 94574945b..73601c833 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -2,6 +2,9 @@
@@ -13818,7 +13818,7 @@ index 94574945..73601c83 100644
 +  __unixlib_exit_trace ("  fini: RMA freed", 0);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/rwlock.c b/gcc4/recipe/files/gcc/libunixlib/pthread/rwlock.c
-index ab003c6e..cd5c68e0 100644
+index ab003c6e2..cd5c68e0d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/rwlock.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/rwlock.c
 @@ -12,9 +12,10 @@ pthread_rwlock_init (pthread_rwlock_t *rwlock, const pthread_rwlockattr_t *attr)
@@ -13836,7 +13836,7 @@ index ab003c6e..cd5c68e0 100644
    rwlock->count = 0;
    rwlock->owner = NULL;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/schedparam.c b/gcc4/recipe/files/gcc/libunixlib/pthread/schedparam.c
-index f6fa1f30..7495d1df 100644
+index f6fa1f301..7495d1dfa 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/schedparam.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/schedparam.c
 @@ -4,20 +4,60 @@
@@ -13972,7 +13972,7 @@ index f6fa1f30..7495d1df 100644
 +}
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/self.c b/gcc4/recipe/files/gcc/libunixlib/pthread/self.c
-index 5119f7eb..1d61de34 100644
+index 5119f7eb8..1d61de341 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/self.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/self.c
 @@ -1,11 +1,15 @@
@@ -13995,7 +13995,7 @@ index 5119f7eb..1d61de34 100644
 +  return __ul_self ();
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/sem.c b/gcc4/recipe/files/gcc/libunixlib/pthread/sem.c
-index 68da1bba..bf2c1db5 100644
+index 68da1bba7..bf2c1db5c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/sem.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/sem.c
 @@ -77,18 +77,54 @@
@@ -14509,7 +14509,7 @@ index 68da1bba..bf2c1db5 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/spin.c b/gcc4/recipe/files/gcc/libunixlib/pthread/spin.c
 new file mode 100644
-index 00000000..5c682d23
+index 000000000..5c682d237
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/spin.c
 @@ -0,0 +1,65 @@
@@ -14580,7 +14580,7 @@ index 00000000..5c682d23
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/stackcommit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/stackcommit.c
 new file mode 100644
-index 00000000..27eef69d
+index 000000000..27eef69d7
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/stackcommit.c
 @@ -0,0 +1,63 @@
@@ -14648,7 +14648,7 @@ index 00000000..27eef69d
 +#endif
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/testcancel.c b/gcc4/recipe/files/gcc/libunixlib/pthread/testcancel.c
-index fba1983c..daa8ab7c 100644
+index fba1983c3..daa8ab7ce 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/testcancel.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/testcancel.c
 @@ -8,15 +8,22 @@
@@ -14676,7 +14676,7 @@ index fba1983c..daa8ab7c 100644
            && __pthread_running_thread->state == STATE_RUNNING)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/ticker.c b/gcc4/recipe/files/gcc/libunixlib/pthread/ticker.c
 new file mode 100644
-index 00000000..7bea04fa
+index 000000000..7bea04fa1
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/ticker.c
 @@ -0,0 +1,564 @@
@@ -15246,7 +15246,7 @@ index 00000000..7bea04fa
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/upcall6.c b/gcc4/recipe/files/gcc/libunixlib/pthread/upcall6.c
 new file mode 100644
-index 00000000..5aaec580
+index 000000000..5aaec580b
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/upcall6.c
 @@ -0,0 +1,210 @@
@@ -15461,7 +15461,7 @@ index 00000000..5aaec580
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin.c b/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin.c
-index 63cfdd76..48ba7396 100644
+index 63cfdd767..48ba73960 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin.c
 @@ -23,7 +23,8 @@ getlogin (void)
@@ -15476,7 +15476,7 @@ index 63cfdd76..48ba7396 100644
    strncpy (name, pwptr->pw_name, L_cuserid);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin_r.c b/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin_r.c
 new file mode 100644
-index 00000000..01d65652
+index 000000000..01d656521
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pwd/getlogin_r.c
 @@ -0,0 +1,35 @@
@@ -15516,7 +15516,7 @@ index 00000000..01d65652
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pwd/getpwnam_r.c b/gcc4/recipe/files/gcc/libunixlib/pwd/getpwnam_r.c
-index b9a3ebe9..d4e9801e 100644
+index b9a3ebe9f..d4e9801e6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pwd/getpwnam_r.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pwd/getpwnam_r.c
 @@ -13,6 +13,31 @@
@@ -15601,7 +15601,7 @@ index b9a3ebe9..d4e9801e 100644
    return 0;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pwd/getpwuid_r.c b/gcc4/recipe/files/gcc/libunixlib/pwd/getpwuid_r.c
-index 535b199f..9cb5a81e 100644
+index 535b199f4..9cb5a81e9 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pwd/getpwuid_r.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pwd/getpwuid_r.c
 @@ -48,24 +48,53 @@ static int copy_default (struct passwd *to,
@@ -15680,7 +15680,7 @@ index 535b199f..9cb5a81e 100644
    if (result != NULL)
      *result = resbuf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/resolv/scl_gethostbyname.c b/gcc4/recipe/files/gcc/libunixlib/resolv/scl_gethostbyname.c
-index 1f425eda..441a6d86 100644
+index 1f425edaf..441a6d860 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/resolv/scl_gethostbyname.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/resolv/scl_gethostbyname.c
 @@ -16,16 +16,20 @@ gethostbyname (const char *__name)
@@ -15720,7 +15720,7 @@ index 1f425eda..441a6d86 100644
    return rtrn;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c b/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c
-index 7dbcfa3e..2f5f379a 100644
+index 7dbcfa3ed..2f5f379a6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/resource/getrusage.c
 @@ -6,29 +6,31 @@
@@ -15766,7 +15766,7 @@ index 7dbcfa3e..2f5f379a 100644
    usage->ru_stime.tv_sec = 0;
    usage->ru_stime.tv_usec = 0;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/resource/setprior.c b/gcc4/recipe/files/gcc/libunixlib/resource/setprior.c
-index 72e03960..1a60b255 100644
+index 72e039604..1a60b2553 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/resource/setprior.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/resource/setprior.c
 @@ -8,6 +8,9 @@
@@ -15798,7 +15798,7 @@ index 72e03960..1a60b255 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sched/sched_prio.c b/gcc4/recipe/files/gcc/libunixlib/sched/sched_prio.c
 new file mode 100644
-index 00000000..cf001680
+index 000000000..cf001680a
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sched/sched_prio.c
 @@ -0,0 +1,55 @@
@@ -15858,7 +15858,7 @@ index 00000000..cf001680
 +  return PRIO_ON (policy) ? 15 : RT_ON (policy) ? 99 : 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
-index 2109ed1b..2302e9b0 100644
+index 2109ed1bb..2302e9b0d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 @@ -13,6 +13,78 @@
@@ -16488,7 +16488,7 @@ index 2109ed1b..2302e9b0 100644
  @ will be used during write_backtrace() to know when we can dump the CPSR
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/align.c b/gcc4/recipe/files/gcc/libunixlib/signal/align.c
 new file mode 100644
-index 00000000..b38e2887
+index 000000000..b38e2887c
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/align.c
 @@ -0,0 +1,431 @@
@@ -16925,7 +16925,7 @@ index 00000000..b38e2887
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/align.h b/gcc4/recipe/files/gcc/libunixlib/signal/align.h
 new file mode 100644
-index 00000000..e3c75026
+index 000000000..e3c750266
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/align.h
 @@ -0,0 +1,17 @@
@@ -16947,7 +16947,7 @@ index 00000000..e3c75026
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/post.c b/gcc4/recipe/files/gcc/libunixlib/signal/post.c
-index cb0fc62f..925d019a 100644
+index cb0fc62fc..925d019a4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/post.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/post.c
 @@ -18,6 +18,10 @@
@@ -17683,7 +17683,7 @@ index cb0fc62f..925d019a 100644
 +  __exit_status (W_EXITCODE (0, signo));	/* 2026: was _exit */
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/signal.c b/gcc4/recipe/files/gcc/libunixlib/signal/signal.c
-index edc8126e..f2983cfe 100644
+index edc8126ea..f2983cfe8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/signal.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/signal.c
 @@ -26,7 +26,9 @@ signal (int sig, sighandler_t handler)
@@ -17698,7 +17698,7 @@ index edc8126e..f2983cfe 100644
      return SIG_ERR;
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/sigvec.c b/gcc4/recipe/files/gcc/libunixlib/signal/sigvec.c
-index 55e2963e..82e10845 100644
+index 55e2963e4..82e108451 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/sigvec.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/sigvec.c
 @@ -71,7 +71,7 @@ sigvec (int sig, const struct sigvec *vec, struct sigvec *ovec)
@@ -17720,7 +17720,7 @@ index 55e2963e..82e10845 100644
        if (convert_mask (&wrapped_masks[sig], vec->sv_mask) < 0)
  	return -1;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/sleep.c b/gcc4/recipe/files/gcc/libunixlib/signal/sleep.c
-index d9221ef1..27fcd374 100644
+index d9221ef17..27fcd3749 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/sleep.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/sleep.c
 @@ -28,8 +28,14 @@
@@ -18029,7 +18029,7 @@ index d9221ef1..27fcd374 100644
    return 0;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h b/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
-index 00d59398..df9d8706 100644
+index 00d593980..df9d8706e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/DRender.h
 @@ -67,6 +67,12 @@ DRender_LoadModule(const char * path);
@@ -18082,7 +18082,7 @@ index 00d59398..df9d8706 100644
  }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c b/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
-index 8a2eb725..dc99808f 100644
+index 8a2eb725e..dc99808f6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/dsp.c
 @@ -16,6 +16,10 @@
@@ -19145,7 +19145,7 @@ index 8a2eb725..dc99808f 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sound/midi.c b/gcc4/recipe/files/gcc/libunixlib/sound/midi.c
 new file mode 100644
-index 00000000..50dcfca1
+index 000000000..50dcfca15
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sound/midi.c
 @@ -0,0 +1,255 @@
@@ -19405,7 +19405,7 @@ index 00000000..50dcfca1
 +    midi_disconnect ();
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/err.c b/gcc4/recipe/files/gcc/libunixlib/stdio/err.c
-index d7f2f0eb..0de0663e 100644
+index d7f2f0eb8..0de0663e3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/err.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/err.c
 @@ -34,7 +34,8 @@ get_cli (void)
@@ -19420,7 +19420,7 @@ index d7f2f0eb..0de0663e 100644
    return _kernel_command_string ();
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fbufsize.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fbufsize.c
 new file mode 100644
-index 00000000..90210a46
+index 000000000..90210a46c
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fbufsize.c
 @@ -0,0 +1,20 @@
@@ -19445,7 +19445,7 @@ index 00000000..90210a46
 +  return fp->__bufsize;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fgetpos.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fgetpos.c
-index 9590f599..d56a0d54 100644
+index 9590f5990..d56a0d540 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/fgetpos.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fgetpos.c
 @@ -67,17 +67,19 @@ fgetpos (FILE *stream, __off_t *pos)
@@ -19475,7 +19475,7 @@ index 9590f599..d56a0d54 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/flbf.c b/gcc4/recipe/files/gcc/libunixlib/stdio/flbf.c
 new file mode 100644
-index 00000000..98d30219
+index 000000000..98d302191
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/flbf.c
 @@ -0,0 +1,18 @@
@@ -19499,7 +19499,7 @@ index 00000000..98d30219
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/flushlbf.c b/gcc4/recipe/files/gcc/libunixlib/stdio/flushlbf.c
 new file mode 100644
-index 00000000..b055fa63
+index 000000000..b055fa633
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/flushlbf.c
 @@ -0,0 +1,20 @@
@@ -19525,7 +19525,7 @@ index 00000000..b055fa63
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fpending.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fpending.c
 new file mode 100644
-index 00000000..4af7a96c
+index 000000000..4af7a96ce
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fpending.c
 @@ -0,0 +1,20 @@
@@ -19550,7 +19550,7 @@ index 00000000..4af7a96c
 +  return fp->o_ptr - fp->o_base;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fread.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fread.c
-index f1021d32..cf53780a 100644
+index f1021d32c..cf53780ac 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/fread.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fread.c
 @@ -72,7 +72,37 @@ fread (void *data, size_t size, size_t count, FILE *stream)
@@ -19605,7 +19605,7 @@ index f1021d32..cf53780a 100644
  	    }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/freadable.c b/gcc4/recipe/files/gcc/libunixlib/stdio/freadable.c
 new file mode 100644
-index 00000000..7b323edb
+index 000000000..7b323edb4
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/freadable.c
 @@ -0,0 +1,18 @@
@@ -19629,7 +19629,7 @@ index 00000000..7b323edb
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/freadahead.c b/gcc4/recipe/files/gcc/libunixlib/stdio/freadahead.c
 new file mode 100644
-index 00000000..6a487eaa
+index 000000000..6a487eaad
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/freadahead.c
 @@ -0,0 +1,23 @@
@@ -19658,7 +19658,7 @@ index 00000000..6a487eaa
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/freading.c b/gcc4/recipe/files/gcc/libunixlib/stdio/freading.c
 new file mode 100644
-index 00000000..33960b35
+index 000000000..33960b355
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/freading.c
 @@ -0,0 +1,22 @@
@@ -19686,7 +19686,7 @@ index 00000000..33960b35
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/freadptr.c b/gcc4/recipe/files/gcc/libunixlib/stdio/freadptr.c
 new file mode 100644
-index 00000000..b17cad1a
+index 000000000..b17cad1a2
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/freadptr.c
 @@ -0,0 +1,49 @@
@@ -19740,7 +19740,7 @@ index 00000000..b17cad1a
 +  fp->i_cnt -= inc;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fseeko.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fseeko.c
-index 676be701..94d677a8 100644
+index 676be7017..94d677a8c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/fseeko.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fseeko.c
 @@ -67,15 +67,52 @@ fseeko (FILE *stream, __off_t offset, int w)
@@ -19805,7 +19805,7 @@ index 676be701..94d677a8 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fseterr.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fseterr.c
 new file mode 100644
-index 00000000..e77c5e62
+index 000000000..e77c5e62d
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fseterr.c
 @@ -0,0 +1,19 @@
@@ -19830,7 +19830,7 @@ index 00000000..e77c5e62
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fsetlocking.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fsetlocking.c
 new file mode 100644
-index 00000000..94a320eb
+index 000000000..94a320ebe
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fsetlocking.c
 @@ -0,0 +1,20 @@
@@ -19855,7 +19855,7 @@ index 00000000..94a320eb
 +  return FSETLOCKING_INTERNAL;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fsetpos.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fsetpos.c
-index d9aea662..432f2faf 100644
+index d9aea662b..432f2fafe 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/fsetpos.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fsetpos.c
 @@ -50,16 +50,13 @@ fsetpos (FILE *stream, const __off_t *pos)
@@ -19881,7 +19881,7 @@ index d9aea662..432f2faf 100644
 -#endif
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/ftello.c b/gcc4/recipe/files/gcc/libunixlib/stdio/ftello.c
-index 1759e211..777f9240 100644
+index 1759e2116..777f92402 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/ftello.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/ftello.c
 @@ -24,13 +24,15 @@ ftello (FILE *stream)
@@ -19907,7 +19907,7 @@ index 1759e211..777f9240 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fwritable.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fwritable.c
 new file mode 100644
-index 00000000..5b14cbfe
+index 000000000..5b14cbfe7
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fwritable.c
 @@ -0,0 +1,18 @@
@@ -19930,7 +19930,7 @@ index 00000000..5b14cbfe
 +  return __validfp (fp) && fp->__mode.__bits.__write;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c
-index 6bbaba53..b6db6c65 100644
+index 6bbaba535..b6db6c658 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fwrite.c
 @@ -77,6 +77,10 @@ fwrite (const void *data, size_t size, size_t count, FILE *stream)
@@ -19972,7 +19972,7 @@ index 6bbaba53..b6db6c65 100644
  	}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/fwriting.c b/gcc4/recipe/files/gcc/libunixlib/stdio/fwriting.c
 new file mode 100644
-index 00000000..3b9abd83
+index 000000000..3b9abd832
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/fwriting.c
 @@ -0,0 +1,23 @@
@@ -20000,7 +20000,7 @@ index 00000000..3b9abd83
 +	 || (fp->o_base != NULL && fp->o_ptr > fp->o_base);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/newstream.c b/gcc4/recipe/files/gcc/libunixlib/stdio/newstream.c
-index 7646bdd5..bda599e0 100644
+index 7646bdd57..bda599e04 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/newstream.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/newstream.c
 @@ -7,6 +7,7 @@
@@ -20063,7 +20063,7 @@ index 7646bdd5..bda599e0 100644
  
    return stream;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c b/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c
-index 011b2023..af171b8e 100644
+index 011b2023b..af171b8ee 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/popen.c
 @@ -62,7 +62,14 @@ popen (const char *command, const char *mode)
@@ -20148,7 +20148,7 @@ index 011b2023..af171b8e 100644
        fflush (stream);
        switch (vfork ())
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c b/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c
-index 6bc63ce9..e6ffbebb 100644
+index 6bc63ce96..e6ffbebb1 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/rename.c
 @@ -23,9 +23,22 @@ rename (const char *old_name, const char *new_name)
@@ -20245,7 +20245,7 @@ index 6bc63ce9..e6ffbebb 100644
      }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/scanf.c b/gcc4/recipe/files/gcc/libunixlib/stdio/scanf.c
-index 7bb9f46c..d41061e9 100644
+index 7bb9f46c1..d41061e9a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/scanf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/scanf.c
 @@ -44,6 +44,7 @@ static const char rcsid[] =
@@ -20456,7 +20456,7 @@ index 7bb9f46c..d41061e9 100644
  			}
  			nread += p - buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/vasprintf.c b/gcc4/recipe/files/gcc/libunixlib/stdio/vasprintf.c
-index 750c6fa..98ba29a 100644
+index 750c6fac6..98ba29a8a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/vasprintf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/vasprintf.c
 @@ -1,103 +1,41 @@
@@ -20590,7 +20590,7 @@ index 750c6fa..98ba29a 100644
  }
  weak_alias (__vasprintf, vasprintf)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdio/vfprintf.c b/gcc4/recipe/files/gcc/libunixlib/stdio/vfprintf.c
-index 169ee9e7..0ffdbe09 100644
+index 169ee9e76..0ffdbe09a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdio/vfprintf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdio/vfprintf.c
 @@ -70,6 +70,9 @@ static char sccsid[] = "@(#)vfprintf.c	8.1 (Berkeley) 6/4/93";
@@ -20647,7 +20647,7 @@ index 169ee9e7..0ffdbe09 100644
  	ret = __vfprintf(fp, fmt0, ap);
  	/* FUNLOCKFILE(fp); */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-index 46a40ba1..d38bfb7c 100644
+index 46a40ba10..d38bfb7c3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 @@ -741,20 +741,7 @@ extern "C" {
@@ -22454,7 +22454,7 @@ index 46a40ba1..d38bfb7c 100644
 +  mst_init ();	/* (P52) */
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
-index 79e92bd8..af7d2695 100644
+index 79e92bd89..af7d26953 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/atexit.c
 @@ -16,6 +16,9 @@
@@ -22592,7 +22592,7 @@ index 79e92bd8..af7d2695 100644
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/canonicalize.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/canonicalize.c
 new file mode 100644
-index 00000000..06c055a5
+index 000000000..06c055a5a
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/canonicalize.c
 @@ -0,0 +1,13 @@
@@ -22610,7 +22610,7 @@ index 00000000..06c055a5
 +  return realpath (name, NULL);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/errno.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/errno.c
-index c11defbc..81681f9f 100644
+index c11defbcd..81681f9f5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/errno.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/errno.c
 @@ -3,7 +3,15 @@
@@ -22632,7 +22632,7 @@ index c11defbc..81681f9f 100644
 -
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/errno_location.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/errno_location.c
 new file mode 100644
-index 00000000..c987ea34
+index 000000000..c987ea346
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/errno_location.c
 @@ -0,0 +1,47 @@
@@ -22685,7 +22685,7 @@ index 00000000..c987ea34
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/mkdtemp.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/mkdtemp.c
 new file mode 100644
-index 00000000..291723df
+index 000000000..291723dfc
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/mkdtemp.c
 @@ -0,0 +1,44 @@
@@ -22735,7 +22735,7 @@ index 00000000..291723df
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/mkostemp.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/mkostemp.c
 new file mode 100644
-index 00000000..5c714184
+index 000000000..5c7141841
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/mkostemp.c
 @@ -0,0 +1,21 @@
@@ -22761,7 +22761,7 @@ index 00000000..5c714184
 +strong_alias (mkostemp, mkostemp64)
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/msort.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/msort.c
-index a4c2a363..0dc5342c 100644
+index a4c2a3636..0dc5342cb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/msort.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/msort.c
 @@ -38,6 +38,10 @@
@@ -22871,7 +22871,7 @@ index a4c2a363..0dc5342c 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/reallocarray.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/reallocarray.c
 new file mode 100644
-index 00000000..5e1ea412
+index 000000000..5e1ea4121
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/reallocarray.c
 @@ -0,0 +1,21 @@
@@ -22898,7 +22898,7 @@ index 00000000..5e1ea412
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/secure_getenv.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/secure_getenv.c
 new file mode 100644
-index 00000000..22ab7cf2
+index 000000000..22ab7cf28
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/secure_getenv.c
 @@ -0,0 +1,13 @@
@@ -22916,7 +22916,7 @@ index 00000000..22ab7cf2
 +  return getenv (name);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtol.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtol.c
-index 9dd60600..53051dac 100644
+index 9dd606002..53051dacb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtol.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtol.c
 @@ -103,10 +103,20 @@ strtol(const char * __restrict nptr, char ** __restrict endptr, int base)
@@ -22945,7 +22945,7 @@ index 9dd60600..53051dac 100644
  		if (c >= '0' && c <= '9')
  			c -= '0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoll.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoll.c
-index 34369238..a3cd479d 100644
+index 343692383..a3cd479d5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoll.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoll.c
 @@ -103,10 +103,20 @@ strtoll(const char * __restrict nptr, char ** __restrict endptr, int base)
@@ -22974,7 +22974,7 @@ index 34369238..a3cd479d 100644
  		if (c >= '0' && c <= '9')
  			c -= '0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoul.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoul.c
-index c805b992..4c6120f3 100644
+index c805b9929..4c6120f34 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoul.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoul.c
 @@ -83,8 +83,16 @@ strtoul(const char * __restrict nptr, char ** __restrict endptr, int base)
@@ -22997,7 +22997,7 @@ index c805b992..4c6120f3 100644
  		if (c >= '0' && c <= '9')
  			c -= '0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoull.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoull.c
-index 6860bb8e..562c9ec7 100644
+index 6860bb8e2..562c9ec75 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoull.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/strtoull.c
 @@ -83,8 +83,16 @@ strtoull(const char * __restrict nptr, char ** __restrict endptr, int base)
@@ -23020,7 +23020,7 @@ index 6860bb8e..562c9ec7 100644
  		if (c >= '0' && c <= '9')
  			c -= '0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/_memcpymove-v7l.s b/gcc4/recipe/files/gcc/libunixlib/string/_memcpymove-v7l.s
-index 2d07c3b9..6d24a172 100644
+index 2d07c3b96..6d24a172a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/_memcpymove-v7l.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/_memcpymove-v7l.s
 @@ -27,6 +27,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
@@ -23161,7 +23161,7 @@ index 2d07c3b9..6d24a172 100644
   * On entry:
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/_neonscan-v7l.s b/gcc4/recipe/files/gcc/libunixlib/string/_neonscan-v7l.s
 new file mode 100644
-index 00000000..49a514fb
+index 000000000..49a514fb6
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/_neonscan-v7l.s
 @@ -0,0 +1,75 @@
@@ -23241,7 +23241,7 @@ index 00000000..49a514fb
 +
 +	.end
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/memchr.c b/gcc4/recipe/files/gcc/libunixlib/string/memchr.c
-index b6af555d..5b268fe2 100644
+index b6af555dc..5b268fe2f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/memchr.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/memchr.c
 @@ -1,45 +1,102 @@
@@ -23378,7 +23378,7 @@ index b6af555d..5b268fe2 100644
 +  return memchr_words (p, c, n);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/memcmp.c b/gcc4/recipe/files/gcc/libunixlib/string/memcmp.c
-index f6b4fd6c..29e94a56 100644
+index f6b4fd6c7..29e94a563 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/memcmp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/memcmp.c
 @@ -1,57 +1,97 @@
@@ -23521,7 +23521,7 @@ index f6b4fd6c..29e94a56 100644
  }
  strong_alias (memcmp, bcmp)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/memmem.c b/gcc4/recipe/files/gcc/libunixlib/string/memmem.c
-index 5e3e98c3..9c881197 100644
+index 5e3e98c3a..9c8811975 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/memmem.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/memmem.c
 @@ -57,9 +57,16 @@ memmem(const void *l, size_t l_len, const void *s, size_t s_len)
@@ -23545,7 +23545,7 @@ index 5e3e98c3..9c881197 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/neon.c b/gcc4/recipe/files/gcc/libunixlib/string/neon.c
 new file mode 100644
-index 00000000..cbc80772
+index 000000000..cbc80772e
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/neon.c
 @@ -0,0 +1,23 @@
@@ -23573,7 +23573,7 @@ index 00000000..cbc80772
 +  return __ul_neon_state = 1;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strcasecmp_l.c b/gcc4/recipe/files/gcc/libunixlib/string/strcasecmp_l.c
-index 28de5e36..c3902232 100644
+index 28de5e363..c39022322 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strcasecmp_l.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strcasecmp_l.c
 @@ -7,6 +7,7 @@
@@ -23623,7 +23623,7 @@ index 28de5e36..c3902232 100644
 -  return result;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strchr.c b/gcc4/recipe/files/gcc/libunixlib/string/strchr.c
-index 4a78ce8e..44c71498 100644
+index 4a78ce8ea..44c714983 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strchr.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strchr.c
 @@ -1,22 +1,55 @@
@@ -23690,7 +23690,7 @@ index 4a78ce8e..44c71498 100644
  }
  strong_alias (strchr, index)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strcmp.c b/gcc4/recipe/files/gcc/libunixlib/string/strcmp.c
-index 4341bbe4..c2dd6c49 100644
+index 4341bbe45..c2dd6c49b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strcmp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strcmp.c
 @@ -1,16 +1,47 @@
@@ -23746,7 +23746,7 @@ index 4341bbe4..c2dd6c49 100644
 +    }
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strcspn.c b/gcc4/recipe/files/gcc/libunixlib/string/strcspn.c
-index 3b1402ea..dfa5e9d7 100644
+index 3b1402eaa..dfa5e9d73 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strcspn.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strcspn.c
 @@ -3,22 +3,33 @@
@@ -23796,7 +23796,7 @@ index 3b1402ea..dfa5e9d7 100644
 +  return p - (const unsigned char *) s1;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/stricmp.c b/gcc4/recipe/files/gcc/libunixlib/string/stricmp.c
-index d7e9bc59..d08e4e01 100644
+index d7e9bc59a..d08e4e016 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/stricmp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/stricmp.c
 @@ -5,6 +5,7 @@
@@ -23847,7 +23847,7 @@ index d7e9bc59..d08e4e01 100644
  }
  strong_alias (stricmp, strcasecmp)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strncmp.c b/gcc4/recipe/files/gcc/libunixlib/string/strncmp.c
-index 9422b841..204368c2 100644
+index 9422b8414..204368c20 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strncmp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strncmp.c
 @@ -1,19 +1,47 @@
@@ -23906,7 +23906,7 @@ index 9422b841..204368c2 100644
 +  return 0;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c b/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c
-index faac5272..6a6ffe67 100644
+index faac52723..6a6ffe679 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strncpy.c
 @@ -3,19 +3,52 @@
@@ -23971,7 +23971,7 @@ index faac5272..6a6ffe67 100644
    return s;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strndup.c b/gcc4/recipe/files/gcc/libunixlib/string/strndup.c
-index 9fb59f29..a102cac2 100644
+index 9fb59f29e..a102cac20 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strndup.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strndup.c
 @@ -35,6 +35,9 @@
@@ -23985,7 +23985,7 @@ index 9fb59f29..a102cac2 100644
  __strndup (s, n)
       const char *s;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strnicmp.c b/gcc4/recipe/files/gcc/libunixlib/string/strnicmp.c
-index cc4440dd..d6842f70 100644
+index cc4440ddb..d6842f700 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strnicmp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strnicmp.c
 @@ -6,6 +6,7 @@
@@ -24036,7 +24036,7 @@ index cc4440dd..d6842f70 100644
  }
  strong_alias (strnicmp, strncasecmp)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strpbrk.c b/gcc4/recipe/files/gcc/libunixlib/string/strpbrk.c
-index 2a7e6dd4..fc51a317 100644
+index 2a7e6dd4b..fc51a3174 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strpbrk.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strpbrk.c
 @@ -3,21 +3,30 @@
@@ -24082,7 +24082,7 @@ index 2a7e6dd4..fc51a317 100644
 +  return *p ? (char *) p : NULL;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strrchr.c b/gcc4/recipe/files/gcc/libunixlib/string/strrchr.c
-index 515a256a..5e56312f 100644
+index 515a256ad..5e56312fb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strrchr.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strrchr.c
 @@ -3,20 +3,58 @@
@@ -24154,7 +24154,7 @@ index 515a256a..5e56312f 100644
  }
  strong_alias (strrchr, rindex)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strspn.c b/gcc4/recipe/files/gcc/libunixlib/string/strspn.c
-index 008185e2..cfab7c29 100644
+index 008185e28..cfab7c29d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strspn.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strspn.c
 @@ -3,22 +3,33 @@
@@ -24202,7 +24202,7 @@ index 008185e2..cfab7c29 100644
 +  return p - (const unsigned char *) s1;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/string/strstr.c b/gcc4/recipe/files/gcc/libunixlib/string/strstr.c
-index 1e76dec7..49058b00 100644
+index 1e76dec74..49058b00e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/string/strstr.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/string/strstr.c
 @@ -5,18 +5,35 @@
@@ -24250,7 +24250,7 @@ index 1e76dec7..49058b00 100644
 +    }
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_getcpuarch.s b/gcc4/recipe/files/gcc/libunixlib/sys/_getcpuarch.s
-index 487d7244..c5559ffb 100644
+index 487d72448..c5559ffbb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_getcpuarch.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_getcpuarch.s
 @@ -16,6 +16,19 @@
@@ -24284,7 +24284,7 @@ index 487d7244..c5559ffb 100644
  	TST	a1, #1<<23
  	MOVEQ	a1, #3			@ ARM7, architecture 3
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_jmp.s b/gcc4/recipe/files/gcc/libunixlib/sys/_jmp.s
-index 57eab3ff..eb6392f7 100644
+index 57eab3ffe..eb6392f78 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_jmp.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_jmp.s
 @@ -65,10 +65,29 @@ setjmp:
@@ -24358,7 +24358,7 @@ index 57eab3ff..eb6392f7 100644
  #ifndef __SOFTFP__
  	@ Restore floating point registers
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
-index 3f7c2740..ad052cbf 100644
+index 3f7c2740d..ad052cbfd 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 @@ -45,6 +45,9 @@
@@ -24747,7 +24747,7 @@ index 3f7c2740..ad052cbf 100644
 +	.word	PTHREAD_CALLEVERY_STRUCT_SIZE
 +	DECLARE_OBJECT __pthread_callevery_block_size
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_vfork.s b/gcc4/recipe/files/gcc/libunixlib/sys/_vfork.s
-index 0d6ed94c..4e5fb4f4 100644
+index 0d6ed94c0..4e5fb4f4a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_vfork.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_vfork.s
 @@ -28,6 +28,7 @@ vfork:
@@ -24759,7 +24759,7 @@ index 0d6ed94c..4e5fb4f4 100644
  	SUB	sp, sp, #2*4
  	ADD	a2, sp, #4	@ Space for __ul_global.sulproc->sul_fork
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-index bce2b558..d93fda28 100644
+index bce2b5582..d93fda281 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
 @@ -59,6 +59,510 @@
@@ -25485,7 +25485,7 @@ index bce2b558..d93fda28 100644
        return (void *) oldbrk;
      }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
-index cdee4d5a..7f6e48f2 100644
+index cdee4d5a7..7f6e48f25 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/exec.c
 @@ -10,6 +10,7 @@
@@ -25640,7 +25640,7 @@ index cdee4d5a..7f6e48f2 100644
    sulproc->sul_exec (sulproc->pid, cli,
  		     (void *) __ul_memory.stack_limit,
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
-index 14d4f3ee..1c29f4a3 100644
+index 14d4f3ee6..1c29f4a35 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-armeabi.c
 @@ -5,30 +5,280 @@
@@ -27328,7 +27328,7 @@ index 14d4f3ee..1c29f4a3 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 00000000..aec2af61
+index 000000000..aec2af61a
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 @@ -0,0 +1,1510 @@
@@ -28844,7 +28844,7 @@ index 00000000..aec2af61
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mmap64.c b/gcc4/recipe/files/gcc/libunixlib/sys/mmap64.c
 new file mode 100644
-index 00000000..c1d8f1f3
+index 000000000..c1d8f1f33
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mmap64.c
 @@ -0,0 +1,43 @@
@@ -28893,7 +28893,7 @@ index 00000000..c1d8f1f3
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
 new file mode 100644
-index 00000000..651573d2
+index 000000000..651573d24
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
 @@ -0,0 +1,690 @@
@@ -29589,7 +29589,7 @@ index 00000000..651573d2
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.h b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.h
 new file mode 100644
-index 00000000..74ef9ce3
+index 000000000..74ef9ce31
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.h
 @@ -0,0 +1,29 @@
@@ -29623,7 +29623,7 @@ index 00000000..74ef9ce3
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/sigsetjmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/sigsetjmp.c
-index 115b7f29..49fa3e46 100644
+index 115b7f293..49fa3e46b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/sigsetjmp.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/sigsetjmp.c
 @@ -7,12 +7,35 @@
@@ -29675,7 +29675,7 @@ index 115b7f29..49fa3e46 100644
        __u->sigstate.blocked = state->saved_mask;
        __u->sigstate.currently_handling = state->saved_currently_handling;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c b/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c
-index 26b930c4..811f068f 100644
+index 26b930c41..811f068ff 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/stackalloc.c
 @@ -28,6 +28,9 @@
@@ -29717,7 +29717,7 @@ index 26b930c4..811f068f 100644
    /* But check that application space has been increased by enough.  */
    if (mem->appspace_himem + incr > mem->appspace_limit)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c b/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
-index 4290c5f0..3a0e40b9 100644
+index 4290c5f09..3a0e40b9b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/vfork.c
 @@ -11,23 +11,91 @@
@@ -30117,7 +30117,7 @@ index 4290c5f0..3a0e40b9 100644
  
        if (gbl->pthread_system_running)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c b/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
-index 9b84e273..bcb94e66 100644
+index 9b84e2738..bcb94e66f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/termios/cuserid.c
 @@ -21,7 +21,8 @@ cuserid (char *s)
@@ -30131,7 +30131,7 @@ index 9b84e273..bcb94e66 100644
        if (s != NULL)
  	s[0] = '\0';
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c b/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c
-index 822f613c..6054010e 100644
+index 822f613cd..6054010eb 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/clk_getres.c
 @@ -5,15 +5,30 @@
@@ -30168,7 +30168,7 @@ index 822f613c..6054010e 100644
  	  {
  	    res->tv_sec = 0;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c b/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
-index 99271055..11306c4a 100644
+index 99271055d..11306c4a0 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/clk_gettime.c
 @@ -8,6 +8,463 @@
@@ -30701,7 +30701,7 @@ index 99271055..11306c4a 100644
  	}
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/clock.c b/gcc4/recipe/files/gcc/libunixlib/time/clock.c
-index 7734c537..b3acd01c 100644
+index 7734c537f..b3acd01c6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/clock.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/clock.c
 @@ -5,6 +5,9 @@
@@ -30758,7 +30758,7 @@ index 7734c537..b3acd01c 100644
 +  return (clock_t) ((unsigned long) now - (unsigned long) __ul_clock_base);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/gettod.c b/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
-index 03d77bb4..8a0b0c4d 100644
+index 03d77bb42..8a0b0c4d3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/gettod.c
 @@ -8,6 +8,14 @@
@@ -30825,7 +30825,7 @@ index 03d77bb4..8a0b0c4d 100644
      {
        tzset (); /* Initialises timezone & daylight.  */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c b/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c
-index b08fb6d7..8b8c45b6 100644
+index b08fb6d79..8b8c45b6d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/stdtime.c
 @@ -23,10 +23,15 @@ SWI_Territory_ConvertDateAndTime (int __territory, const char *__ro_time,
@@ -30847,7 +30847,7 @@ index b08fb6d7..8b8c45b6 100644
  		    : "r14", "cc", "memory");
    *termp = term;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/time.c b/gcc4/recipe/files/gcc/libunixlib/time/time.c
-index c50586cc..ec4882e3 100644
+index c50586cc5..ec4882e33 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/time.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/time.c
 @@ -6,6 +6,10 @@
@@ -30881,7 +30881,7 @@ index c50586cc..ec4882e3 100644
    if (_kernel_osword (14, (int *)buf) < 0)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/timespec_get.c b/gcc4/recipe/files/gcc/libunixlib/time/timespec_get.c
 new file mode 100644
-index 00000000..2f754aa9
+index 000000000..2f754aa99
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/timespec_get.c
 @@ -0,0 +1,18 @@
@@ -30904,7 +30904,7 @@ index 00000000..2f754aa9
 +  return base;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/time/tzset.c b/gcc4/recipe/files/gcc/libunixlib/time/tzset.c
-index 68e5be63..4dae918e 100644
+index 68e5be630..4dae918e2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/time/tzset.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/time/tzset.c
 @@ -26,10 +26,27 @@ char *tzname[2] = { __tzname[0], __tzname[1] };
@@ -30947,7 +30947,7 @@ index 68e5be63..4dae918e 100644
 +#endif
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/access.c b/gcc4/recipe/files/gcc/libunixlib/unix/access.c
-index a02c0512..77bdd209 100644
+index a02c05124..77bdd209b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/access.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/access.c
 @@ -3,20 +3,35 @@
@@ -30992,7 +30992,7 @@ index a02c0512..77bdd209 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/atpath.c b/gcc4/recipe/files/gcc/libunixlib/unix/atpath.c
 new file mode 100644
-index 00000000..d50ca183
+index 000000000..d50ca1835
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/atpath.c
 @@ -0,0 +1,65 @@
@@ -31062,7 +31062,7 @@ index 00000000..d50ca183
 +  return buf;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db6..66303420 100644
+index de312db65..66303420f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -13,6 +13,7 @@
@@ -31779,7 +31779,7 @@ index de312db6..66303420 100644
  __pipeselect (struct __unixlib_fd *file_desc, int fd,
  	      __fd_set * pread, __fd_set * pwrite, __fd_set * except)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dirent.c b/gcc4/recipe/files/gcc/libunixlib/unix/dirent.c
-index 4b0e7fe9..6b62b29d 100644
+index 4b0e7fe9e..6b62b29d7 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dirent.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dirent.c
 @@ -30,7 +30,10 @@
@@ -31857,7 +31857,7 @@ index 4b0e7fe9..6b62b29d 100644
                stream->suffix = newstream (name , stream->dd_suf_off);
                stream->dd_suf_off = GBPB_START_ENUM;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dup2.c b/gcc4/recipe/files/gcc/libunixlib/unix/dup2.c
-index e7c95751..6001d802 100644
+index e7c957514..6001d802a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dup2.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dup2.c
 @@ -7,10 +7,19 @@
@@ -31882,7 +31882,7 @@ index e7c95751..6001d802 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/eaccess.c b/gcc4/recipe/files/gcc/libunixlib/unix/eaccess.c
 new file mode 100644
-index 00000000..0941643b
+index 000000000..0941643be
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/eaccess.c
 @@ -0,0 +1,13 @@
@@ -31901,7 +31901,7 @@ index 00000000..0941643b
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/euidaccess.c b/gcc4/recipe/files/gcc/libunixlib/unix/euidaccess.c
 new file mode 100644
-index 00000000..52e8a51b
+index 000000000..52e8a51b9
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/euidaccess.c
 @@ -0,0 +1,13 @@
@@ -31919,7 +31919,7 @@ index 00000000..52e8a51b
 +  return access (name, type);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/eventfd.c b/gcc4/recipe/files/gcc/libunixlib/unix/eventfd.c
-index 6eb6ecb2..5b559b1c 100644
+index 6eb6ecb28..5b559b1c6 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/eventfd.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/eventfd.c
 @@ -15,6 +15,40 @@
@@ -32043,7 +32043,7 @@ index 6eb6ecb2..5b559b1c 100644
    if (read)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/faccessat.c b/gcc4/recipe/files/gcc/libunixlib/unix/faccessat.c
 new file mode 100644
-index 00000000..0d1d2b4f
+index 000000000..0d1d2b4ff
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/faccessat.c
 @@ -0,0 +1,26 @@
@@ -32075,7 +32075,7 @@ index 00000000..0d1d2b4f
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/fchmodat.c b/gcc4/recipe/files/gcc/libunixlib/unix/fchmodat.c
 new file mode 100644
-index 00000000..e97e4488
+index 000000000..e97e4488c
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/fchmodat.c
 @@ -0,0 +1,29 @@
@@ -32110,7 +32110,7 @@ index 00000000..e97e4488
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/fchownat.c b/gcc4/recipe/files/gcc/libunixlib/unix/fchownat.c
 new file mode 100644
-index 00000000..83afba3a
+index 000000000..83afba3ac
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/fchownat.c
 @@ -0,0 +1,27 @@
@@ -32142,7 +32142,7 @@ index 00000000..83afba3a
 +				       : chown (p, owner, group);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/fcntl.c b/gcc4/recipe/files/gcc/libunixlib/unix/fcntl.c
-index be529e91..233612c1 100644
+index be529e91a..233612c19 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/fcntl.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/fcntl.c
 @@ -13,26 +13,25 @@
@@ -32222,7 +32222,7 @@ index be529e91..233612c1 100644
 -#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/fdopendir.c b/gcc4/recipe/files/gcc/libunixlib/unix/fdopendir.c
 new file mode 100644
-index 00000000..5a0a5e5d
+index 000000000..5a0a5e5d5
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/fdopendir.c
 @@ -0,0 +1,39 @@
@@ -32266,7 +32266,7 @@ index 00000000..5a0a5e5d
 +  return stream;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/fstat.c b/gcc4/recipe/files/gcc/libunixlib/unix/fstat.c
-index ec4e8338..701e4b6c 100644
+index ec4e83387..701e4b6c3 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/fstat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/fstat.c
 @@ -24,7 +24,12 @@ fstat (int fd, struct stat *buf)
@@ -32314,7 +32314,7 @@ index ec4e8338..701e4b6c 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/fstatat.c b/gcc4/recipe/files/gcc/libunixlib/unix/fstatat.c
 new file mode 100644
-index 00000000..98ef54ae
+index 000000000..98ef54aec
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/fstatat.c
 @@ -0,0 +1,40 @@
@@ -32360,7 +32360,7 @@ index 00000000..98ef54ae
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/futimens.c b/gcc4/recipe/files/gcc/libunixlib/unix/futimens.c
 new file mode 100644
-index 00000000..6305f3b3
+index 000000000..6305f3b37
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/futimens.c
 @@ -0,0 +1,41 @@
@@ -32407,7 +32407,7 @@ index 00000000..6305f3b3
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/getauxval.c b/gcc4/recipe/files/gcc/libunixlib/unix/getauxval.c
 new file mode 100644
-index 00000000..a883da9a
+index 000000000..a883da9a6
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/getauxval.c
 @@ -0,0 +1,79 @@
@@ -32492,7 +32492,7 @@ index 00000000..a883da9a
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/getentropy.c b/gcc4/recipe/files/gcc/libunixlib/unix/getentropy.c
 new file mode 100644
-index 00000000..9044c76a
+index 000000000..9044c76af
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/getentropy.c
 @@ -0,0 +1,22 @@
@@ -32520,7 +32520,7 @@ index 00000000..9044c76a
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/getnprocs.c b/gcc4/recipe/files/gcc/libunixlib/unix/getnprocs.c
 new file mode 100644
-index 00000000..ecbc2407
+index 000000000..ecbc24078
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/getnprocs.c
 @@ -0,0 +1,21 @@
@@ -32547,7 +32547,7 @@ index 00000000..ecbc2407
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/getphyspages.c b/gcc4/recipe/files/gcc/libunixlib/unix/getphyspages.c
 new file mode 100644
-index 00000000..8d9ba23b
+index 000000000..8d9ba23ba
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/getphyspages.c
 @@ -0,0 +1,27 @@
@@ -32580,7 +32580,7 @@ index 00000000..8d9ba23b
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/getrandom.c b/gcc4/recipe/files/gcc/libunixlib/unix/getrandom.c
 new file mode 100644
-index 00000000..b82d7f7e
+index 000000000..b82d7f7e1
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/getrandom.c
 @@ -0,0 +1,68 @@
@@ -32653,7 +32653,7 @@ index 00000000..b82d7f7e
 +  return (ssize_t) length;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/glob.c b/gcc4/recipe/files/gcc/libunixlib/unix/glob.c
-index c3354717..5dd2ead8 100644
+index c3354717d..5dd2ead8c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/glob.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/glob.c
 @@ -560,7 +560,19 @@ static int
@@ -32698,7 +32698,7 @@ index c3354717..5dd2ead8 100644
  					return (GLOB_ABORTED);
  				*pathend++ = SEP;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/lstat.c b/gcc4/recipe/files/gcc/libunixlib/unix/lstat.c
-index a5c32c76..e61a9234 100644
+index a5c32c769..e61a92341 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/lstat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/lstat.c
 @@ -10,6 +10,7 @@
@@ -32727,7 +32727,7 @@ index a5c32c76..e61a9234 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/mkdirat.c b/gcc4/recipe/files/gcc/libunixlib/unix/mkdirat.c
 new file mode 100644
-index 00000000..ddebd338
+index 000000000..ddebd3386
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/mkdirat.c
 @@ -0,0 +1,20 @@
@@ -32753,7 +32753,7 @@ index 00000000..ddebd338
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/openat.c b/gcc4/recipe/files/gcc/libunixlib/unix/openat.c
 new file mode 100644
-index 00000000..a44510fd
+index 000000000..a44510fd5
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/openat.c
 @@ -0,0 +1,31 @@
@@ -32789,7 +32789,7 @@ index 00000000..a44510fd
 +}
 +strong_alias (openat, openat64)
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/poll.c b/gcc4/recipe/files/gcc/libunixlib/unix/poll.c
-index a50fc1f1..4d5bc4d4 100644
+index a50fc1f12..4d5bc4d46 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/poll.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/poll.c
 @@ -10,6 +10,7 @@
@@ -32909,7 +32909,7 @@ index a50fc1f1..4d5bc4d4 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/pread.c b/gcc4/recipe/files/gcc/libunixlib/unix/pread.c
 new file mode 100644
-index 00000000..355e35c8
+index 000000000..355e35c89
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/pread.c
 @@ -0,0 +1,90 @@
@@ -33005,7 +33005,7 @@ index 00000000..355e35c8
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/readlinkat.c b/gcc4/recipe/files/gcc/libunixlib/unix/readlinkat.c
 new file mode 100644
-index 00000000..55a65ca3
+index 000000000..55a65ca32
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/readlinkat.c
 @@ -0,0 +1,21 @@
@@ -33032,7 +33032,7 @@ index 00000000..55a65ca3
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/renameat.c b/gcc4/recipe/files/gcc/libunixlib/unix/renameat.c
 new file mode 100644
-index 00000000..7463c539
+index 000000000..7463c539b
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/renameat.c
 @@ -0,0 +1,24 @@
@@ -33061,7 +33061,7 @@ index 00000000..7463c539
 +  return rename (o, n);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c b/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c
-index 8a9b733e..026219f1 100644
+index 8a9b733e3..026219f16 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/scl_fstat.c
 @@ -37,10 +37,27 @@ fstat (int fd, struct stat *buf)
@@ -33097,7 +33097,7 @@ index 8a9b733e..026219f1 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/spawn.c b/gcc4/recipe/files/gcc/libunixlib/unix/spawn.c
 new file mode 100644
-index 00000000..11fe1893
+index 000000000..11fe1893b
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/spawn.c
 @@ -0,0 +1,427 @@
@@ -33529,7 +33529,7 @@ index 00000000..11fe1893
 +  return spawn (pid, file, fa, attr, argv, envp);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/stat.c b/gcc4/recipe/files/gcc/libunixlib/unix/stat.c
-index 519f61b2..ce69b571 100644
+index 519f61b28..ce69b5717 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/stat.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/stat.c
 @@ -9,6 +9,7 @@
@@ -33560,7 +33560,7 @@ index 519f61b2..ce69b571 100644
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/stat64.c b/gcc4/recipe/files/gcc/libunixlib/unix/stat64.c
 new file mode 100644
-index 00000000..f7d038fb
+index 000000000..f7d038fbb
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/stat64.c
 @@ -0,0 +1,33 @@
@@ -33599,7 +33599,7 @@ index 00000000..f7d038fb
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/statfs.c b/gcc4/recipe/files/gcc/libunixlib/unix/statfs.c
 deleted file mode 100644
-index d865039d..00000000
+index d865039d2..000000000
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/statfs.c
 +++ /dev/null
 @@ -1,18 +0,0 @@
@@ -33623,7 +33623,7 @@ index d865039d..00000000
 -}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/statvfs.c b/gcc4/recipe/files/gcc/libunixlib/unix/statvfs.c
 new file mode 100644
-index 00000000..707252b4
+index 000000000..707252b48
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/statvfs.c
 @@ -0,0 +1,176 @@
@@ -33805,7 +33805,7 @@ index 00000000..707252b4
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/symlinkat.c b/gcc4/recipe/files/gcc/libunixlib/unix/symlinkat.c
 new file mode 100644
-index 00000000..e1bd48f7
+index 000000000..e1bd48f7a
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/symlinkat.c
 @@ -0,0 +1,21 @@
@@ -33831,7 +33831,7 @@ index 00000000..e1bd48f7
 +  return symlink (from, p);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/sync.c b/gcc4/recipe/files/gcc/libunixlib/unix/sync.c
-index f6b1a2fb..2a96b52a 100644
+index f6b1a2fb4..2a96b52a7 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/sync.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/sync.c
 @@ -26,18 +26,26 @@ fsync (int fd)
@@ -33878,7 +33878,7 @@ index f6b1a2fb..2a96b52a 100644
 +  return fsync (fd);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/sysconf.c b/gcc4/recipe/files/gcc/libunixlib/unix/sysconf.c
-index 27b8fdd9..ef5882f8 100644
+index 27b8fdd93..ef5882f8e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/sysconf.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/sysconf.c
 @@ -2,6 +2,7 @@
@@ -33968,7 +33968,7 @@ index 27b8fdd9..ef5882f8 100644
    return __set_errno (EINVAL);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/sysinfo.c b/gcc4/recipe/files/gcc/libunixlib/unix/sysinfo.c
 new file mode 100644
-index 00000000..577b6cae
+index 000000000..577b6cae8
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/sysinfo.c
 @@ -0,0 +1,52 @@
@@ -34025,7 +34025,7 @@ index 00000000..577b6cae
 +  return 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/truncate.c b/gcc4/recipe/files/gcc/libunixlib/unix/truncate.c
-index 64df871e..495e32ad 100644
+index 64df871e9..495e32adc 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/truncate.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/truncate.c
 @@ -24,14 +24,14 @@ ftruncate (int fd, off_t length)
@@ -34077,7 +34077,7 @@ index 64df871e..495e32ad 100644
 +  return truncate (ux_file, (__off_t) (unsigned long) length);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/tty.c b/gcc4/recipe/files/gcc/libunixlib/unix/tty.c
-index 34fa1e63..c7d22843 100644
+index 34fa1e631..c7d22843a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/tty.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/tty.c
 @@ -665,7 +665,7 @@ __ttyiraw (const struct __unixlib_fd *file_desc, void *buf, int nbyte,
@@ -34136,7 +34136,7 @@ index 34fa1e63..c7d22843 100644
      }
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_close.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_close.c
-index 950254e8..f708375e 100644
+index 950254e85..f708375ef 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_close.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_close.c
 @@ -70,23 +70,17 @@ close (int fd)
@@ -34169,7 +34169,7 @@ index 950254e8..f708375e 100644
  
    struct __unixlib_fd *file_desc = getfd (fd);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c
-index 3da22d33..fe6c7ea0 100644
+index 3da22d333..fe6c7ea0c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c
 @@ -46,6 +46,45 @@ __getenv_from_os (const char *name, char *buf, size_t buflen, char **call)
@@ -34304,7 +34304,7 @@ index 3da22d33..fe6c7ea0 100644
    else
      return __getenv_from_env (name);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_isatty.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_isatty.c
-index e6472837..8a3c2ea1 100644
+index e64728372..8a3c2ea1a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_isatty.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_isatty.c
 @@ -16,8 +16,18 @@ isatty (int fd)
@@ -34328,7 +34328,7 @@ index e6472837..8a3c2ea1 100644
    return getfd (fd)->devicehandle->type == DEV_TTY;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_lseek.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_lseek.c
-index dee2f50e..acd90b56 100644
+index dee2f50ec..acd90b560 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_lseek.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_lseek.c
 @@ -17,7 +17,12 @@ lseek (int fd, __off_t offset, int whence)
@@ -34385,7 +34385,7 @@ index dee2f50e..acd90b56 100644
    return lseek (fd, (__off_t) offset, whence);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c
-index ca82ebd8..18cbe6e2 100644
+index ca82ebd83..18cbe6e2a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_open.c
 @@ -29,6 +29,7 @@ __open_fh (int fd, int fh, int oflag, int mode)
@@ -34416,7 +34416,7 @@ index ca82ebd8..18cbe6e2 100644
       sets errno if there are none available.  */
    int fd = __alloc_file_descriptor (0);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_read.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_read.c
-index e6daacdf..917ff224 100644
+index e6daacdfe..917ff2248 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_read.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_read.c
 @@ -20,7 +20,12 @@ read (int fd, void *buf, size_t nbytes)
@@ -34433,7 +34433,7 @@ index e6daacdf..917ff224 100644
    struct __unixlib_fd *file_desc = getfd (fd);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_select.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_select.c
-index 6107ad9a..8a36ec35 100644
+index 6107ad9a4..8a36ec356 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_select.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_select.c
 @@ -16,6 +16,10 @@
@@ -34527,7 +34527,7 @@ index 6107ad9a..8a36ec35 100644
        struct timeval poll;
        poll.tv_sec = now / 100;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_write.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_write.c
-index 9fe830b4..b11c820a 100644
+index 9fe830b40..b11c820a7 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_write.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_write.c
 @@ -28,7 +28,12 @@ write (int fd, const void *buf, size_t nbytes)
@@ -34544,7 +34544,7 @@ index 9fe830b4..b11c820a 100644
      return __set_errno (EINVAL);
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/uname.c b/gcc4/recipe/files/gcc/libunixlib/unix/uname.c
-index a5734160..1fb8d79f 100644
+index a5734160a..1fb8d79fa 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/uname.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/uname.c
 @@ -72,8 +72,11 @@ uname (struct utsname *name)
@@ -34562,7 +34562,7 @@ index a5734160..1fb8d79f 100644
    else
      {
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
-index 7f47f19a..e574b8a9 100644
+index 7f47f19ac..e574b8a91 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unix.c
 @@ -16,6 +16,7 @@
@@ -35450,7 +35450,7 @@ index 7f47f19a..e574b8a9 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/unlinkat.c b/gcc4/recipe/files/gcc/libunixlib/unix/unlinkat.c
 new file mode 100644
-index 00000000..f99b4890
+index 000000000..f99b48907
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/unlinkat.c
 @@ -0,0 +1,26 @@
@@ -35482,7 +35482,7 @@ index 00000000..f99b4890
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/utimensat.c b/gcc4/recipe/files/gcc/libunixlib/unix/utimensat.c
 new file mode 100644
-index 00000000..06f00240
+index 000000000..06f002406
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/utimensat.c
 @@ -0,0 +1,56 @@
@@ -35543,7 +35543,7 @@ index 00000000..06f00240
 +  return __ul_utimens (p, times);
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/vscript b/gcc4/recipe/files/gcc/libunixlib/vscript
-index 606421fd..552df8dc 100644
+index 606421fdf..552df8dc4 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/vscript
 +++ b/gcc4/recipe/files/gcc/libunixlib/vscript
 @@ -5,6 +5,45 @@ VERSION {
@@ -35635,7 +35635,7 @@ index 606421fd..552df8dc 100644
       __pthread_exit;
       __pthread_protect_unsafe;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/wchar/wctype.c b/gcc4/recipe/files/gcc/libunixlib/wchar/wctype.c
-index ae323ace..36804dfd 100644
+index ae323ace4..36804dfde 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/wchar/wctype.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/wchar/wctype.c
 @@ -1,73 +1,22 @@
@@ -35727,7 +35727,7 @@ index ae323ace..36804dfd 100644
 +wint_t towupper (wint_t wc) { return NARROW (wc) ? (wint_t) toupper (wc) : wc; }
 +int iswxdigit (wint_t wc) { return NARROW (wc) ? isxdigit (wc) : 0; }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/wchar/wctype_l.c b/gcc4/recipe/files/gcc/libunixlib/wchar/wctype_l.c
-index 192a4cf5..ac2e729c 100644
+index 192a4cf52..ac2e729c2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/wchar/wctype_l.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/wchar/wctype_l.c
 @@ -1,74 +1,78 @@
@@ -35821,7 +35821,7 @@ index 192a4cf5..ac2e729c 100644
 +  return NARROW (wc) ? (wint_t) toupper_l (wc, locale) : wc;
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/wchar/wmissing.c b/gcc4/recipe/files/gcc/libunixlib/wchar/wmissing.c
-index d3436a39..ac0b04e3 100644
+index d3436a391..ac0b04e32 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/wchar/wmissing.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/wchar/wmissing.c
 @@ -1,203 +1,386 @@
