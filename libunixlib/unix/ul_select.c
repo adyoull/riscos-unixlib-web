@@ -175,7 +175,13 @@ select (int nfds, fd_set *readfds, fd_set *writefds,
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
   /* (P44) An aux thread's sleep between checks: 1 ms, doubling to 10.  */
   uint64_t aux_wait_ns = 1000000;
-  unsigned int last_clock = 0;
+  /* (web73) There, the time by the counter, not in centiseconds: the end
+     was rounded up to one and then had to be passed, so a wait of 10 ms
+     took 20 to 30 (Strada's compositor, 23 Dec: 34 frames a second, asking
+     for 60).  And no SWIs for core 0 to read the clock.  */
+  uint64_t aux_now = 0, aux_end = 0;
+  int aux_seen = 0;
+  int aux = __ul_mwc_monotonic_ns (&aux_now);
 #endif
   if (timeout)
     {
@@ -188,7 +194,16 @@ select (int nfds, fd_set *readfds, fd_set *writefds,
             return __set_errno (EINVAL);
 
           /* OK, so we can't cope with anything more than roughly 248.55 days!  */
-          now = __ul_clock_os ();
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+	  if (aux)
+	    {
+	      aux_end = aux_now + (uint64_t) timeout->tv_sec * 1000000000ull
+			+ (uint64_t) timeout->tv_usec * 1000;
+	      now = (unsigned int) (aux_now / 10000000);
+	    }
+	  else
+#endif
+	  now = __ul_clock_os ();
 	  end = now + timeout->tv_sec * 100 + (timeout->tv_usec + 9999) / 10000;
         }
     }
@@ -250,6 +265,10 @@ select (int nfds, fd_set *readfds, fd_set *writefds,
       int fd = nfds;
 
       /* At this point live_fds is 0, as are all new fd sets.  */
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+      if (aux)
+	aux_seen = __ul_mwc_fd_events ();	/* before the look */
+#endif
 
       while (fd-- > 0)
 	{
@@ -374,11 +393,17 @@ select (int nfds, fd_set *readfds, fd_set *writefds,
       if (timeout)
 	{
 	  /* Difference will always be < 2^31  */
-	  unsigned int t_now = __ul_clock_os ();
+	  int late;
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
-	  last_clock = t_now;
+	  if (aux)
+	    {
+	      (void) __ul_mwc_monotonic_ns (&aux_now);
+	      late = aux_now >= aux_end;
+	    }
+	  else
 #endif
-	  if (end < t_now)
+	  late = end < (unsigned int) __ul_clock_os ();
+	  if (late)
 	    {
 #ifdef DEBUG
 	      __os_print ("Select timeout\n\r");
@@ -420,13 +445,9 @@ select (int nfds, fd_set *readfds, fd_set *writefds,
 	 ready, and never past the timeout.  */
       {
 	uint64_t ns = aux_wait_ns;
-	if (timeout && end >= last_clock)
-	  {
-	    uint64_t left = (uint64_t) (end - last_clock + 1) * 10000000;
-	    if (ns > left)
-	      ns = left;
-	  }
-	if (__ul_mwc_sleep_ns (ns))
+	if (timeout && aux && ns > aux_end - aux_now)
+	  ns = aux_end - aux_now;
+	if (aux && __ul_mwc_fd_sleep (aux_seen, ns))
 	  {
 	    if (aux_wait_ns < 10000000)
 	      aux_wait_ns *= 2;
@@ -470,6 +491,11 @@ select (int nfds, fd_set *readfds, fd_set *writefds,
 
   if (timeout && !zerotime)
     {
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+      if (aux && __ul_mwc_monotonic_ns (&aux_now))
+	now = (unsigned int) (aux_now / 10000000) - now;
+      else
+#endif
       now = __ul_clock_os () - now;
 
       struct timeval poll;

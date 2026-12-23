@@ -24,6 +24,10 @@
 #include <internal/unix.h>
 #include <internal/symlinks.h>
 #if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+#  include <stdint.h>
+#  include <internal/mwc.h>
+#endif
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
 #  include <internal/identity.h>
 #endif
 
@@ -1149,7 +1153,12 @@ __pipewrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
 	  int write_err = __fswrite (file_desc, data, nbyte);
 	  /* Restore the pointer to where we found it.  */
 	  if ((err = SWI_OS_Args_SetFilePtr (handle, fileptr)) == NULL)
-	    return write_err;
+	    {
+#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
+	      __ul_mwc_fd_event ();	/* (web73) */
+#endif
+	      return write_err;
+	    }
 	}
     }
   return __ul_seterr (err, EPIPE);
