@@ -5,6 +5,10 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.17-web72 (unreleased, experimental, browser only; branch mwc)
+
+- riscos-unixlib 5.0.3.17-rc3 merged: P176 (a mutex or rwlock of zeros works, as on Linux), P177 (pthread_mutex_unlock in a signal handler no longer yields).
+
 ## 5.0.3.17-web71 (unreleased, experimental, browser only; branch mwc)
 
 - riscos-unixlib 5.0.3.17-rc2 merged: P172 (this branch's web70 fix, now upstream), P173, P174 (core 0 gets the big lock ahead of a worker that keeps taking it), P175 (core 0's fast clock no longer turns itself off after one slow moment).
@@ -518,6 +522,14 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.17-rc3 (2026-12-23, pre-release, tag v5.0.3.17-rc3)
+
+- **P176:** a mutex or read-write lock left as all zeros now works, as on Linux. Before, it gave `EINVAL` and the program ran with no lock. From riscos-mesa.
+- **P177:** a signal handler that unlocks a mutex another thread is waiting for no longer ends the program ("pthread_yield called with context switching disabled"). From the OpenJDK port. A handler that has to wait for a mutex another thread holds still can't work, and the message now says so.
+- **New tests:** `ZeroLock`, `HandlerLock`.
+
+**Tested** on the Pi 4 and the ARMX6 with MWC 1.18: the new tests, the fault tests, the mutex and read-write lock tests and RB pass, and mutexes are as fast as before. The shared library passes the symbol check. Strada found rc2 no slower than 5.0.3.16.
+
 ## 5.0.3.17-rc2 (2026-12-23, pre-release, tag v5.0.3.17-rc2)
 
 - **P174:** a thread on another core that calls `pread` without a pause no longer keeps core 0 from UnixLib's lock, which could stop the desktop until the reads ended. From Multicore; MWC 1.19 needs this.

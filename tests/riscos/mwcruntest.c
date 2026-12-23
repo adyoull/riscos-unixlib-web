@@ -91,10 +91,15 @@
                carries on, flags kept; signal () still resets.
      lockfair  (P174) core 0 gets the big lock within 200 ms while a
                thread on another core calls pread without a pause.
+     zerolock  (P176) 4 threads on 4 cores take each of 20,000 calloced
+               mutexes and rwlocks, never initialised, at the same moment.
      faultone  (P168) as faultresume, with a second thread running and
                some handlers longer than a tick.
      faultthreads (P168, P170) two threads fault at once, a third runs.
                faultthreadsmwc: with a thread on another core too.
+     handlerlock (P177) a SIGSEGV handler takes and lets go of a mutex
+               that other core-0 threads are queued for.  handlerblock: it
+               waits for one, which must end the program and say why.
      faultnest (P89) a fault in the SIGSEGV handler is delivered again,
                nested, 2, 3 and 16 levels deep, and by SafeFetch's way
                (siglongjmp from the inner handler): each level carries on
@@ -2881,6 +2886,78 @@ mutexes_mode (void)
   return bad;
 }
 
+/* ---- (P176) locks of all zeros --------------------------------------- */
+
+#define ZL_ROUNDS 20000
+#define ZL_THREADS 4
+static pthread_mutex_t *zl_m;		/* calloced, never initialised */
+static pthread_rwlock_t *zl_r;
+static int *zl_mc, *zl_rc, *zl_arrived;
+static int zl_err;
+
+static void *
+zl_worker (void *arg)
+{
+  (void) arg;
+  for (int i = 0; i < ZL_ROUNDS; i++)
+    {
+      /* All the threads' first use of lock I at the same moment.  */
+      __atomic_fetch_add (&zl_arrived[i], 1, __ATOMIC_ACQ_REL);
+      for (int n = 1; __atomic_load_n (&zl_arrived[i], __ATOMIC_ACQUIRE)
+	   < ZL_THREADS; n++)
+	if (n % 2000 == 0)
+	  sched_yield ();	/* fewer cores than threads */
+      int e = pthread_mutex_lock (&zl_m[i]) != 0;
+      int c = zl_mc[i];
+      for (volatile int k = 0; k < 20; k++)
+	;
+      zl_mc[i] = c + 1;
+      e += pthread_mutex_unlock (&zl_m[i]) != 0;
+      e += pthread_rwlock_wrlock (&zl_r[i]) != 0;
+      c = zl_rc[i];
+      for (volatile int k = 0; k < 20; k++)
+	;
+      zl_rc[i] = c + 1;
+      e += pthread_rwlock_unlock (&zl_r[i]) != 0;
+      if (e)
+	__atomic_fetch_add (&zl_err, e, __ATOMIC_RELAXED);
+    }
+  return NULL;
+}
+
+static int
+zerolock_mode (void)
+{
+  zl_m = calloc (ZL_ROUNDS, sizeof (*zl_m));
+  zl_r = calloc (ZL_ROUNDS, sizeof (*zl_r));
+  zl_mc = calloc (ZL_ROUNDS, sizeof (int));
+  zl_rc = calloc (ZL_ROUNDS, sizeof (int));
+  zl_arrived = calloc (ZL_ROUNDS, sizeof (int));
+  if (!zl_m || !zl_r || !zl_mc || !zl_rc || !zl_arrived)
+    {
+      printf ("no memory\nFAIL\n");
+      return 1;
+    }
+  long long t0 = now_ns ();
+  pthread_t t[ZL_THREADS - 1];
+  for (int i = 0; i < ZL_THREADS - 1; i++)
+    make (&t[i], zl_worker, NULL);
+  zl_worker (NULL);
+  for (int i = 0; i < ZL_THREADS - 1; i++)
+    pthread_join (t[i], NULL);
+  int wrong = 0;
+  for (int i = 0; i < ZL_ROUNDS; i++)
+    wrong += zl_mc[i] != ZL_THREADS || zl_rc[i] != ZL_THREADS
+	     || zl_m[i].owner != NULL || zl_m[i].waiting != NULL
+	     || zl_r[i].owner != NULL || zl_r[i].waiting != NULL;
+  int bad = wrong != 0 || zl_err != 0;
+  printf ("zerolock: 3 aux threads and this one, first use of %d mutexes and"
+	  " %d rwlocks at once: %d wrong, %d errors, %lld ms\n%s\n", ZL_ROUNDS,
+	  ZL_ROUNDS, wrong, zl_err, (now_ns () - t0) / 1000000,
+	  bad ? "FAIL" : "PASS");
+  return bad;
+}
+
 /* ---- (P72) core 0 reads the counter for CLOCK_MONOTONIC ------------- */
 
 static volatile int pp_turn;		/* 0: main's turn, 1: the worker's */
@@ -5262,6 +5339,86 @@ faultthreads_mode (int aux, int one)
   return bad;
 }
 
+/* (P177, the OpenJDK port) A SIGSEGV handler that takes a mutex other core-0
+   threads are queued for, as HotSpot's may.  handlerlock: the handler only
+   takes it when it's free (trylock); letting go of it with a thread still
+   on its list used to be the fatal "pthread_yield called with context
+   switching disabled".  handlerblock: it waits for it (pthread_mutex_lock),
+   which can't work, as no other thread can run until the handler returns:
+   must end the program, with a message that says so.  */
+static pthread_mutex_t hl_m = PTHREAD_MUTEX_INITIALIZER;
+static volatile int hl_block, hl_got, hl_queued, hl_calls;
+static volatile unsigned int hl_turns;
+
+static void
+hl_handler (int sig, siginfo_t *si, void *ctx)
+{
+  struct sigcontext *uc = ctx;
+  (void) sig, (void) si;
+  hl_calls++;
+  if ((hl_block ? pthread_mutex_lock (&hl_m) : pthread_mutex_trylock (&hl_m))
+      == 0)
+    {
+      hl_got++;
+      hl_queued += hl_m.waiting != NULL;
+      pthread_mutex_unlock (&hl_m);
+    }
+  uc->arm_r0 = 42;
+  uc->arm_pc += 4;
+}
+
+static void *
+hl_user (void *arg)
+{
+  (void) arg;
+  while (!ft_stop)
+    {
+      pthread_mutex_lock (&hl_m);
+      sched_yield ();		/* others queue for it */
+      hl_turns++;
+      pthread_mutex_unlock (&hl_m);
+    }
+  return NULL;
+}
+
+static int
+handlerlock_mode (int block)
+{
+  struct sigaction sa;
+  memset (&sa, 0, sizeof sa);
+  sa.sa_sigaction = hl_handler;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction (SIGSEGV, &sa, NULL);
+  setvbuf (stdout, NULL, _IONBF, 0);
+  hl_block = block;
+  fr_page = mmap (NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  pthread_attr_t c0;
+  pthread_attr_init (&c0);
+  pthread_attr_setmwc_np (&c0, 0);
+  pthread_t t[3];
+  for (int i = 0; i < 3; i++)
+    pthread_create (&t[i], &c0, hl_user, NULL);
+  int ok = 0;
+  const int n = 3000;
+  for (int i = 0; i < n; i++)
+    {
+      ok += ft_load (0x1000 + i) == 42;
+      sched_yield ();
+    }
+  ft_stop = 1;
+  for (int i = 0; i < 3; i++)
+    pthread_join (t[i], NULL);
+  int bad = ok != n || hl_calls != n || hl_queued == 0 || hl_turns == 0
+	    || hl_m.owner != NULL || hl_m.waiting != NULL;
+  printf ("handler%s: %d of %d faults carried on right; the handler had the"
+	  " mutex %d times, %d with a thread queued for it; the others %u"
+	  " times\n%s\n", block ? "block" : "lock", ok, n, hl_got, hl_queued,
+	  hl_turns, bad ? "FAIL" : "PASS");
+  signal (SIGSEGV, SIG_DFL);
+  munmap (fr_page, 4096);
+  return bad;
+}
+
 /* (P89) A fault in a SIGSEGV handler is delivered again, nested, as a
    JVM's error reporter and SafeFetch need.  Each level faults on its own
    address (page + 64 * level + 8); after the nested one has carried on,
@@ -6598,6 +6755,10 @@ main (int argc, char **argv)
 	lf_ns = atoi (argv[2]) * 1000000000LL;
       return lockfair_mode ();
     }
+  if (strcmp (mode, "handlerlock") == 0)
+    return handlerlock_mode (0);
+  if (strcmp (mode, "handlerblock") == 0)
+    return handlerlock_mode (1);
   if (strcmp (mode, "faultone") == 0)
     return faultthreads_mode (0, 1);
   if (strcmp (mode, "faultthreadsmwc") == 0)
@@ -6661,6 +6822,8 @@ main (int argc, char **argv)
     return clock0_mode ();
   if (strcmp (mode, "mutexes") == 0)
     return mutexes_mode ();
+  if (strcmp (mode, "zerolock") == 0)
+    return zerolock_mode ();
   if (strcmp (mode, "bigblock") == 0)
     return bigblock_mode ();
   if (strcmp (mode, "bigoff") == 0)
