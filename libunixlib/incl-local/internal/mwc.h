@@ -147,12 +147,6 @@ extern uint64_t __ul_mwc_ticks_ns (uint64_t ticks);
 extern int __ul_monotonic_anchor (uint64_t *ticks, uint64_t *ns);
 extern int __ul_mwc_clock (clock_t *cs);
 extern int __ul_mwc_sleep_ns (uint64_t ns);
-/* (web73) select's sleep on an aux thread, ended by an eventfd's or a
-   pipe's write: the count of those writes; a sleep of up to NS while it is
-   still SEEN (0 on core 0); a write has been made.  */
-extern int __ul_mwc_fd_events (void);
-extern int __ul_mwc_fd_sleep (int seen, uint64_t ns);
-extern void __ul_mwc_fd_event (void);
 /* 2026 (P137): the MWC counter NS nanoseconds from now, for a core-0
    sleep's mwc_deadline; 0 while MWC isn't in use.  */
 extern uint64_t __ul_mwc_ticks_after_ns (uint64_t ns);

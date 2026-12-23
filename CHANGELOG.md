@@ -5,15 +5,6 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
-## 5.0.3.17-web73 (unreleased, experimental, browser only; branch mwc)
-
-- **poll () and select () keep time on a thread on another core (MWC).** The
-  end was rounded up to a centisecond and then had to be passed: a wait of
-  10 ms took 20 to 30. It goes by the counter now, with no SWIs for core 0
-  to read the clock.
-- **A write to an eventfd or a pipe ends such a wait at once.** It was seen
-  at the next look, 1 to 10 ms later. New test: polltime.
-
 ## 5.0.3.17-web72 (unreleased, experimental, browser only; branch mwc)
 
 - riscos-unixlib 5.0.3.17-rc3 merged: P176 (a mutex or rwlock of zeros works, as on Linux), P177 (pthread_mutex_unlock in a signal handler no longer yields).
