@@ -2713,6 +2713,30 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
     segregated mmap region.
   */
 
+#ifdef UL_BIG_AREAS
+  /* 2026 (web76): no addresses left for another heap area, but there may be
+     room in UnixLib's own mmap area (freed pages it keeps included): use
+     that before giving up. Zeroed, as calloc takes new memory to be.  */
+  if (fst_brk == (char*)(MORECORE_FAILURE)
+      && __ul_global.dynamic_num != -1 && ul_map_on ()) {
+    extern void *__pmp_mmap (void *, size_t, int, int);
+
+    if (contiguous(av))
+      size = (size + old_size + pagemask) & ~pagemask;
+    if ((CHUNK_SIZE_T)(size) < (CHUNK_SIZE_T)(MMAP_AS_MORECORE_SIZE))
+      size = MMAP_AS_MORECORE_SIZE;
+    if ((CHUNK_SIZE_T)(size) > (CHUNK_SIZE_T)(nb)) {
+      void *own = __pmp_mmap (0, size, PROT_READ|PROT_WRITE,
+			      MAP_PRIVATE|MAP_ANON);
+      if (own != (void *) -1 && own != (void *) -2) {
+	fst_brk = (char *) own;
+	snd_brk = fst_brk + size;
+	set_noncontiguous(av);
+      }
+    }
+  }
+#endif
+
 #if HAVE_MMAP
   /* 2026: not when the heap is in dynamic areas: __internal_sbrk carries
      on in a new area when one is full, and the ARMEABISupport "mmap#N"

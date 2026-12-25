@@ -5,6 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.17-web76 (unreleased, experimental, browser only; branch mwc)
+
+- **malloc uses the task's own mmap area when no heap area can be made.** With
+  the heap in dynamic areas it gave up there, so a request of a few bytes
+  failed while megabytes of freed pages were held in "<task> mmap" areas.
+- **A new mmap area asks for less when 48 MB of addresses can't be had**, by
+  halves down to what's needed, before ARMEABISupport's mmap is used. Up to 24
+  areas (8 before).
+
 ## 5.0.3.17-web75 (unreleased, experimental, browser only; branch mwc)
 
 - **The heap's further areas ask for 32 MB of addresses each, not 128.** An

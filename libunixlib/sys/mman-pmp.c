@@ -109,7 +109,8 @@ enum
 /* (P54) Free for a new mapping.  */
 #define PG_AVAIL(k) ((k) == PG_FREE || (k) == PG_CACHED)
 
-#define PMP_AREAS 8
+/* (web76) 24, not 8: areas may be smaller than 48 MB now (pmp_add).  */
+#define PMP_AREAS 24
 
 struct pmp
 {
@@ -213,6 +214,7 @@ pmp_add (unsigned pages)
 {
   if (pmp_count >= PMP_AREAS)
     return NULL;
+  unsigned least = pages;
   if (pages < pmp_default_pages)
     pages = pmp_default_pages;
 
@@ -243,11 +245,23 @@ pmp_add (unsigned pages)
   void *base;
   int max;
   unsigned phys = 256;
-  pst.swis++;
-  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
-	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
-	     pmp_handler, 0, name, phys, &area, &base, &max))
+  /* (web76) If there aren't that many addresses together, ask for fewer,
+     down to what is needed now: a full address space used to end in
+     ARMEABISupport's 100 MB areas, or in no memory at all.  */
+  for (;;)
     {
+      pst.swis++;
+      if (!_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
+		  0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
+		  pmp_handler, 0, name, phys, &area, &base, &max))
+	break;
+      if (pages > least)
+	{
+	  pages /= 2;
+	  if (pages < least)
+	    pages = least;
+	  continue;
+	}
       _swix (OS_Module, _INR (0, 2), 7, 0, kind);
       adding = 0;
       return NULL;
