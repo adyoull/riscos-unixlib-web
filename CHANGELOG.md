@@ -5,6 +5,13 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.17-web75 (unreleased, experimental, browser only; branch mwc)
+
+- **The heap's further areas ask for 32 MB of addresses each, not 128.** An
+  area's maximum is taken from the addresses all programs share even when it
+  isn't used. With four tabs open on a Pi 4 (Wikipedia, BBC, Guardian,
+  YouTube) Strada's tasks ran out of addresses with 900 MB of memory free.
+
 ## 5.0.3.17-web74 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.17** (rc4 and the release): P178 (a join whose

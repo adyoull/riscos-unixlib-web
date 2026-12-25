@@ -84,7 +84,12 @@
    __dynamic_area_exit in _syslib.s).  RLIMIT_DATA still gives the first
    area's maximum.  */
 #define HEAP_AREAS_MAX 64
-#define HEAP_AREA_MIN_MAX (128u << 20)
+/* web75: 32 MB, not 128 as in riscos-unixlib. An area takes its whole
+   maximum from the 4 GB of addresses every program shares, used or not, and
+   with three tasks and a few pages open the browser ran out of addresses
+   with 900 MB of memory free (Pi 4, 25 Dec 2026). 64 areas of 32 MB are
+   still 2 GB.  */
+#define HEAP_AREA_MIN_MAX (32u << 20)
 
 struct heap_area
 {
@@ -154,7 +159,7 @@ heap_make_area (int base)
   heap_area_name[i++] = '0' + n % 10;
   heap_area_name[i] = '\0';
 
-  /* Ask for the first area's maximum (at least 128 MB); if RISC OS
+  /* Ask for the first area's maximum (at least HEAP_AREA_MIN_MAX); if RISC OS
      refuses (older systems with less address space), ask for less, down
      to 1 MB.  At a given base, once a maximum has worked before, a
      refusal means the space is taken: don't go on halving.  */
