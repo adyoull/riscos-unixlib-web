@@ -5,6 +5,12 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.18-rc1-web78 (unreleased, experimental, browser only; branch mwc)
+
+- **`__ul_last_exit`**: a function pointer a program can set, called once as it
+  ends, however it ends, just before its memory goes. For what RISC OS doesn't
+  tie to a program: Strada closes its SharedSoundBuffer streams there.
+
 ## 5.0.3.18-rc1-web77 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.18-rc1:** P181 (a wait for a lock that can't be

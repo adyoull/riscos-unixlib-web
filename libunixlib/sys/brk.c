@@ -493,6 +493,12 @@ __heap_big_remap (void *addr, unsigned int new_size)
   return addr;
 }
 
+/* 2026 (web78): called once as the program ends, however it ends (exit, a
+   signal, Task Manager's Quit), just before its memory goes: for what RISC OS
+   doesn't tie to a program and so would keep, such as a SharedSoundBuffer
+   stream. It may call SWIs and nothing else: no malloc, no files, no locks.  */
+void (*__ul_last_exit) (void);
+
 /* Called by __dynamic_area_exit: remove the heap's other areas (the
    current one, __ul_global.dynamic_num, is removed by the caller).  */
 void
@@ -501,6 +507,11 @@ __dynamic_area_extra_exit (void)
   int i;
 
   extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
+  void (*last) (void) = __ul_last_exit;
+
+  __ul_last_exit = 0;		/* first: a fault in it comes back here */
+  if (last)
+    last ();
   __unixlib_exit_trace ("heap areas", heap_area_count);
   for (i = 0; i < heap_area_count; i++)
     if (heap_areas[i].num != __ul_global.dynamic_num)
