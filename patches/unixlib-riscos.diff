@@ -1,9 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-<<<<<<< HEAD
-index e887b17a6..ef4606b37 100644
-=======
-index e887b17..835b584 100644
->>>>>>> v5.0.3.19-rc1
+index e887b17a6..510a1e3ff 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -151,10 +151,12 @@ fenv_src = \
@@ -790,11 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-<<<<<<< HEAD
-index 53fe31ce1..ba7796e3a 100644
-=======
-index 53fe31c..9db0463 100644
->>>>>>> v5.0.3.19-rc1
+index 53fe31ce1..310abb6d8 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -802,11 +794,7 @@ index 53fe31c..9db0463 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-<<<<<<< HEAD
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.18-rc1-web78, [riscos-unixlib-web (private): not for public reports], [libunixlib])
-=======
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19, [https://github.com/adyoull/riscos-unixlib/issues], [libunixlib])
->>>>>>> v5.0.3.19-rc1
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc1-web79, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -835,20 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-<<<<<<< HEAD
-index 7775d5614..480ad4378 100644
-=======
-index 7775d56..46d172a 100644
->>>>>>> v5.0.3.19-rc1
+index 7775d5614..185288d6f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-<<<<<<< HEAD
-+                         UnixLib 5.0.3.18-rc1-web78
-=======
-+                               UnixLib 5.0.3.19
->>>>>>> v5.0.3.19-rc1
++                         UnixLib 5.0.3.19-rc1-web79
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -1313,11 +1293,7 @@ index 2813d0263..5fe9487bd 100644
    if (result != NULL)
      *result = result_buf;
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
-<<<<<<< HEAD
-index 7f01c57f1..e03ed7706 100644
-=======
-index 7f01c57..2d60686 100644
->>>>>>> v5.0.3.19-rc1
+index 7f01c57f1..77810a23b 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/asm_dec.s
 @@ -45,6 +45,8 @@
@@ -1339,7 +1315,6 @@ index 7f01c57..2d60686 100644
  #endif
  
  	@ Entries in the __ul_memory table.  Must be kept in sync with
-<<<<<<< HEAD
 @@ -328,6 +333,7 @@
  .set	MEM_DALIMIT, 40		@ = __ul_memory.dalimit
  .set	MEM_APPSPACE_LIMIT, 44	@ = __ul_memory.appspace_limit
@@ -1348,10 +1323,7 @@ index 7f01c57..2d60686 100644
  #endif
  
  #if __UNIXLIB_CHUNKED_STACK
-@@ -389,6 +395,30 @@ PTHREAD_CALLEVERY_RMA_TICKER_STARTED:		.skip 4
-=======
-@@ -389,6 +394,40 @@ PTHREAD_CALLEVERY_RMA_TICKER_STARTED:		.skip 4
->>>>>>> v5.0.3.19-rc1
+@@ -389,6 +395,40 @@ PTHREAD_CALLEVERY_RMA_TICKER_STARTED:		.skip 4
  PTHREAD_CALLEVERY_RMA_WORKSEMAPHORE:		.skip 4
  PTHREAD_CALLEVERY_RMA_CALLBACK_SEMAPHORE:	.skip 4
  PTHREAD_CALLEVERY_RMA_FILTER_NAME:		.skip 20
@@ -1378,10 +1350,7 @@ index 7f01c57..2d60686 100644
 +	@ Thread switches started by the post-filter (for the statistics)
 +PTHREAD_CALLEVERY_RMA_POST_SWITCHES:		.skip 4
 +	@ A copy of the ticker routines (see _context.s)
-<<<<<<< HEAD
 +PTHREAD_CALLEVERY_RMA_TICKER_CODE:		.skip 640	@ was 476
-=======
-+PTHREAD_CALLEVERY_RMA_TICKER_CODE:		.skip 476
 +	@ 2026 (P183): the guard in front of the callback handler (see
 +	@ __ul_cback_guard, _context.s): non-zero once it's in place; the
 +	@ address of __ul_global.pthread_callevery_rma; __h_cback;
@@ -1392,7 +1361,6 @@ index 7f01c57..2d60686 100644
 +PTHREAD_CALLEVERY_RMA_GUARD_PVOPS:		.skip 4
 +PTHREAD_CALLEVERY_RMA_GUARD_SKIPPED:		.skip 4
 +PTHREAD_CALLEVERY_RMA_GUARD_CODE:		.skip 140
->>>>>>> v5.0.3.19-rc1
  PTHREAD_CALLEVERY_STRUCT_SIZE:
  
  	.text
@@ -2828,11 +2796,7 @@ index 000000000..3aec8d6e6
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
-<<<<<<< HEAD
-index eed3e61ef..8fd2f6192 100644
-=======
-index eed3e61..a185f7d 100644
->>>>>>> v5.0.3.19-rc1
+index eed3e61ef..8003a89f2 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/pthread.h
 @@ -99,8 +99,22 @@ struct __pthread_thread
@@ -3000,11 +2964,7 @@ index eed3e61..a185f7d 100644
  };
  
  /* A pointer to this structure (allocated from RMA) is passed to
-<<<<<<< HEAD
-@@ -180,10 +316,57 @@ struct __pthread_callevery_block
-=======
-@@ -180,10 +313,65 @@ struct __pthread_callevery_block
->>>>>>> v5.0.3.19-rc1
+@@ -180,10 +316,67 @@ struct __pthread_callevery_block
    volatile int pthread_callback_semaphore; /* Prevent a callback being set
      whilst servicing another callback.  */
    char filter_name[20];
@@ -3028,11 +2988,8 @@ index eed3e61..a185f7d 100644
 +     isn't loaded.  OS_CallEvery runs the handler from
 +     here: the ticker can fire while another task is paged in, when the
 +     application's own copy isn't there.  */
-<<<<<<< HEAD
-+  unsigned ticker_code[160];	/* 2026: was 119; the last field, so not
-+				   part of the interface with the module.  */
-=======
-+  unsigned ticker_code[119];
++  unsigned ticker_code[160];	/* 2026: was 119; after post_switches, so
++				   not part of the interface with the module.  */
 +  /* 2026 (P183): the guard in front of the callback handler
 +     (__ul_cback_guard in _context.s).  At the end: only UnixLib claims and
 +     frees this block, and the PThreadTicker module looks no further than
@@ -3043,7 +3000,6 @@ index eed3e61..a185f7d 100644
 +  const void *guard_pvops;	/* __ul_global.pvops.  */
 +  volatile unsigned guard_skipped;	/* Callbacks turned away.  */
 +  unsigned guard_code[35];
->>>>>>> v5.0.3.19-rc1
  };
  
 +/* pthread/ticker.c (2026).  */
@@ -3076,11 +3032,7 @@ index eed3e61..a185f7d 100644
  /* Called once early in program initialisation */
  extern void __pthread_prog_init (void);
  
-<<<<<<< HEAD
-@@ -191,6 +374,11 @@ extern void __pthread_prog_fini (void);
-=======
-@@ -191,6 +379,11 @@ extern void __pthread_prog_fini (void);
->>>>>>> v5.0.3.19-rc1
+@@ -191,6 +384,11 @@ extern void __pthread_prog_fini (void);
  
  /* Called if a non recoverable error is detected */
  extern void __pthread_fatal_error (const char *msg);
@@ -3092,11 +3044,7 @@ index eed3e61..a185f7d 100644
  
  /* Initialise a new node, allocating it if node is NULL */
  extern pthread_t __pthread_new_node (pthread_t node);
-<<<<<<< HEAD
-@@ -198,6 +386,30 @@ extern pthread_t __pthread_new_node (pthread_t node);
-=======
-@@ -198,6 +391,30 @@ extern pthread_t __pthread_new_node (pthread_t node);
->>>>>>> v5.0.3.19-rc1
+@@ -198,6 +396,30 @@ extern pthread_t __pthread_new_node (pthread_t node);
  /* Common routines used by mutex/rwlock/cond functions */
  extern int __pthread_lock_lock (pthread_mutex_t *mutex, const enum __pthread_locktype, const int trylock);
  extern int __pthread_lock_unlock (pthread_mutex_t *mutex, const int yield);
@@ -3127,11 +3075,7 @@ index eed3e61..a185f7d 100644
  
  /* Call all cleanup handlers registered for the current thread */
  extern void __pthread_cleanup_callhandlers (void);
-<<<<<<< HEAD
-@@ -215,6 +427,26 @@ extern stack_t __pthread_new_stack (pthread_t node);
-=======
-@@ -215,6 +432,14 @@ extern stack_t __pthread_new_stack (pthread_t node);
->>>>>>> v5.0.3.19-rc1
+@@ -215,6 +437,26 @@ extern stack_t __pthread_new_stack (pthread_t node);
  
  /* Main scheduling code */
  extern void __pthread_context_switch (void);
@@ -7243,11 +7187,7 @@ index 9d432e624..0a3699e1d 100644
 +  return __set_errno (save_errno);
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s b/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
-<<<<<<< HEAD
-index fada84307..649010401 100644
-=======
-index fada843..bbafa96 100644
->>>>>>> v5.0.3.19-rc1
+index fada84307..0ae49540e 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/_context.s
 @@ -28,251 +28,115 @@
@@ -7439,7 +7379,7 @@ index fada843..bbafa96 100644
 +__pthread_call_every_code:
 +	TICKER_ROUTINES ul_ticker
 +__pthread_call_every_code_end:
-+	.if	__pthread_call_every_code_end - __pthread_call_every_code > 476
++	.if	__pthread_call_every_code_end - __pthread_call_every_code > 640
 +	.error	"The ticker routines don't fit in PTHREAD_CALLEVERY_RMA_TICKER_CODE"
 +	.endif
 +	.if	ul_ticker_handler - __pthread_call_every_code
@@ -7590,39 +7530,6 @@ index fada843..bbafa96 100644
 -0:
 -	LDMFD	sp!, {a1-a4, pc}
 -	DECLARE_FUNCTION pthread_call_every
-<<<<<<< HEAD
-+@ 2026: the ticker routines (starting, stopping, the OS_CallEvery handler
-+@ and the Wimp filters) are in internal/ticker.s. The PThreadTicker module
-+@ (module/pthticker.s) has its own copy; without it, __pthread_ticker_init
-+@ copies the ones below into the RMA block and runs them from there.
-+@ Either way they are paged in whichever task is: the ticker can fire while
-+@ another task is, and the Filter module can call the filters for the
-+@ wrong task. pthread/ticker.c decides which copy to use and manages the
-+@ filters.
-+
-+	.global	__pthread_call_every_code
-+	.global	__pthread_call_every_code_end
-+	.global	__pthread_ticker_offsets
-+__pthread_call_every_code:
-+	TICKER_ROUTINES ul_ticker
-+__pthread_call_every_code_end:
-+	.if	__pthread_call_every_code_end - __pthread_call_every_code > 640
-+	.error	"The ticker routines don't fit in PTHREAD_CALLEVERY_RMA_TICKER_CODE"
-+	.endif
-+	.if	ul_ticker_handler - __pthread_call_every_code
-+	.error	"The ticker handler must come first"
-+	.endif
-+
-+	@ Where the routines are in the copy: start, stop, pre-filter,
-+	@ post-filter.
-+__pthread_ticker_offsets:
-+	.word	ul_ticker_start - ul_ticker_handler
-+	.word	ul_ticker_stop - ul_ticker_handler
-+	.word	ul_ticker_prefilter - ul_ticker_handler
-+	.word	ul_ticker_postfilter - ul_ticker_handler
-+
-=======
->>>>>>> v5.0.3.19-rc1
 +@ void __pthread_ticker_call (void *block, const void *routine)
 +@ Call one of the copied routines with ip = the RMA block.
 +	.global	__pthread_ticker_call
@@ -14212,11 +14119,7 @@ index 000000000..62b2aa7ec
 +
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
-<<<<<<< HEAD
-index 94574945b..73601c833 100644
-=======
-index 9457494..92cfbf2 100644
->>>>>>> v5.0.3.19-rc1
+index 94574945b..4da612a9c 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/pthinit.c
 @@ -2,6 +2,9 @@
@@ -14306,15 +14209,11 @@ index 9457494..92cfbf2 100644
 +		"post_switches: keep in step with asm_dec.s");
 +_Static_assert (OFFSET (ticker_code) == 164,
 +		"ticker_code: keep in step with asm_dec.s");
-<<<<<<< HEAD
-+_Static_assert (sizeof (struct __pthread_callevery_block) == 804,
-=======
-+_Static_assert (OFFSET (guard_ready) == 640,
++_Static_assert (OFFSET (guard_ready) == 804,
 +		"guard_ready: keep in step with asm_dec.s");
-+_Static_assert (OFFSET (guard_code) == 660,
++_Static_assert (OFFSET (guard_code) == 824,
 +		"guard_code: keep in step with asm_dec.s");
-+_Static_assert (sizeof (struct __pthread_callevery_block) == 800,
->>>>>>> v5.0.3.19-rc1
++_Static_assert (sizeof (struct __pthread_callevery_block) == 964,
 +		"__pthread_callevery_block: keep in step with asm_dec.s");
 +#undef OFFSET
  
@@ -14349,29 +14248,23 @@ index 9457494..92cfbf2 100644
  static void
  __get_main_stack (struct __pthread_thread *thread)
  {
-<<<<<<< HEAD
-@@ -30,10 +112,39 @@ __get_main_stack (struct __pthread_thread *thread)
+@@ -30,10 +139,39 @@ __get_main_stack (struct __pthread_thread *thread)
    unsigned stack_base;
    unsigned guard_size;
-=======
-@@ -37,6 +146,32 @@ __get_main_stack (struct __pthread_thread *thread)
- #endif
- }
->>>>>>> v5.0.3.19-rc1
  
 -  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_STACK, fp, &thread->stack);
 +  unsigned stack_top;
 +  size_t guard;
-+
+ 
+-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_BOUNDS, thread->stack, &stack_base);
+-  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2), ARMEABISUPPORT_STACKOP_GET_SIZE, thread->stack, &thread->stack_size, &guard_size);
 +  thread->stack = __unixlib_stack_find (fp);
 +  __unixlib_stack_bounds (thread->stack, &stack_base, &stack_top);
 +  __unixlib_stack_size (thread->stack, &thread->stack_size, &guard);
 +  (void) stack; (void) guard_size;
 +#endif
 +}
- 
--  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUT(1), ARMEABISUPPORT_STACKOP_GET_BOUNDS, thread->stack, &stack_base);
--  _swix(ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2), ARMEABISUPPORT_STACKOP_GET_SIZE, thread->stack, &thread->stack_size, &guard_size);
++
 +/* 2026: make the running thread's VFP context active now (not lazily).
 +   For a program to call straight after Wimp_Poll, Wimp_PollIdle or
 +   Wimp_StartTask returns, before any floating point, if that code may be
@@ -14395,20 +14288,10 @@ index 9457494..92cfbf2 100644
 +      if (context != 0)
 +	_swix (VFPSupport_ChangeContext, _INR (0, 1), context, 0);
 +    }
-<<<<<<< HEAD
  #endif
  }
  
-@@ -52,15 +163,24 @@ __pthread_prog_init (void)
-=======
-+#endif
-+}
-+
- /* Called once, at program initialisation.  */
- void
- __pthread_prog_init (void)
-@@ -52,15 +187,24 @@ __pthread_prog_init (void)
->>>>>>> v5.0.3.19-rc1
+@@ -52,15 +190,24 @@ __pthread_prog_init (void)
    if (__pthread_running_thread == NULL)
      __unixlib_fatal ("pthreads initialisation error: out of memory");
  
@@ -14433,11 +14316,7 @@ index 9457494..92cfbf2 100644
    /* Set the bottom bit to flag that it wasn't malloc'd */
    mainthread.saved_context->vfpcontext |= 1;
  #endif
-<<<<<<< HEAD
-@@ -68,13 +188,28 @@ __pthread_prog_init (void)
-=======
-@@ -68,8 +212,24 @@ __pthread_prog_init (void)
->>>>>>> v5.0.3.19-rc1
+@@ -68,13 +215,31 @@ __pthread_prog_init (void)
    mainthread.magic = PTHREAD_MAGIC;
    __get_main_stack (&mainthread);
  
@@ -14462,7 +14341,6 @@ index 9457494..92cfbf2 100644
    __pthread_thread_list = __pthread_running_thread;
    gbl->pthread_num_running_threads = 1;
  }
-<<<<<<< HEAD
  
  /* Called once, at program finalisation.  */
 +void __unixlib_exit_trace (const char *what, int value);
@@ -14470,10 +14348,7 @@ index 9457494..92cfbf2 100644
  void attribute_hidden
  __pthread_prog_fini (void)
  {
-@@ -83,12 +218,48 @@ __pthread_prog_fini (void)
-=======
-@@ -83,12 +243,44 @@ __pthread_prog_fini (void)
->>>>>>> v5.0.3.19-rc1
+@@ -83,12 +248,48 @@ __pthread_prog_fini (void)
    debug_printf ("-- __pthread_prog_fini: Program finalisation\n");
  #endif
  
@@ -14522,7 +14397,7 @@ index 9457494..92cfbf2 100644
  
    /* Free the RMA block that was allocated in __pthread_prog_init */
    int regs[10];
-@@ -96,4 +267,5 @@ __pthread_prog_fini (void)
+@@ -96,4 +297,5 @@ __pthread_prog_fini (void)
    regs[0] = 7;
    regs[2] = (int) gbl->pthread_callevery_rma;
    __os_swi (OS_Module, regs);
@@ -25444,11 +25319,7 @@ index 57eab3ffe..e46994702 100644
  #ifndef __SOFTFP__
  	@ Restore floating point registers
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
-<<<<<<< HEAD
-index 3f7c2740d..fb6940e44 100644
-=======
-index 3f7c274..fd2723a 100644
->>>>>>> v5.0.3.19-rc1
+index 3f7c2740d..746e4ea0a 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/_syslib.s
 @@ -45,6 +45,9 @@
@@ -25780,10 +25651,7 @@ index 3f7c274..fd2723a 100644
  
  	LDR	a2, .L1+4		@=__ul_global
   PICEQ "LDR	a2, [v4, a2]"
-<<<<<<< HEAD
-@@ -954,6 +1131,7 @@ t06:
-=======
-@@ -933,6 +1099,14 @@ t06:
+@@ -933,6 +1110,14 @@ t06:
   PICEQ "LDREQ	a4, [ip, a4]"
  	TEQ	v1, #7		@ CallBack handler ?
  	LDREQ	a4, [v3, #GBL_PTH_CALLEVERY_RMA] @ callback regs are the first thing in the block
@@ -25798,8 +25666,7 @@ index 3f7c274..fd2723a 100644
  	SWI	XOS_ChangeEnvironment
  	ADD	v1, v1, #1
  	CMP	v1, #16
-@@ -954,6 +1128,7 @@ t06:
->>>>>>> v5.0.3.19-rc1
+@@ -954,6 +1139,7 @@ t06:
  
  #if PIC
  	.data
@@ -25807,11 +25674,7 @@ index 3f7c274..fd2723a 100644
  #endif
  
  	@ In the shared library, we can't have absolute addresses in the read only
-<<<<<<< HEAD
-@@ -979,11 +1157,18 @@ handlers:
-=======
-@@ -979,11 +1154,18 @@ handlers:
->>>>>>> v5.0.3.19-rc1
+@@ -979,11 +1165,18 @@ handlers:
  	.word	__h_event	@ Event
  	.word	__h_exit	@ Exit
  	.word	0		@ Unknown SWI  FIXME: why not __h_sigsys ?
@@ -25831,11 +25694,7 @@ index 3f7c274..fd2723a 100644
  #if PIC
  	.text
  #endif
-<<<<<<< HEAD
-@@ -1134,7 +1319,7 @@ raise_sigstak:
-=======
-@@ -1134,7 +1316,7 @@ raise_sigstak:
->>>>>>> v5.0.3.19-rc1
+@@ -1134,7 +1327,7 @@ raise_sigstak:
  	MOV	a1, #0
  	MOV	a2, #SIGSTAK
  	BL	__unixlib_raise_signal
@@ -25844,11 +25703,7 @@ index 3f7c274..fd2723a 100644
  
  #if __UNIXLIB_EXTREMELY_PARANOID || __UNIXLIB_STACK_CHECK_MAGIC
  stack_corrupt_msg:
-<<<<<<< HEAD
-@@ -1455,7 +1640,7 @@ __unixlib_fatal_got_msg:
-=======
-@@ -1455,7 +1637,7 @@ __unixlib_fatal_got_msg:
->>>>>>> v5.0.3.19-rc1
+@@ -1455,7 +1648,7 @@ __unixlib_fatal_got_msg:
  	SWI	XOS_Write0
  	SWI	XOS_NewLine
  	MOV	a1, #1
@@ -25857,11 +25712,7 @@ index 3f7c274..fd2723a 100644
  	@ Should never return
  #ifdef __ARM_EABI__
  	LDMIA	sp!, {v1, fp, pc}
-<<<<<<< HEAD
-@@ -1498,7 +1683,14 @@ crt1_data:
-=======
-@@ -1498,7 +1680,14 @@ crt1_data:
->>>>>>> v5.0.3.19-rc1
+@@ -1498,7 +1691,14 @@ crt1_data:
  	.space	4
  	DECLARE_OBJECT crt1_data
  
@@ -25876,12 +25727,8 @@ index 3f7c274..fd2723a 100644
  
  	.global	__dynamic_area_refcount
  __dynamic_area_refcount:
-<<<<<<< HEAD
-@@ -1536,4 +1728,14 @@ __ul_memory:
+@@ -1536,4 +1736,14 @@ __ul_memory:
  	.word	0			@ dalimit		offset = 40
-=======
-@@ -1537,3 +1726,12 @@ __ul_memory:
->>>>>>> v5.0.3.19-rc1
  	.word	0			@ appspace_limit	offset = 44
  	.word	0			@ old_himem		offset = 48
 +	.word	0			@ appspace_himem_max	offset = 52
