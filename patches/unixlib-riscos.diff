@@ -786,7 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce1..b543e133f 100644
+index 53fe31ce1..8a3f5a8c7 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -794,7 +794,7 @@ index 53fe31ce1..b543e133f 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.17-web74, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.17-web75, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -823,12 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d5614..4490763d2 100644
+index 7775d5614..0a3800e32 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.17-web74
++                         UnixLib 5.0.3.17-web75
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -25451,10 +25451,10 @@ index 0d6ed94c0..4e5fb4f4a 100644
  	SUB	sp, sp, #2*4
  	ADD	a2, sp, #4	@ Space for __ul_global.sulproc->sul_fork
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-index bce2b5582..d93fda281 100644
+index bce2b5582..30e93c4f5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-@@ -59,6 +59,510 @@
+@@ -59,6 +59,515 @@
  
  #define align(x) ((x + 3) & ~3)
  
@@ -25483,7 +25483,12 @@ index bce2b5582..d93fda281 100644
 +   __dynamic_area_exit in _syslib.s).  RLIMIT_DATA still gives the first
 +   area's maximum.  */
 +#define HEAP_AREAS_MAX 64
-+#define HEAP_AREA_MIN_MAX (128u << 20)
++/* web75: 32 MB, not 128 as in riscos-unixlib. An area takes its whole
++   maximum from the 4 GB of addresses every program shares, used or not, and
++   with three tasks and a few pages open the browser ran out of addresses
++   with 900 MB of memory free (Pi 4, 25 Dec 2026). 64 areas of 32 MB are
++   still 2 GB.  */
++#define HEAP_AREA_MIN_MAX (32u << 20)
 +
 +struct heap_area
 +{
@@ -25553,7 +25558,7 @@ index bce2b5582..d93fda281 100644
 +  heap_area_name[i++] = '0' + n % 10;
 +  heap_area_name[i] = '\0';
 +
-+  /* Ask for the first area's maximum (at least 128 MB); if RISC OS
++  /* Ask for the first area's maximum (at least HEAP_AREA_MIN_MAX); if RISC OS
 +     refuses (older systems with less address space), ask for less, down
 +     to 1 MB.  At a given base, once a maximum has worked before, a
 +     refusal means the space is taken: don't go on halving.  */
@@ -25965,7 +25970,7 @@ index bce2b5582..d93fda281 100644
  /* brk function for dynamic areas.  */
  static int
  brk_da (unsigned int addr)
-@@ -89,35 +593,83 @@ brk_da (unsigned int addr)
+@@ -89,35 +598,83 @@ brk_da (unsigned int addr)
        return __set_errno (EINVAL);
      }
  
@@ -26064,7 +26069,7 @@ index bce2b5582..d93fda281 100644
      }
  
    /* At this point, we know that we can always satisfy a request to
-@@ -139,8 +691,14 @@ brk_da (unsigned int addr)
+@@ -139,8 +696,14 @@ brk_da (unsigned int addr)
        mem->dabreak = addr;
  
        /* See if we can give some memory back to the system by
@@ -26081,7 +26086,7 @@ index bce2b5582..d93fda281 100644
  
        /* Align size down to multiple of 32K, thereby sticking to the
  	 rule that we provide a small buffer space to reduce the number
-@@ -319,6 +877,50 @@ sbrk (intptr_t delta)
+@@ -319,6 +882,50 @@ sbrk (intptr_t delta)
      }
  }
  
@@ -26132,7 +26137,7 @@ index bce2b5582..d93fda281 100644
  /* sbrk for internal UnixLib callers (i.e. malloc) that are aware that
     space allocated may not be contiguous.  No need to be thread safe
     as the internal callers should already have ensured that context switching
-@@ -363,8 +965,42 @@ __internal_sbrk (int incr)
+@@ -363,8 +970,42 @@ __internal_sbrk (int incr)
        /* Dynamic areas are in use.  */
        unsigned int oldbrk = mem->dabreak;
  
