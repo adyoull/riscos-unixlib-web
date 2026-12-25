@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-rc1-web79 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.18 and 5.0.3.19-rc1:** P183 (asked for by
+  Strada: a callback that comes while the program isn't mapped in is turned
+  away, instead of stopping the desktop).
+- Conflicts: version strings, CHANGELOG, heap_test, and the RMA block: the
+  guard's fields follow this branch's larger ticker code copy, so the block is
+  964 bytes (upstream 800) and the count of callbacks turned away is at +820
+  (upstream +656).
+
 ## 5.0.3.18-rc1-web78 (unreleased, experimental, browser only; branch mwc)
 
 - **`__ul_last_exit`**: a function pointer a program can set, called once as it
@@ -559,6 +569,29 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.19-rc1 (2026-12-25, pre-release, tag v5.0.3.19-rc1)
+
+- **P183:** a program could stop the desktop for good if RISC OS called its callback handler while its memory wasn't mapped in, for instance as it started another task with `Wimp_StartTask`. The callback is now turned away, and everything goes on. Found by Strada on the ARMX6. In every version so far.
+- **New test:** `CBGuard`.
+- Built with riscos-crossdev 1.20's toolchain (5.0.3.18 and before: an older copy, which gives the same code).
+
+**Tested** on the Pi 4 and the ARMX6 with MWC 1.21: the new test, the regression sets RA and RB, and the thread, fault, lock and join tests pass. The case that stopped Strada hasn't been run again yet. The shared library passes the symbol check.
+
+## 5.0.3.18 (2026-12-25, tag v5.0.3.18)
+
+The same library code as 5.0.3.18-rc1. libtool `-version-info` 23:3:18 (no new functions; the shared library is still `libunixlib.so.5`).
+
+**Please use this in place of 5.0.3.17 if your program uses other cores (MWC).**
+
+- **A fault in a thread on another core is always reported** (P182). About once in 2,000 in our test it wasn't, and a program that waited for that thread then stopped the desktop. It now ends with a message. Found by riscos-ffmpeg. In every earlier version that uses MWC.
+- **A fault left behind by an earlier access is described as one** (P182): the thread named may not be to blame.
+- **A signal handler that waits for a lock it can't get** (P181): the message that ends the program now says which lock, and who asked for it. Asked for by OpenJDK.
+- **New test:** `StartFlt`. `JoinGap` no longer fails now and then for no reason: that was the test, not `pthread_join`.
+
+**Tested (rc1's code):**
+- **Pi 4 and ARMX6, MWC 1.20:** 11,200 threads that fault as they start, on each, and every one was reported. The fault, mutex and join tests pass, and RB gives the same results as before.
+- **MWC 1.21** isn't out yet, and this hasn't been run with it here.
+- **Shared library:** passes the check against GCCSDK's symbols. Not run on RISC OS.
 
 ## 5.0.3.18-rc1 (2026-12-25, pre-release, tag v5.0.3.18-rc1)
 

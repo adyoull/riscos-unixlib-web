@@ -39,6 +39,8 @@ TOOL = os.path.join(ENV, "bin/arm-riscos-gnueabihf-")
 
 X = 0x20000
 VFLAG = 1 << 28
+OS_Module = 0x1E
+OS_ReadVarVal = 0x23
 OS_ChangeDynamicArea = 0x2A
 OS_DynamicArea = 0x66
 OS_CallASWIR12 = 0x71
@@ -234,11 +236,12 @@ class Machine:
             self.reg(UC_ARM_REG_R4, 0x80)
             self.reg(UC_ARM_REG_R5, a.max)
             self.reg(UC_ARM_REG_R8, NAMES)
-        elif num == 0x23 or (num == 0x1E and r[0] == 6):
-            # riscos-unixlib-web W42: malloc asks for UnixLib$MMap
-            # (OS_ReadVarVal) and claims a little RMA for its own mmap
-            # area (OS_Module 6). Refused here: it then uses the heap's
-            # dynamic areas as upstream does, which is what this tests.
+        elif num == OS_ReadVarVal:
+            # UnixLib$MallocArea, UnixLib$MMap and the like: none is set.
+            self.fail_swi()
+        elif num == OS_Module and r[0] == 6:
+            # A big block tries mmap's own pool first (P54), which claims
+            # some RMA: refused, so the heap has to give the block.
             self.fail_swi()
         else:
             self.unexpected.append((num, r[0]))
