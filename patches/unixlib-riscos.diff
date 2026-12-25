@@ -786,7 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce1..8a3f5a8c7 100644
+index 53fe31ce1..35edb0ade 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -794,7 +794,7 @@ index 53fe31ce1..8a3f5a8c7 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.17-web75, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.17-web76, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -823,12 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d5614..0a3800e32 100644
+index 7775d5614..2b48715b5 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.17-web75
++                         UnixLib 5.0.3.17-web76
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -21306,7 +21306,7 @@ index 169ee9e76..0ffdbe09a 100644
  	ret = __vfprintf(fp, fmt0, ap);
  	/* FUNLOCKFILE(fp); */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-index 46a40ba10..d38bfb7c3 100644
+index 46a40ba10..056592c97 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 @@ -741,20 +741,7 @@ extern "C" {
@@ -21615,9 +21615,34 @@ index 46a40ba10..d38bfb7c3 100644
  
    /*
      If have mmap, try using it as a backup when MORECORE fails or
-@@ -2557,7 +2714,11 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2556,8 +2713,36 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+     segregated mmap region.
    */
  
++#ifdef UL_BIG_AREAS
++  /* 2026 (web76): no addresses left for another heap area, but there may be
++     room in UnixLib's own mmap area (freed pages it keeps included): use
++     that before giving up. Zeroed, as calloc takes new memory to be.  */
++  if (fst_brk == (char*)(MORECORE_FAILURE)
++      && __ul_global.dynamic_num != -1 && ul_map_on ()) {
++    extern void *__pmp_mmap (void *, size_t, int, int);
++
++    if (contiguous(av))
++      size = (size + old_size + pagemask) & ~pagemask;
++    if ((CHUNK_SIZE_T)(size) < (CHUNK_SIZE_T)(MMAP_AS_MORECORE_SIZE))
++      size = MMAP_AS_MORECORE_SIZE;
++    if ((CHUNK_SIZE_T)(size) > (CHUNK_SIZE_T)(nb)) {
++      void *own = __pmp_mmap (0, size, PROT_READ|PROT_WRITE,
++			      MAP_PRIVATE|MAP_ANON);
++      if (own != (void *) -1 && own != (void *) -2) {
++	fst_brk = (char *) own;
++	snd_brk = fst_brk + size;
++	set_noncontiguous(av);
++      }
++    }
++  }
++#endif
++
  #if HAVE_MMAP
 -  if (fst_brk == (char*)(MORECORE_FAILURE)) {
 +  /* 2026: not when the heap is in dynamic areas: __internal_sbrk carries
@@ -21628,7 +21653,7 @@ index 46a40ba10..d38bfb7c3 100644
  
      /* Cannot merge with old top, so add its size back in */
      if (contiguous(av))
-@@ -2768,6 +2929,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2768,6 +2953,9 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
        }
      }
  
@@ -21638,7 +21663,7 @@ index 46a40ba10..d38bfb7c3 100644
      /* Update statistics */
      sum = av->sbrked_mem;
      if (sum > (CHUNK_SIZE_T)(av->max_sbrked_mem))
-@@ -2798,6 +2962,8 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
+@@ -2798,6 +2986,8 @@ static void *sysmalloc(INTERNAL_SIZE_T nb, mstate av)
    }
  
    /* catch all failure paths */
@@ -21647,7 +21672,7 @@ index 46a40ba10..d38bfb7c3 100644
    MALLOC_FAILURE_ACTION;
    return 0;
  }
-@@ -2904,6 +3070,9 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -2904,6 +3094,9 @@ void *malloc_unlocked (void *state, size_t bytes)
    */
  
    checked_request2size(bytes, nb);
@@ -21657,7 +21682,7 @@ index 46a40ba10..d38bfb7c3 100644
  
    /*
      Bypass search if no frees yet
-@@ -2961,8 +3130,10 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -2961,8 +3154,10 @@ void *malloc_unlocked (void *state, size_t bytes)
  
    else {
      idx = largebin_index(nb);
@@ -21669,7 +21694,7 @@ index 46a40ba10..d38bfb7c3 100644
    }
  
    /*
-@@ -2976,6 +3147,7 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -2976,6 +3171,7 @@ void *malloc_unlocked (void *state, size_t bytes)
    while ( (victim = unsorted_chunks(av)->bk) != unsorted_chunks(av)) {
      bck = victim->bk;
      size = chunksize(victim);
@@ -21677,7 +21702,7 @@ index 46a40ba10..d38bfb7c3 100644
  
      /*
         If a small request, try to use last remainder if it is the
-@@ -2996,6 +3168,7 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -2996,6 +3192,7 @@ void *malloc_unlocked (void *state, size_t bytes)
        unsorted_chunks(av)->bk = unsorted_chunks(av)->fd = remainder;
        av->last_remainder = remainder;
        remainder->bk = remainder->fd = unsorted_chunks(av);
@@ -21685,7 +21710,7 @@ index 46a40ba10..d38bfb7c3 100644
  
        set_head(victim, nb | PREV_INUSE);
        set_head(remainder, remainder_size | PREV_INUSE);
-@@ -3029,22 +3202,44 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -3029,22 +3226,44 @@ void *malloc_unlocked (void *state, size_t bytes)
        bck = bin_at(av, victim_index);
        fwd = bck->fd;
  
@@ -21738,7 +21763,7 @@ index 46a40ba10..d38bfb7c3 100644
      }
  
      mark_bin(av, victim_index);
-@@ -3066,10 +3261,20 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -3066,10 +3285,20 @@ void *malloc_unlocked (void *state, size_t bytes)
    if (!in_smallbin_range(nb)) {
      bin = bin_at(av, idx);
  
@@ -21763,7 +21788,7 @@ index 46a40ba10..d38bfb7c3 100644
          remainder_size = size - nb;
          unlink(victim, bck, fwd);
  
-@@ -3084,6 +3289,7 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -3084,6 +3313,7 @@ void *malloc_unlocked (void *state, size_t bytes)
            remainder = chunk_at_offset(victim, nb);
            unsorted_chunks(av)->bk = unsorted_chunks(av)->fd = remainder;
            remainder->bk = remainder->fd = unsorted_chunks(av);
@@ -21771,7 +21796,7 @@ index 46a40ba10..d38bfb7c3 100644
            set_head(victim, nb | PREV_INUSE);
            set_head(remainder, remainder_size | PREV_INUSE);
            set_foot(remainder, remainder_size);
-@@ -3147,10 +3353,8 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -3147,10 +3377,8 @@ void *malloc_unlocked (void *state, size_t bytes)
  
        remainder_size = size - nb;
  
@@ -21784,7 +21809,7 @@ index 46a40ba10..d38bfb7c3 100644
  
        /* Exhaust */
        if (remainder_size < MINSIZE) {
-@@ -3165,6 +3369,7 @@ void *malloc_unlocked (void *state, size_t bytes)
+@@ -3165,6 +3393,7 @@ void *malloc_unlocked (void *state, size_t bytes)
  
          unsorted_chunks(av)->bk = unsorted_chunks(av)->fd = remainder;
          remainder->bk = remainder->fd = unsorted_chunks(av);
@@ -21792,7 +21817,7 @@ index 46a40ba10..d38bfb7c3 100644
          /* advertise as last remainder */
          if (in_smallbin_range(nb))
            av->last_remainder = remainder;
-@@ -3235,6 +3440,7 @@ void free_unlocked (void *state, void * mem)
+@@ -3235,6 +3464,7 @@ void free_unlocked (void *state, void * mem)
    if (mem != 0) {
      p = mem2chunk(mem);
      size = chunksize(p);
@@ -21800,7 +21825,7 @@ index 46a40ba10..d38bfb7c3 100644
  
      check_inuse_chunk(p);
      /*
-@@ -3300,6 +3506,7 @@ void free_unlocked (void *state, void * mem)
+@@ -3300,6 +3530,7 @@ void free_unlocked (void *state, void * mem)
          p->fd = fwd;
          bck->fd = p;
          fwd->bk = p;
@@ -21808,7 +21833,7 @@ index 46a40ba10..d38bfb7c3 100644
  
          set_head(p, size | PREV_INUSE);
          set_foot(p, size);
-@@ -3333,8 +3540,10 @@ void free_unlocked (void *state, void * mem)
+@@ -3333,8 +3564,10 @@ void free_unlocked (void *state, void * mem)
        */
  
        if ((CHUNK_SIZE_T)(size) >= FASTBIN_CONSOLIDATION_THRESHOLD) {
@@ -21820,7 +21845,7 @@ index 46a40ba10..d38bfb7c3 100644
  
  #ifndef MORECORE_CANNOT_TRIM
          if ((CHUNK_SIZE_T)(chunksize(av->top)) >=
-@@ -3358,7 +3567,13 @@ void free_unlocked (void *state, void * mem)
+@@ -3358,7 +3591,13 @@ void free_unlocked (void *state, void * mem)
        INTERNAL_SIZE_T offset = p->prev_size;
        av->n_mmaps--;
        av->mmapped_mem -= (size + offset);
@@ -21834,7 +21859,7 @@ index 46a40ba10..d38bfb7c3 100644
        /* munmap returns non-zero on failure */
        assert(ret == 0);
  #endif
-@@ -3424,6 +3639,7 @@ static void malloc_consolidate(mstate av)
+@@ -3424,6 +3663,7 @@ static void malloc_consolidate(mstate av)
          do {
            check_inuse_chunk(p);
            nextp = p->fd;
@@ -21842,7 +21867,7 @@ index 46a40ba10..d38bfb7c3 100644
  
            /* Slightly streamlined version of consolidation code in free() */
            size = p->size & ~PREV_INUSE;
-@@ -3453,6 +3669,7 @@ static void malloc_consolidate(mstate av)
+@@ -3453,6 +3693,7 @@ static void malloc_consolidate(mstate av)
              set_head(p, size | PREV_INUSE);
              p->bk = unsorted_bin;
              p->fd = first_unsorted;
@@ -21850,7 +21875,7 @@ index 46a40ba10..d38bfb7c3 100644
              set_foot(p, size);
            }
  
-@@ -3645,7 +3862,16 @@ void *realloc_unlocked (void *state, void * oldmem, size_t bytes)
+@@ -3645,7 +3886,16 @@ void *realloc_unlocked (void *state, void * oldmem, size_t bytes)
      if (oldsize == newsize - offset)
        return oldmem;
  
@@ -21867,7 +21892,7 @@ index 46a40ba10..d38bfb7c3 100644
  
      if (cp != (char*)MORECORE_FAILURE) {
  
-@@ -3905,6 +4131,544 @@ void *malloc_trim_unlocked (void *state, size_t pad)
+@@ -3905,6 +4155,544 @@ void *malloc_trim_unlocked (void *state, size_t pad)
  #endif
  }
  
@@ -22412,7 +22437,7 @@ index 46a40ba10..d38bfb7c3 100644
  
  /* Standard C malloc interface functions.  Note that we explicitly
     disable contexting switching rather than use a mutex here, because
-@@ -3916,7 +4680,54 @@ void *__malloc (size_t bytes)
+@@ -3916,7 +4704,54 @@ void *__malloc (size_t bytes)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22467,7 +22492,7 @@ index 46a40ba10..d38bfb7c3 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = malloc_unlocked (gbl->malloc_state, bytes);
-@@ -3930,6 +4741,88 @@ void __free (void *ptr)
+@@ -3930,6 +4765,88 @@ void __free (void *ptr)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22556,7 +22581,7 @@ index 46a40ba10..d38bfb7c3 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    free_unlocked (gbl->malloc_state, ptr);
-@@ -3942,6 +4835,37 @@ void *__realloc (void *ptr, size_t bytes)
+@@ -3942,6 +4859,37 @@ void *__realloc (void *ptr, size_t bytes)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22594,7 +22619,7 @@ index 46a40ba10..d38bfb7c3 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = realloc_unlocked (gbl->malloc_state, ptr, bytes);
-@@ -3957,6 +4881,12 @@ void *__memalign (size_t alignment, size_t bytes)
+@@ -3957,6 +4905,12 @@ void *__memalign (size_t alignment, size_t bytes)
    void *ptr;
    struct ul_global *gbl = &__ul_global;
  
@@ -22607,7 +22632,7 @@ index 46a40ba10..d38bfb7c3 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = memalign_unlocked (gbl->malloc_state, alignment, bytes);
-@@ -3982,6 +4912,22 @@ int __posix_memalign(void **memptr, size_t alignment, size_t size)
+@@ -3982,6 +4936,22 @@ int __posix_memalign(void **memptr, size_t alignment, size_t size)
  }
  weak_alias (__posix_memalign, posix_memalign)
  
@@ -22630,7 +22655,7 @@ index 46a40ba10..d38bfb7c3 100644
  void *__valloc (size_t bytes)
  {
    void *ptr;
-@@ -4015,6 +4961,26 @@ void *__calloc (size_t n, size_t elem_size)
+@@ -4015,6 +4985,26 @@ void *__calloc (size_t n, size_t elem_size)
    void *ptr;
    struct ul_global *gbl = &__ul_global;
  
@@ -22657,7 +22682,7 @@ index 46a40ba10..d38bfb7c3 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = int_calloc (gbl->malloc_state, n, elem_size);
-@@ -4050,6 +5016,448 @@ int __malloc_trim (size_t bytes)
+@@ -4050,6 +5040,448 @@ int __malloc_trim (size_t bytes)
  }
  weak_alias (__malloc_trim, malloc_trim)
  
@@ -23106,7 +23131,7 @@ index 46a40ba10..d38bfb7c3 100644
  
  /*
     There is exactly one instance of this struct in this malloc.
-@@ -4066,4 +5474,5 @@ void __ul_malloc_init (void)
+@@ -4066,4 +5498,5 @@ void __ul_malloc_init (void)
  {
    __ul_global.malloc_state = (void *) &gbl_state;
    malloc_init_state (__ul_global.malloc_state);
@@ -28025,10 +28050,10 @@ index 14d4f3ee6..1c29f4a35 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 000000000..aec2af61a
+index 000000000..43155b366
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,1510 @@
+@@ -0,0 +1,1524 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -28140,7 +28165,8 @@ index 000000000..aec2af61a
 +/* (P54) Free for a new mapping.  */
 +#define PG_AVAIL(k) ((k) == PG_FREE || (k) == PG_CACHED)
 +
-+#define PMP_AREAS 8
++/* (web76) 24, not 8: areas may be smaller than 48 MB now (pmp_add).  */
++#define PMP_AREAS 24
 +
 +struct pmp
 +{
@@ -28244,6 +28270,7 @@ index 000000000..aec2af61a
 +{
 +  if (pmp_count >= PMP_AREAS)
 +    return NULL;
++  unsigned least = pages;
 +  if (pages < pmp_default_pages)
 +    pages = pmp_default_pages;
 +
@@ -28274,11 +28301,23 @@ index 000000000..aec2af61a
 +  void *base;
 +  int max;
 +  unsigned phys = 256;
-+  pst.swis++;
-+  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
-+	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
-+	     pmp_handler, 0, name, phys, &area, &base, &max))
++  /* (web76) If there aren't that many addresses together, ask for fewer,
++     down to what is needed now: a full address space used to end in
++     ARMEABISupport's 100 MB areas, or in no memory at all.  */
++  for (;;)
 +    {
++      pst.swis++;
++      if (!_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
++		  0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
++		  pmp_handler, 0, name, phys, &area, &base, &max))
++	break;
++      if (pages > least)
++	{
++	  pages /= 2;
++	  if (pages < least)
++	    pages = least;
++	  continue;
++	}
 +      _swix (OS_Module, _INR (0, 2), 7, 0, kind);
 +      adding = 0;
 +      return NULL;
