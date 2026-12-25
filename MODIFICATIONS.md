@@ -6,6 +6,10 @@ numbers (5.0.1 onwards) are its own releases, not GCCSDK's.
 
 AI (Anthropic's Claude) has been used as a coding assistant on this fork.
 
+**In riscos-unixlib-web:** this is riscos-unixlib's own document. The changes
+only this copy has are in [WEB.md](WEB.md) and the `-web` entries of
+[CHANGELOG.md](CHANGELOG.md).
+
 This document lists **every** difference between `libunixlib/` and the
 UnixLib in GCCSDK. For each change it gives the problem, the evidence, what
 was changed, why it was done that way, what it means for programs, and how
@@ -13,7 +17,7 @@ it was checked. It is meant to let someone who was not involved follow, and
 challenge, each decision.
 
 The exact source changes are also in `patches/unixlib-riscos.diff` (unified
-diff against unchanged GCCSDK UnixLib: 91 modified files and 11 added files).
+diff against unchanged GCCSDK UnixLib: 205 modified files and 89 added files).
 `patches/unixlib-sound.diff` is the sound part (S1-S9) on its own. Each
 change is also its own git commit, with the reasons in the commit message;
 the commits are named below.
@@ -31,13 +35,13 @@ the commits are named below.
 | SharedUnixLibrary there | 1.16 |
 | Import commit here | `13eea91` "Import UnixLib from GCCSDK (jhamby/riscos-gccsdk 64c6f81)", the tree unchanged |
 
-### File inventory (1338 files in `libunixlib/`)
+### File inventory (1415 files in `libunixlib/`, 5.0.3.18-rc1-web78)
 
 | Status | Files |
 |---|---|
-| Byte-identical to GCCSDK `64c6f81` | 1236 |
-| Modified (listed below) | 91 |
-| Added | 11 |
+| Byte-identical to GCCSDK `64c6f81` | 1121 |
+| Modified | 205 |
+| Added | 89 |
 | Removed relative to upstream | 0 |
 
 | File | Change |

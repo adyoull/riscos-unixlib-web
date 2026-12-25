@@ -3,8 +3,7 @@
 > **Private and experimental. For the RISC OS web browser port only.**
 > This is a separate copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib)
 > (itself an unofficial fork of GCCSDK's UnixLib) where the changes the
-> browser engine needs are tried first. The repository is private and not
-> published. It is linked statically into the browser and nothing else: it
+> browser engine needs are tried first. The repository is private. It is linked statically into the browser and nothing else: it
 > is never installed in a toolchain, and never goes into riscos-crossdev
 > (`make install` refuses). Other programs use riscos-unixlib. What's here
 > and why: [WEB.md](WEB.md).
@@ -173,9 +172,11 @@ module for RISC OS users (see its ReadMe).
   a thread waiting for the GPU lets the program's other threads run. It
   needs a riscos-mesa with libdrm's EINTR retry (27test11 or later).
   `UnixLib$UpCall6` set to 0 turns it off.
-- Thread priorities and real-time policies aren't supported:
-  `sched_get_priority_min`/`max` return 0 and `pthread_setschedparam` refuses
-  SCHED_FIFO/SCHED_RR with ENOTSUP.
+- Thread priorities work for threads on worker cores with MWC 1.17 or later
+  (from 5.0.3.15): -16 to 15, and SCHED_FIFO/SCHED_RR and nice are folded
+  into them. Threads on the program's own core only record what was asked.
+  Without that MWC, `sched_get_priority_min`/`max` return 0 and
+  `pthread_setschedparam` refuses SCHED_FIFO/SCHED_RR with ENOTSUP.
 - There is no `dlopen`, `open_memstream`, `pthread_mutex_timedlock`,
   pthread barriers or `pthread_getcpuclockid`; no ELF TLS
   (`__aeabi_read_tp`).
