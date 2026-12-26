@@ -16519,7 +16519,11 @@ index 000000000..cf001680a
 +  return PRIO_ON (policy) ? 15 : RT_ON (policy) ? 99 : 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
+<<<<<<< HEAD
 index 2109ed1bb..7750113a5 100644
+=======
+index 2109ed1..d7e7a86 100644
+>>>>>>> v5.0.3.19-rc2
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 @@ -13,6 +13,78 @@
@@ -16739,10 +16743,29 @@ index 2109ed1bb..7750113a5 100644
  	SWI	XOS_EnterOS
  
  	LDR	a1, .L6	@=__ul_global
-@@ -348,8 +452,22 @@ __h_error:
+@@ -348,8 +452,41 @@ __h_error:
  	TEQ	a1, #0
  	BLNE	__pthread_disable_ints
  
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++	@ 2026 (P184, from Strada; cause found by Multicore): RISC OS made
++	@ this handler's address the currently active object as it came
++	@ here (OS_ChangeEnvironment 15).  If the program carries on after
++	@ the error (a repaired fault, a siglongjmp) nothing put it back.
++	@ With this code outside the program's slot (in a dynamic area),
++	@ Wimp_Initialise then took the slot for unused and gave it back,
++	@ with no error: the program had no memory, and the desktop died.
++	@ So put back what it was as the program started.
++	LDR	a2, .L6cao		@ =__calling_environment
++ PICEQ "LDR	a2, [v6, a2]"
++	LDR	a2, [a2, #15*3*4]
++	TEQ	a2, #0			@ (0 would only read it)
++	MOVNE	a1, #15
++	MOVNE	a3, #0
++	MOVNE	a4, #0
++	SWINE	XOS_ChangeEnvironment
++#endif
++
 +	@ 2026 (P173): on RISC OS on Linux only, IRQs off until USR mode:
 +	@ pv_setup_stack uses the signal handler stack in SVC mode for a
 +	@ moment: an interrupt there ran module code on it, and ShareFS,
@@ -16763,6 +16786,7 @@ index 2109ed1bb..7750113a5 100644
  
  #ifdef __ARM_EABI__
  	STMFD	sp!, {v1, v3}
+<<<<<<< HEAD
 @@ -366,6 +484,16 @@ __h_error:
  	MOV	a1, #0			@ snapshot on our sp stack.
  	STR	a1, [v1]
@@ -16787,6 +16811,9 @@ index 2109ed1bb..7750113a5 100644
 +	WORD	__ul_errno_at_error
 +	WORD	errno
  
+=======
+@@ -411,6 +548,20 @@ __h_error:
+>>>>>>> v5.0.3.19-rc2
  unrecoverable_error:
  	@ Bit 31-was set, therefore it was a hardware error.
  
@@ -16807,7 +16834,22 @@ index 2109ed1bb..7750113a5 100644
  #if !defined(__SOFTFP__)
  	@ Test the type of hardware error.  We currently aren't doing
  	@ much other than saying it was a Floating Point Exception
+<<<<<<< HEAD
 @@ -631,15 +775,17 @@ __h_sigsys:
+=======
+@@ -516,6 +667,10 @@ non_fp_exception:
+ #ifndef __SOFTFP__
+ .L18:
+ 	WORD	__ul_fp_registers
++#endif
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++.L6cao:
++	WORD	__calling_environment	@ 2026 (P184)
+ #endif
+ 	DECLARE_FUNCTION __h_error
+ 
+@@ -631,15 +786,17 @@ __h_sigsys:
+>>>>>>> v5.0.3.19-rc2
  	MOV	lr, ip			@ lr = callback register block
  
  	STMIA	lr!, {a1-ip}		@ store non-banked registers
@@ -16826,7 +16868,11 @@ index 2109ed1bb..7750113a5 100644
  	DECLARE_FUNCTION __h_sigsys
  
  @-----------------------------------------------------------------------
+<<<<<<< HEAD
 @@ -684,6 +830,32 @@ __h_cback:
+=======
+@@ -684,6 +841,32 @@ __h_cback:
+>>>>>>> v5.0.3.19-rc2
  
  	MOV	lr, ip
   PICEQ "LDR	r11, [ip, #PTHREAD_CALLEVERY_RMA_GOT_PTR]"
@@ -16859,7 +16905,11 @@ index 2109ed1bb..7750113a5 100644
  	LDR	a3, .L9			@=__ul_memory
   PICEQ "LDR	a3, [r11, a3]"
  	LDR	a2, [a3, #MEM_ROBASE]
+<<<<<<< HEAD
 @@ -692,14 +864,44 @@ __h_cback:
+=======
+@@ -692,14 +875,39 @@ __h_cback:
+>>>>>>> v5.0.3.19-rc2
  
  	@ When using shared libraries, the PC can be higher than the
  	@ application limit.
@@ -16907,7 +16957,11 @@ index 2109ed1bb..7750113a5 100644
  	LDR	a3, .L9+4		@ __ul_global
   PICEQ "LDR	a3, [r11, a3]"
  	LDR	a1, [a3, #GBL_PTH_SYSTEM_RUNNING]
+<<<<<<< HEAD
 @@ -708,6 +910,68 @@ __h_cback:
+=======
+@@ -708,6 +916,68 @@ __h_cback:
+>>>>>>> v5.0.3.19-rc2
  	B	__h_cback_common
  
  return_quickly:
@@ -16976,7 +17030,11 @@ index 2109ed1bb..7750113a5 100644
  	MOV	lr, ip
  	LDR	a1, [lr, #16*4]
  	MSR	SPSR_cxsf, a1
+<<<<<<< HEAD
 @@ -715,15 +979,45 @@ return_quickly:
+=======
+@@ -715,15 +985,45 @@ return_quickly:
+>>>>>>> v5.0.3.19-rc2
  	MOV	a1, a1
  	LDR	lr, [lr, #15*4]
  	MOVS	pc, lr
@@ -17022,7 +17080,11 @@ index 2109ed1bb..7750113a5 100644
  
  	LDR	a3, .L9+4		@=__ul_global
   PICEQ "LDR	a3, [v6, a3]"
+<<<<<<< HEAD
 @@ -735,7 +1029,8 @@ __h_cback_common:
+=======
+@@ -735,7 +1035,8 @@ __h_cback_common:
+>>>>>>> v5.0.3.19-rc2
  	BL	__setup_signalhandler_stack
  
  	@ Back to USR mode now we have a stack, but with IRQs disabled.
@@ -17032,7 +17094,11 @@ index 2109ed1bb..7750113a5 100644
  
  	@ The USR mode registers r0-r15 and CPSR are extracted from the
  	@ callback register block while IRQs are disabled. The registers
+<<<<<<< HEAD
 @@ -747,6 +1042,14 @@ __h_cback_common:
+=======
+@@ -747,6 +1048,14 @@ __h_cback_common:
+>>>>>>> v5.0.3.19-rc2
  	STMFD	sp!, {a2, a3, a4, v1, v2, v3, v4, v5}
  	LDR	a2, [a1, #8*4]		@ Copy CPSR
  	STMFD	sp!, {a2}
@@ -17047,7 +17113,11 @@ index 2109ed1bb..7750113a5 100644
  
  	@ Check for an escape condition
  	LDR	a1, [ip, #PTHREAD_CALLEVERY_CALLBACK_FLAG]
+<<<<<<< HEAD
 @@ -778,11 +1081,17 @@ __h_cback_common:
+=======
+@@ -778,11 +1087,17 @@ __h_cback_common:
+>>>>>>> v5.0.3.19-rc2
  
  	MOV	a1, #0
  	LDR	a2, [ip, #PTHREAD_CALLEVERY_CALLBACK_A1]
@@ -17065,7 +17135,11 @@ index 2109ed1bb..7750113a5 100644
  
  	LDR	a3, .L9+4	@=__ul_global
   PICEQ "LDR	a3, [v6, a3]"
+<<<<<<< HEAD
 @@ -807,13 +1116,102 @@ __h_cback_common:
+=======
+@@ -807,13 +1122,102 @@ __h_cback_common:
+>>>>>>> v5.0.3.19-rc2
  				@ another callback
  	MOV	lr, a1
  	LDR	a1, [lr], #4	@ Get user PSR
@@ -17168,7 +17242,11 @@ index 2109ed1bb..7750113a5 100644
  
  	@ Setup a USR mode stack for the signal handler and pthread
  	@ context switcher. Should be called in USR, SVC or IRQ mode.
+<<<<<<< HEAD
 @@ -840,6 +1238,9 @@ __setup_signalhandler_stack:
+=======
+@@ -840,6 +1244,9 @@ __setup_signalhandler_stack:
+>>>>>>> v5.0.3.19-rc2
  	MOVNE	pc, lr
  
  	ADD	a1, a3, #GBL_SIGNALHANDLER_SP
@@ -17178,7 +17256,11 @@ index 2109ed1bb..7750113a5 100644
  	TEQ	pc, pc
  	MOVNE	a2, pc
  	MRSEQ	a2, CPSR
+<<<<<<< HEAD
 @@ -848,6 +1249,34 @@ __setup_signalhandler_stack:
+=======
+@@ -848,6 +1255,34 @@ __setup_signalhandler_stack:
+>>>>>>> v5.0.3.19-rc2
  	LDMIANE	a1, {sp}^	@ Not USR mode, set USR sp
  	LDREQ	sp, [a1, #0]	@ USR mode
  	MOV	pc, lr
@@ -17213,7 +17295,11 @@ index 2109ed1bb..7750113a5 100644
  .L11:
  	WORD	__ul_global
  	DECLARE_FUNCTION __setup_signalhandler_stack
+<<<<<<< HEAD
 @@ -863,10 +1292,25 @@ __h_exit:
+=======
+@@ -863,10 +1298,25 @@ __h_exit:
+>>>>>>> v5.0.3.19-rc2
  	@ can not be trusted as we come here when OS_Exit is called
  	@ and this can be from anywhere (including the <Alt><Break>
  	@ TaskManager implementation).
@@ -17243,7 +17329,11 @@ index 2109ed1bb..7750113a5 100644
  	DECLARE_FUNCTION __h_exit
  
  @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+<<<<<<< HEAD
 @@ -908,8 +1352,7 @@ __h_sigalrm:
+=======
+@@ -908,8 +1358,7 @@ __h_sigalrm:
+>>>>>>> v5.0.3.19-rc2
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
  	@ Calculate delay in csecs between successive calls
@@ -17253,7 +17343,11 @@ index 2109ed1bb..7750113a5 100644
  	ADD	a1, a1, #1
  	@ Function to call
  	ADR	a2, __h_sigalrm_init
+<<<<<<< HEAD
 @@ -939,6 +1382,7 @@ __h_sigalrm_init:
+=======
+@@ -939,6 +1388,7 @@ __h_sigalrm_init:
+>>>>>>> v5.0.3.19-rc2
  
  #if PIC
  	.data
@@ -17261,7 +17355,11 @@ index 2109ed1bb..7750113a5 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
+<<<<<<< HEAD
 @@ -977,8 +1421,7 @@ __h_sigvtalrm:
+=======
+@@ -977,8 +1427,7 @@ __h_sigvtalrm:
+>>>>>>> v5.0.3.19-rc2
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -17271,7 +17369,11 @@ index 2109ed1bb..7750113a5 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigvtalrm_init
  	MOV	a3, ip
+<<<<<<< HEAD
 @@ -1006,6 +1449,7 @@ __h_sigvtalrm_init:
+=======
+@@ -1006,6 +1455,7 @@ __h_sigvtalrm_init:
+>>>>>>> v5.0.3.19-rc2
  
  #if PIC
  	.data
@@ -17279,7 +17381,11 @@ index 2109ed1bb..7750113a5 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
+<<<<<<< HEAD
 @@ -1045,8 +1489,7 @@ __h_sigprof:
+=======
+@@ -1045,8 +1495,7 @@ __h_sigprof:
+>>>>>>> v5.0.3.19-rc2
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -17289,7 +17395,11 @@ index 2109ed1bb..7750113a5 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigprof_init
  	MOV	a3, ip
+<<<<<<< HEAD
 @@ -1074,6 +1517,7 @@ __h_sigprof_init:
+=======
+@@ -1074,6 +1523,7 @@ __h_sigprof_init:
+>>>>>>> v5.0.3.19-rc2
  
  #if PIC
  	.data
@@ -17297,7 +17407,11 @@ index 2109ed1bb..7750113a5 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
+<<<<<<< HEAD
 @@ -1083,6 +1527,7 @@ __h_sigprof_sema:
+=======
+@@ -1083,6 +1533,7 @@ __h_sigprof_sema:
+>>>>>>> v5.0.3.19-rc2
  	DECLARE_OBJECT __h_sigprof_sema
  
  	.data
