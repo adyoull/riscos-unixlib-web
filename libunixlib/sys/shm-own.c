@@ -66,7 +66,13 @@
 #define HEAD_PAGES 37		/* the head and the object table */
 #define MAP_PAGE HEAD_PAGES	/* the page-use bitmap */
 #define FIRST_DATA (MAP_PAGE + 1)
-#define AREA_MB 64
+/* W50: 128 MB, not 64: three of a browser's tabs, with their pictures of
+   5.7 MB each, filled it.  Only addresses: pages are claimed as needed.
+   The last RESERVE pages are for objects of up to SMALL pages, so that
+   large ones can't leave no room for a message (one was lost).  */
+#define AREA_MB 128
+#define RESERVE 2048
+#define SMALL 256
 #define NAME_LEN 56
 
 struct shm_object
@@ -230,8 +236,10 @@ map_set (unsigned first, unsigned n, int used)
 static int
 find_pages (unsigned n)
 {
-  unsigned run = 0;
-  for (unsigned p = FIRST_DATA; p < head->pages; p++)
+  unsigned run = 0, end = head->pages;
+  if (n > SMALL && end > 4 * RESERVE)
+    end -= RESERVE;
+  for (unsigned p = FIRST_DATA; p < end; p++)
     {
       run = map_test (p) ? 0 : run + 1;
       if (run == n)
@@ -282,10 +290,16 @@ make_area (void)
   int area, max;
   void *base;
   unsigned pages = AREA_MB * (1024 * 1024 / PAGE);
-  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
-	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
-	     code, 0, AREA_NAME, 256, &area, &base, &max))
+  while (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
+		0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
+		code, 0, AREA_NAME, 256, &area, &base, &max))
     {
+      /* W50: no such run of addresses: half as many will do.  */
+      if (pages > 64 * (1024 * 1024 / PAGE))
+	{
+	  pages /= 2;
+	  continue;
+	}
       _swix (OS_Module, _INR (0, 2), 7, 0, code);
       return 0;
     }

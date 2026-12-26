@@ -20,7 +20,7 @@
 #include "../../../libunixlib/sys/shm-own.h"
 
 #define BASE 0x30000000ul
-#define PAGES (64 * 256)
+#define PAGES (128 * 256)
 #define PAGE 4096u
 struct sys { int exists, removed; char name[64]; unsigned char claimed[PAGES]; int twice, unowned; };
 static struct sys *sys;
@@ -125,6 +125,26 @@ worker (void)
   fflush (stdout);
 }
 
+/* Filled with large objects, there is still room for small ones.  */
+static void
+filler (void)
+{
+  int large = 0, small = 0;
+  for (int i = 0; i < 200; i++)
+    {
+      char name[40];
+      snprintf (name, sizeof name, "/fill.%d", i);
+      int fd = __unixlib_shm_own_open (name, O_RDWR | O_CREAT, 0600);
+      int full = large < i;
+      if (__unixlib_shm_own_ftruncate (fd, full ? 100000 : 5701632) == 0)
+	*(full ? &small : &large) += 1;
+    }
+  __unixlib_shm_own_exit ();
+  printf ("filled: %d large objects, then %d small ones\n", large, small);
+  fflush (stdout);
+  bad = large < 18 || small < 60;
+}
+
 static void
 on_low_stack (void (*work) (void))
 {
@@ -181,6 +201,15 @@ main (int argc, char **argv)
       waitpid (pid[i], &st, 0);
       fails += st != 0;
     }
+  pid_t f = fork ();
+  if (!f)
+    {
+      on_low_stack (filler);
+      _exit (bad != 0);
+    }
+  int fst;
+  waitpid (f, &fst, 0);
+  fails += fst != 0;
   ready[1] = 1;
   waitpid (first, 0, 0);
   int left = 0;

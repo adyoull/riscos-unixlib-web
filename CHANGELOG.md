@@ -5,6 +5,12 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-web85 (unreleased, experimental, browser only; branch mwc)
+
+- **"UnixLib shared memory 2" has 128 MB of addresses, not 64** (W50). Three
+  tabs' pictures filled it on the ARMX6. The last 8 MB are for objects of up to
+  1 MB, so large ones can't leave a message without room.
+
 ## 5.0.3.19-web84 (unreleased, experimental, browser only; branch mwc)
 
 - **Shared memory is safe between programs on different cores** (W49,
