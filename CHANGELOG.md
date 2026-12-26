@@ -5,6 +5,18 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-web84 (unreleased, experimental, browser only; branch mwc)
+
+- **Shared memory is safe between programs on different cores** (W49,
+  sys/shm-own.c). The table in "UnixLib shared memory 2" was only protected
+  against the program's own threads, as other programs were thought to run only
+  after a `Wimp_Poll`. With MWC a thread on a worker core runs at the same moment
+  as another task on core 0, and the two could be given the same object or the
+  same pages: contents overwritten, or `ftruncate` failing with `EBUSY`. In
+  Strada: a page that stayed blank (its data never sent). The table now has a
+  lock for all programs, held only for changes to it and never across a SWI.
+  New host test: tests/host/shm.
+
 ## 5.0.3.19-web83 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.19:** P185 (`pthread_join` could wait for ever

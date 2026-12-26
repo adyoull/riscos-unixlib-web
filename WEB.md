@@ -4,7 +4,7 @@ The UnixLib that Strada, the WebKit browser for RISC OS, is linked with: a
 copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib) with what a
 browser engine needs beyond it. This file covers only what's different here.
 
-**Now: 5.0.3.19-web83** (26 December 2026), on riscos-unixlib 5.0.3.19.
+**Now: 5.0.3.19-web84** (26 December 2026), on riscos-unixlib 5.0.3.19.
 
 ## Why a separate library
 
@@ -22,7 +22,7 @@ browser engine needs beyond it. This file covers only what's different here.
   riscos-crossdev, never a shared library.
 - **SharedUnixLibrary is not changed.**
 - **Versions** are riscos-unixlib's version, then `-webN`, such as
-  `5.0.3.19-web83`. Tags are the same with a `v`. The branch is `mwc`.
+  `5.0.3.19-web84`. Tags are the same with a `v`. The branch is `mwc`.
 - One change per commit, a CHANGELOG entry, `make patches`, `make check`, and a
   test, as docs/MAINTAINING.md says.
 - Keep it close to riscos-unixlib: merge each release or candidate as it comes.
@@ -130,6 +130,7 @@ Lessons for a program using this library on several cores:
 | web81 | 5.0.3.19-rc2 | A file read into a buffer on a thread's own stack no longer aborts |
 | web82 | 5.0.3.19-rc2 | `__ul_mmap_in_slot`: a program may have its mappings and heap in its slot |
 | web83 | 5.0.3.19 | The final release: `pthread_join` no longer waits for ever for a thread that ended by itself; `getenv` keeps 8 values |
+| web84 | 5.0.3.19 | Shared memory: a lock between programs. A page on a worker core and the network task could be given the same memory: blank pages, damaged data |
 
 ## How it began: 5.0.3.4-web1
 
