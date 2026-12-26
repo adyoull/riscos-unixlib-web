@@ -786,7 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce1..88026db59 100644
+index 53fe31ce1..fe5ed5d04 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -794,7 +794,7 @@ index 53fe31ce1..88026db59 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc2-web81, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc2-web82, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -823,12 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d5614..aa45e9aec 100644
+index 7775d5614..f8e249caf 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.19-rc2-web81
++                         UnixLib 5.0.3.19-rc2-web82
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -25785,10 +25785,10 @@ index 0d6ed94c0..4e5fb4f4a 100644
  	SUB	sp, sp, #2*4
  	ADD	a2, sp, #4	@ Space for __ul_global.sulproc->sul_fork
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-index bce2b5582..f2398c220 100644
+index bce2b5582..af5cab096 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/brk.c
-@@ -59,6 +59,526 @@
+@@ -59,6 +59,530 @@
  
  #define align(x) ((x + 3) & ~3)
  
@@ -25869,6 +25869,10 @@ index bce2b5582..f2398c220 100644
 +  return 0;
 +}
 +
++/* (web82) Set by __ul_mmap_in_slot (sys/mman-pmp.c): the heap gets no more
++   dynamic areas; malloc goes on in mappings.  */
++int __heap_no_more_areas;
++
 +/* Create the heap's next area, at BASE (or where RISC OS likes, -1).
 +   Returns 0 and appends it to the list, or -1.  */
 +static int
@@ -25878,7 +25882,7 @@ index bce2b5582..f2398c220 100644
 +  unsigned int first_max = 0, want, got_base, max, i, n;
 +  int num;
 +
-+  if (heap_area_count >= HEAP_AREAS_MAX)
++  if (heap_area_count >= HEAP_AREAS_MAX || __heap_no_more_areas)
 +    return -1;
 +  if (_swix (OS_DynamicArea, _INR(0,1) | _OUT(5) | _OUT(8), 2,
 +	     heap_areas[0].num, &first_max, &name) != NULL)
@@ -26136,7 +26140,7 @@ index bce2b5582..f2398c220 100644
 +  int first = big_area_count, i;
 +  unsigned int start = 0, done = 0;
 +
-+  if (__ul_global.dynamic_num == -1 || size == 0
++  if (__ul_global.dynamic_num == -1 || size == 0 || __heap_no_more_areas
 +      || __dynamic_area_refcount > 1)
 +    return (void *) -1;
 +  while (done < size)
@@ -26315,7 +26319,7 @@ index bce2b5582..f2398c220 100644
  /* brk function for dynamic areas.  */
  static int
  brk_da (unsigned int addr)
-@@ -89,35 +609,83 @@ brk_da (unsigned int addr)
+@@ -89,35 +613,83 @@ brk_da (unsigned int addr)
        return __set_errno (EINVAL);
      }
  
@@ -26383,6 +26387,7 @@ index bce2b5582..f2398c220 100644
  #endif
 -	  /* Failed to allocate the memory, so return an error.  */
 -	  return __set_errno (ENOMEM);
+-	}
 +	      /* Failed to allocate the memory, so return an error.  What
 +		 was added before stays.  The area may have grown part of
 +		 the way: take its size from RISC OS.  */
@@ -26394,7 +26399,9 @@ index bce2b5582..f2398c220 100644
 +	      heap_drop_empty ();
 +	      return __set_errno (ENOMEM);
 +	    }
-+
+ 
+-      /* Record the new maximum address space.  */
+-      mem->dalimit += regs[1];
 +	  /* Record the new maximum address space: what RISC OS says it
 +	     added.  */
 +	  if ((unsigned int) regs[1] < step)
@@ -26407,14 +26414,11 @@ index bce2b5582..f2398c220 100644
 +	      heap_drop_empty ();
 +	      return __set_errno (ENOMEM);
 +	    }
- 	}
--
--      /* Record the new maximum address space.  */
--      mem->dalimit += regs[1];
++	}
      }
  
    /* At this point, we know that we can always satisfy a request to
-@@ -139,8 +707,14 @@ brk_da (unsigned int addr)
+@@ -139,8 +711,14 @@ brk_da (unsigned int addr)
        mem->dabreak = addr;
  
        /* See if we can give some memory back to the system by
@@ -26431,7 +26435,7 @@ index bce2b5582..f2398c220 100644
  
        /* Align size down to multiple of 32K, thereby sticking to the
  	 rule that we provide a small buffer space to reduce the number
-@@ -319,6 +893,50 @@ sbrk (intptr_t delta)
+@@ -319,6 +897,50 @@ sbrk (intptr_t delta)
      }
  }
  
@@ -26482,7 +26486,7 @@ index bce2b5582..f2398c220 100644
  /* sbrk for internal UnixLib callers (i.e. malloc) that are aware that
     space allocated may not be contiguous.  No need to be thread safe
     as the internal callers should already have ensured that context switching
-@@ -363,8 +981,42 @@ __internal_sbrk (int incr)
+@@ -363,8 +985,42 @@ __internal_sbrk (int incr)
        /* Dynamic areas are in use.  */
        unsigned int oldbrk = mem->dabreak;
  
@@ -28370,10 +28374,10 @@ index 14d4f3ee6..1c29f4a35 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 000000000..43155b366
+index 000000000..364970699
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,1524 @@
+@@ -0,0 +1,1720 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -28497,6 +28501,8 @@ index 000000000..43155b366
 +  unsigned char *kind;		/* per page: PG_* */
 +  unsigned char *prot;		/* per page: the PROT_* given */
 +  unsigned hint;		/* (P54) no page below this is PG_AVAIL */
++  int slot;			/* (web82) in the application slot */
++  unsigned top;			/* (web82) slot: pages with memory */
 +};
 +
 +static int pmp_state;		/* 0 not tried, 1 in use, -1 not available */
@@ -28660,6 +28666,8 @@ index 000000000..43155b366
 +  a->kind = kind;
 +  a->prot = kind + pages;
 +  a->hint = 0;
++  a->slot = 0;
++  a->top = 0;
 +  adding = 0;
 +  return a;
 +}
@@ -28918,6 +28926,161 @@ index 000000000..43155b366
 +    pmp_settle (a, first, n);
 +}
 +
++/* 2026 (web82): memory in the program's own slot.
++
++   Dynamic areas come from the 4 GB of addresses that every program shares;
++   a slot is the program's own, up to 512 MB.  Strada's page tasks ran out
++   of the first with four tabs open.  So a program may ask, early in main
++   (one thread, core 0), for its memory to be in its slot:
++   __ul_mmap_in_slot (MB).  From then on an anonymous mapping that can be
++   read or written is made there while there is room, and malloc's heap
++   gets no more dynamic areas: it goes on in mappings of 1 MB and more
++   (stdlib/alloc.c does so whenever the heap can't grow), so it is there
++   too.  Full, or refused: dynamic areas as before.
++
++   Not there: PROT_NONE reservations (a slot can't have a hole, so each
++   page would need memory), so thread stacks too (their buffers go to SWIs
++   on other cores, and MWC serves those without waiting for the program's
++   turn only outside the slot); executable mappings; MAP_FIXED, which stays
++   where the mapping is.
++
++   Its pages have the slot's access: PROT_NONE and read-only are kept in
++   the books but not enforced.  Freed pages stay in the slot for the next
++   mapping; the slot never shrinks (MWC before 1.22 isn't safe with that),
++   so the memory goes back to RISC OS when the program ends.
++
++   Needs MWC with task-matched futex wakes if several programs do this and
++   use its threads: two programs' locks can have the same address here.  */
++#define SLOT_STEP (4u * 1024 * 1024 / PAGE)
++
++extern int __heap_no_more_areas;	/* sys/brk.c */
++
++int
++__ul_mmap_in_slot (unsigned mb)
++{
++  int ok = 0;
++  __pthread_disable_ints ();
++  if (mb > 0 && pmp_open () && pmp_count < PMP_AREAS)
++    {
++      struct ul_memory *mem = &__ul_memory;
++      unsigned base = (mem->appspace_himem + PAGE - 1) & ~(PAGE - 1);
++      unsigned pages = mb > 512 ? 512 * 256 : mb * 256;
++      unsigned char *kind;
++      int have = 0;
++      for (int i = 0; i < pmp_count; i++)
++	have |= pmps[i].slot;
++      if (base < 0x20000000u && pages > (0x20000000u - base) / PAGE)
++	pages = (0x20000000u - base) / PAGE;
++      if (!have && base < 0x20000000u && pages > 0
++	  && !_swix (OS_Module, _IN (0) | _IN (3) | _OUT (2), 6, pages * 2,
++		     &kind))
++	{
++	  memset (kind, 0, pages * 2);
++	  struct pmp *a = &pmps[pmp_count];
++	  a->area = -1;
++	  a->base = (char *) base;
++	  a->pages = pages;
++	  a->phys_max = 0;
++	  a->kind = kind;
++	  a->prot = kind + pages;
++	  a->hint = 0;
++	  a->slot = 1;
++	  a->top = 0;
++	  pmp_count++;
++	  __heap_no_more_areas = 1;
++	  ok = 1;
++	}
++    }
++  __pthread_enable_ints ();
++  return ok;
++}
++
++/* Memory for slot pages up to END (exclusive).  With the lock held.  */
++static int
++slot_grow (struct pmp *a, unsigned end)
++{
++  extern unsigned int __stackalloc_incr_wimpslot (unsigned int);
++  struct ul_memory *mem = &__ul_memory;
++  if (end <= a->top)
++    return 1;
++  unsigned want = (end + SLOT_STEP - 1) / SLOT_STEP * SLOT_STEP;
++  if (want > a->pages)
++    want = a->pages;
++  /* Nothing else may have grown the slot since (sbrk without a dynamic
++     heap): this area must go on where it ended.  */
++  unsigned at = (unsigned) a->base + a->top * PAGE;
++  if (a->top == 0 ? mem->appspace_himem > at : mem->appspace_himem != at)
++    return 0;
++  pst.swis++;
++  if (!__stackalloc_incr_wimpslot ((unsigned) a->base + want * PAGE
++				   - mem->appspace_himem))
++    {
++      if (want == end
++	  || !__stackalloc_incr_wimpslot ((unsigned) a->base + end * PAGE
++					  - mem->appspace_himem))
++	return 0;
++      want = end;
++    }
++  pst.pages_in += want - a->top;
++  a->top = want;
++  return 1;
++}
++
++/* pmp_commit for the slot: pages new to the mapping are zeroed.  The lock
++   is let go of while they are, the pages BUSY.  */
++static int
++slot_commit (struct pmp *a, unsigned first, unsigned n, int prot, int zero)
++{
++  if (!slot_grow (a, first + n))
++    {
++      snprintf (__pmp_mmap_error, sizeof (__pmp_mmap_error),
++		"the slot can't grow to page %u", first + n);
++      return 0;
++    }
++  unsigned i = 0;
++  while (i < n)
++    {
++      unsigned run = 0;
++      while (i + run < n && a->kind[first + i + run] != PG_MAPPED
++	     && a->kind[first + i + run] != PG_HIDDEN)
++	pmp_set (a, first + i + run++, PG_BUSY);
++      if (run)
++	{
++	  int out = pmp_let_go ();
++	  if (zero)
++	    memset (a->base + (size_t) (first + i) * PAGE, 0, run * PAGE);
++	  for (unsigned k = 0; k < run; k++)
++	    {
++	      a->prot[first + i + k] = prot;
++	      pmp_set (a, first + i + k, PG_MAPPED);
++	    }
++	  pmp_back (out, a, first + i + run, n - i - run);
++	}
++      else
++	{
++	  a->prot[first + i] = prot;
++	  a->kind[first + i] = PG_MAPPED;
++	  run = 1;
++	}
++      i += run;
++    }
++  return 1;
++}
++
++/* Pages FIRST..FIRST+N-1 of the slot become KIND; their memory stays.  */
++static void
++slot_release (struct pmp *a, unsigned first, unsigned n, int kind)
++{
++  pmp_settle (a, first, n);
++  for (unsigned k = 0; k < n; k++)
++    {
++      a->prot[first + k] = PROT_NONE;
++      a->kind[first + k] = kind;
++    }
++  if (kind == PG_FREE)
++    pmp_hint (a, first);
++}
++
 +/* Give pages FIRST..FIRST+N-1 memory, mapped with PROT, zeroed.  Pages
 +   already mapped keep their contents and take PROT.  (P54) Cached pages
 +   are zeroed and used as they are (given PROT if it isn't read/write).
@@ -28929,6 +29092,8 @@ index 000000000..43155b366
 +static int
 +pmp_commit (struct pmp *a, unsigned first, unsigned n, int prot, int zero)
 +{
++  if (a->slot)
++    return slot_commit (a, first, n, prot, zero);
 +  if (!pmp_grow_phys (a, first + n))
 +    return 0;
 +  int ap_fill = pmp_access (prot | PROT_READ | PROT_WRITE);
@@ -29193,6 +29358,11 @@ index 000000000..43155b366
 +static void
 +pmp_release (struct pmp *a, unsigned first, unsigned n, int kind)
 +{
++  if (a->slot)
++    {
++      slot_release (a, first, n, kind);
++      return;
++    }
 +  unsigned unmap[BATCH][3], give[BATCH][3];
 +  unsigned i = 0;
 +  pmp_settle (a, first, n);
@@ -29313,6 +29483,11 @@ index 000000000..43155b366
 +static void
 +pmp_refix (struct pmp *a, unsigned first, unsigned n, int prot)
 +{
++  if (a->slot)
++    {
++      slot_release (a, first, n, PG_RESERVED);	/* (the commit zeroes) */
++      return;
++    }
 +  /* A PROT_NONE one is a decommit: its pages are kept only while they
 +     and the cache fit the cache's limit; past it (or with the cache
 +     off) they go back to RISC OS, as before.  */
@@ -29397,6 +29572,8 @@ index 000000000..43155b366
 +  for (int i = pmp_count - 1; i >= 0 && pmp_cached > target; i--)
 +    {
 +      struct pmp *a = &pmps[i];
++      if (a->slot)
++	continue;		/* (nothing cached there) */
 +      unsigned p = a->pages;
 +      while (p > 0 && pmp_cached > target)
 +	{
@@ -29421,6 +29598,11 @@ index 000000000..43155b366
 +pmp_uncommit (struct pmp *a, unsigned first, unsigned n)
 +{
 +  unsigned i = 0;
++  if (a->slot)
++    {
++      slot_release (a, first, n, PG_FREE);
++      return;
++    }
 +  pmp_settle (a, first, n);	/* (P78) */
 +  while (i < n)
 +    {
@@ -29540,11 +29722,22 @@ index 000000000..43155b366
 +    }
 +  else
 +    {
++      /* (web82) The slot first, for memory that is to be used now.  */
++      int in_slot = (prot & (PROT_READ | PROT_WRITE)) && !(prot & PROT_EXEC);
++      for (int i = 0; in_slot && i < pmp_count && first < 0; i++)
++	if (pmps[i].slot)
++	  {
++	    a = &pmps[i];
++	    first = pmp_find (a, n);
++	    if (first >= 0 && !slot_grow (a, first + n))
++	      first = -1;	/* (no memory for it, or the slot is full) */
++	  }
 +      for (int i = 0; i < pmp_count && first < 0; i++)
-+	{
-+	  a = &pmps[i];
-+	  first = pmp_find (a, n);
-+	}
++	if (!pmps[i].slot)
++	  {
++	    a = &pmps[i];
++	    first = pmp_find (a, n);
++	  }
 +      /* W34: full, or bigger than an area: another area.  */
 +      if (first < 0 && (a = pmp_add (n + 256)) != NULL)
 +	first = pmp_find (a, n);
@@ -29637,7 +29830,8 @@ index 000000000..43155b366
 +	  if (run == BATCH || (run && k == n - 1))
 +	    {
 +	      int out = pmp_let_go ();	/* (P77) */
-+	      ok = pmp_list (a, 22, list, run);
++	      /* (web82: in the slot, only in the books)  */
++	      ok = a->slot || pmp_list (a, 22, list, run);
 +	      for (unsigned j = 0; j < run; j++)
 +		pmp_set (a, pages[j], PG_HIDDEN);
 +	      pmp_back (out, a, first + k + 1, n - k - 1);
@@ -29825,6 +30019,12 @@ index 000000000..43155b366
 +	continue;		/* (P106) gone already */
 +      __ul_mwc_trace ("exit: own mmap area: pages, cached", a->pages,
 +		      pmp_cached);
++      if (a->slot)		/* (web82) goes with the program */
++	{
++	  _swix (OS_Module, _INR (0, 2), 7, 0, a->kind);
++	  a->kind = a->prot = NULL;
++	  continue;
++	}
 +      pmp_release (a, 0, a->pages, PG_FREE);
 +      if (a->phys_max)
 +	_swix (OS_DynamicArea, _INR (0, 2), 23, a->area, -(int) a->phys_max);
