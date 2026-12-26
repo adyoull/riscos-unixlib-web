@@ -786,7 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce1..2e0358efe 100644
+index 53fe31ce1..88026db59 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -794,7 +794,7 @@ index 53fe31ce1..2e0358efe 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc2-web80, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc2-web81, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -823,12 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d5614..61e75cdac 100644
+index 7775d5614..aa45e9aec 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.19-rc2-web80
++                         UnixLib 5.0.3.19-rc2-web81
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -32130,7 +32130,7 @@ index 000000000..d50ca1835
 +  return buf;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
-index de312db65..543e974a2 100644
+index de312db65..6e9b14641 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/dev.c
 @@ -13,6 +13,7 @@
@@ -32429,7 +32429,7 @@ index de312db65..543e974a2 100644
      buffer = __canonicalise_handle (fhandle);
    else
      buffer = NULL;
-@@ -390,6 +590,105 @@ __fsclose (struct __unixlib_fd *file_desc)
+@@ -390,6 +590,106 @@ __fsclose (struct __unixlib_fd *file_desc)
    return (!err) ? 0 : __ul_seterr (err, EOPSYS);
  }
  
@@ -32495,9 +32495,10 @@ index de312db65..543e974a2 100644
 +	      {
 +		/* 1, 1 if it can't be had: matches nothing, and isn't
 +		   asked for again (review).  */
-+		if (_swix (ARMEABISupport_StackOp, _INR(0,1)|_OUTR(1,2),
-+			   ARMEABISUPPORT_STACKOP_GET_BOUNDS, self->stack,
-+			   &base, &top) != NULL
++		/* (web81) Not StackOp itself: our own stacks (W30) aren't
++		   ARMEABISupport's.  Their handle is their guard page, and
++		   StackOp aborted reading it.  */
++		if (__unixlib_stack_bounds (self->stack, &base, &top) != 0
 +		    || base >= top)
 +		  base = top = 1;
 +		self->stack_lo = base;
@@ -32535,7 +32536,7 @@ index de312db65..543e974a2 100644
  int
  __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
  {
-@@ -414,8 +713,52 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
+@@ -414,8 +714,52 @@ __fsread (struct __unixlib_fd *file_desc, void *data, int nbyte)
      {
        const _kernel_oserror *err;
        unsigned not_read;
@@ -32590,7 +32591,7 @@ index de312db65..543e974a2 100644
  	return __ul_seterr (err, EOPSYS);
  
        return nbyte - not_read;
-@@ -431,6 +774,10 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+@@ -431,6 +775,10 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
  #endif
    const _kernel_oserror *err;
    unsigned not_written;
@@ -32601,7 +32602,7 @@ index de312db65..543e974a2 100644
    if ((err = SWI_OS_GBPB_WriteBytes ((int) file_desc->devicehandle->handle,
  				     data, nbyte, &not_written)) != NULL)
      return __ul_seterr (err, EOPSYS);
-@@ -438,6 +785,101 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+@@ -438,6 +786,101 @@ __fswrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
    return nbyte - not_written;
  }
  
@@ -32703,7 +32704,7 @@ index de312db65..543e974a2 100644
  __off_t
  __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
  {
-@@ -446,18 +888,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -446,18 +889,19 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
  
    const _kernel_oserror *err;
    int handle = (int) file_desc->devicehandle->handle;
@@ -32728,7 +32729,7 @@ index de312db65..543e974a2 100644
  	}
      }
    else if (whence == SEEK_END)
-@@ -466,7 +909,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -466,7 +910,7 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
        if ((err = SWI_OS_Args_GetExtent (handle, &extent)) == NULL)
  	{
  	  lpos += extent;
@@ -32737,7 +32738,7 @@ index de312db65..543e974a2 100644
  	}
      }
    else
-@@ -475,8 +918,58 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
+@@ -475,8 +919,58 @@ __fslseek (struct __unixlib_fd * file_desc, __off_t lpos, int whence)
    return !err ? lpos : __ul_seterr (err, EOPSYS);
  }
  
@@ -32796,7 +32797,7 @@ index de312db65..543e974a2 100644
  {
    if (buf == NULL)
      return __set_errno (EINVAL);
-@@ -509,14 +1002,19 @@ __fsstat (const char *ux_filename, struct stat *buf)
+@@ -509,14 +1003,19 @@ __fsstat (const char *ux_filename, struct stat *buf)
  
    if (rtrn_get_attrs)
      {
@@ -32817,7 +32818,7 @@ index de312db65..543e974a2 100644
  
    return __stat (objtype, load, exec, length, attr, buf);
  }
-@@ -652,12 +1150,40 @@ __pipewrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
+@@ -652,12 +1151,40 @@ __pipewrite (struct __unixlib_fd *file_desc, const void *data, int nbyte)
  	  int write_err = __fswrite (file_desc, data, nbyte);
  	  /* Restore the pointer to where we found it.  */
  	  if ((err = SWI_OS_Args_SetFilePtr (handle, fileptr)) == NULL)
