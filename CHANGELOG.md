@@ -5,6 +5,16 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-rc2-web82 (unreleased, experimental, browser only; branch mwc)
+
+- **`int __ul_mmap_in_slot (unsigned mb)`**: called early in main, it puts the
+  program's anonymous mappings, and with them malloc's heap once its first
+  dynamic area is full, in the application slot, up to MB megabytes. For
+  Strada's page tasks, which ran out of the addresses all programs share. Off
+  unless called. Thread stacks, reservations and executable mappings stay in
+  dynamic areas (sys/mman-pmp.c). Several such programs need an MWC whose
+  futex wakes match the task.
+
 ## 5.0.3.19-rc2-web81 (unreleased, experimental, browser only; branch mwc)
 
 - **A thread's first file read into a buffer on its own stack no longer
