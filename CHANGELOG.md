@@ -5,6 +5,13 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-rc2-web81 (unreleased, experimental, browser only; branch mwc)
+
+- **A thread's first file read into a buffer on its own stack no longer
+  aborts.** P136 (merged in web59) asked ARMEABISupport for the bounds of the
+  thread's stack, but this branch's stacks (W30) aren't ARMEABISupport's.
+  Strada's page task stopped as the ARMX6's video hardware read its firmware.
+
 ## 5.0.3.19-rc2-web80 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.19-rc2:** P184 (from Strada; cause found by
