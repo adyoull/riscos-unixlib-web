@@ -4329,7 +4329,26 @@ A fault that reaches the program as a RISC OS error (a data abort, not an undefi
 
 New test: `starttest`. `starttest safe` needs no desktop: 5.0.3.18 leaves the active object at the error handler after a repaired LDRD or PROT_NONE load; now it is &8000 again.
 
-**Verification.** Pi 4 and ARMX6 (MWC 1.21): `starttest` cases 0 to 6 keep their slot. 5.0.3.18 with case 6 stopped the Pi 4 altogether. RA, RB, the thread, fault, lock and join tests pass on both, but for one clock check on the ARMX6 that 5.0.3.18 fails the same way there; `faultone` 20 times on the ARMX6. **Strada itself hasn't been run with it.**
+**Verification.** Pi 4 and ARMX6 (MWC 1.21): `starttest` cases 0 to 6 keep their slot. 5.0.3.18 with case 6 stopped the Pi 4 altogether. RA, RB, the thread, fault, lock and join tests pass on both, but for one clock check on the ARMX6 that 5.0.3.18 fails the same way there; `faultone` 20 times on the ARMX6. Strada, with the order that crashed, then started twice of twice on the ARMX6 with 5.0.3.19-rc2 (26 Dec).
+
+### P185. A join waited for ever for a thread on another core that ended without `pthread_exit` (`pthread/mwcrun.c`) - commit `9a03e89`
+**Found by Multicore** (26 Dec 2026, 5 of 120 runs of its `exitw`). A core-0 thread that joins one on another core sleeps until that thread's `pthread_exit` wakes it. A thread that ended another way, by a bare `OS_Exit` (MWC makes it the end of the thread) or by `MWC_Kill`, woke nobody: the join never came back, and the desktop stopped. Such threads also stayed in the count of running threads, so a program whose main thread called `pthread_exit` never ended.
+
+**Change.** While a core-0 thread waits in a join, or the main thread after its `pthread_exit`, the idle thread asks `MWC_ThreadInfo` about the threads they wait for (`find_ended_early`). One that has ended without `pthread_exit`, or that MWC no longer knows, is counted out and its joiner woken (`aux_ended_early`): a killed thread gives `PTHREAD_CANCELED`, a bare `OS_Exit` NULL. MWC is asked rather than its state word read, as that is freed memory after `Wimp_CloseDown`. Nothing is asked when nobody waits. Faults are handled as before.
+
+New test: `mwcruntest endearly` (`EndEarly`).
+
+### P186. `getenv` keeps a thread's last 8 values (`unix/ul_getenv.c`) - commit `03dcf1c`
+**Asked for by Strada** (26 Dec 2026). For a RISC OS variable (a name with `$`) each `getenv` freed the thread's previous value (P124). C allows that, but a ported program that reads two variables and then uses the first read freed memory; Strada had three such places.
+
+**Change.** Each thread keeps its last 8 values in a ring, freed when it ends; before threads, there is one ring for the program, whose values are then left alone, as another thread may be using them. A variable that isn't set takes no place.
+
+New tests: `tests/host/getenv` (AddressSanitizer: the old code used freed memory) and `getenvtest` (`GetEnv`).
+
+### P187. `pthread_mwc_workers_np` (`pthread/mwc.c`, `pthread/mwcrun.c`, `<pthread.h>`) - commit `70178ac`
+**Asked for by the QEMU port** (26 Dec 2026). `sysconf (_SC_NPROCESSORS_ONLN)` counts MWC's worker cores only if every new thread asks for one (`UnixLib$MWC` or `pthread_mwc_default_np (1)`): a program that starts "processors - 1" threads without asking would put them all on core 0. So a program that asks thread by thread, with `pthread_attr_setmwc_np`, was told 1 and couldn't find out more. QEMU thought it was on one core, and so did Folio.
+
+**Change.** `int pthread_mwc_workers_np (void)` gives the number of worker cores, 0 without MWC, and changes nothing. `sysconf` is as it was, and `<pthread.h>` now says so. New public symbol: libtool `-version-info` 24:0:19 (still `libunixlib.so.5`). Test: `getenvtest`.
 
 ### C1. The DDEUtils prefix is measured correctly (`common/prefix.c`) - commit `b36e287`
 

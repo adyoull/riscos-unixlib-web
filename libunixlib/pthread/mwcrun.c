@@ -1914,6 +1914,54 @@ mwc_thread_gone (pthread_t t)
 		   &state) != NULL;
 }
 
+/* 2026 (P185, from Multicore): aux thread T has ended (killed, or gone,
+   if KILLED) without going through pthread_exit: a bare OS_Exit, which
+   MWC makes the end of the thread, or MWC_Kill.  Do what pthread_exit
+   would have: count it out, and wake a core-0 thread joining it, which
+   waited for ever and stopped the desktop.  With the hold taken; not for
+   a fault (handle_faults).  */
+static void
+aux_ended_early (pthread_t t, int killed)
+{
+  if (t->mwc_exited)
+    return;
+  t->mwc_exited = 1;
+  t->ret = killed ? PTHREAD_CANCELED : NULL;
+  if (t->detachstate == PTHREAD_CREATE_DETACHED)
+    t->mwc_zombie = 1;
+  if (__ul_global.pthread_num_running_threads > 0)
+    __ul_global.pthread_num_running_threads--;
+  if (t->joined != NULL && !t->joined->mwc_aux
+      && t->joined->state == STATE_JOIN)
+    __pthread_wake (t->joined);
+}
+
+/* On core 0, from the idle thread: look for such threads, but only while
+   something here waits for one (a join, or the main thread after its
+   pthread_exit).  MWC is asked, rather than its state word read: the word
+   is gone after Wimp_CloseDown.  */
+static void
+find_ended_early (void)
+{
+  __pthread_disable_ints ();
+  for (pthread_t t = aux_list; t; t = t->mwc_next)
+    {
+      int state = 0;
+      if (t->mwc_exited || t->mwc_handle == 0
+	  || !(rt.main_waits
+	       || (t->joined != NULL && !t->joined->mwc_aux
+		   && t->joined->state == STATE_JOIN))
+	  || __atomic_load_n (&t->mwc_fault_rec, __ATOMIC_ACQUIRE))
+	continue;
+      if (_swix (MWC_SWI (MWC_ThreadInfo), _IN(0) | _OUT(0), t->mwc_handle,
+		 &state) != NULL)
+	aux_ended_early (t, 1);
+      else if (state == 3 || state == 4)
+	aux_ended_early (t, state == 4);
+    }
+  __pthread_enable_ints ();
+}
+
 /* pthread_join for an aux thread TOJOIN, already checked and marked as
    joined by the caller.  */
 int
@@ -1994,6 +2042,9 @@ __ul_mwc_join (pthread_t tojoin, void **status)
 	handle_faults ();
       return 0;
     }
+  __pthread_disable_ints ();
+  aux_ended_early (tojoin, v == 4);	/* (P185) */
+  __pthread_enable_ints ();
   aux_free (tojoin);
   return 0;
 }
@@ -2348,6 +2399,7 @@ poll_aux (void)
 	if (s & (1u << sig))
 	  raise (sig);
     }
+  find_ended_early ();		/* (P185) */
   __atomic_thread_fence (__ATOMIC_ACQUIRE);
   if (rt.exit_req)
     trace ("exit: asked for by an aux thread", rt.exit_req, rt.exit_status);
@@ -2621,6 +2673,17 @@ __ul_mwc_parked (void)
   return rt.parked;
 }
 
+/* MWC's worker cores; 0 if MWC isn't loaded or can't be used (P187).  */
+int
+__ul_mwc_workers (void)
+{
+  if (!__atomic_load_n (&__ul_mwc.asked, __ATOMIC_ACQUIRE))
+    __ul_mwc_detect ("MWC_Info");
+  if (!__ul_mwc.present || __ul_mwc.version < 2 || rt.failed)
+    return 0;
+  return (int) __ul_mwc.workers;
+}
+
 /* sysconf (_SC_NPROCESSORS_ONLN) with UnixLib$MWC=1 and MWC usable: the
    worker cores plus this one.  0 otherwise.  */
 int
@@ -2628,11 +2691,8 @@ __ul_mwc_processors (void)
 {
   if (!__ul_mwc_read_env () && !__ul_mwc_program_default)
     return 0;
-  if (!__atomic_load_n (&__ul_mwc.asked, __ATOMIC_ACQUIRE))
-    __ul_mwc_detect ("MWC_Info");
-  if (!__ul_mwc.present || __ul_mwc.version < 2 || rt.failed)
-    return 0;
-  return (int) __ul_mwc.workers + 1;
+  int workers = __ul_mwc_workers ();
+  return workers > 0 ? workers + 1 : 0;
 }
 
 #endif
