@@ -786,7 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce1..310abb6d8 100644
+index 53fe31ce1..2e0358efe 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -794,7 +794,7 @@ index 53fe31ce1..310abb6d8 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc1-web79, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc2-web80, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -823,12 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d5614..185288d6f 100644
+index 7775d5614..61e75cdac 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.19-rc1-web79
++                         UnixLib 5.0.3.19-rc2-web80
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -16519,11 +16519,7 @@ index 000000000..cf001680a
 +  return PRIO_ON (policy) ? 15 : RT_ON (policy) ? 99 : 0;
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
-<<<<<<< HEAD
-index 2109ed1bb..7750113a5 100644
-=======
-index 2109ed1..d7e7a86 100644
->>>>>>> v5.0.3.19-rc2
+index 2109ed1bb..2a2ff7d63 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 +++ b/gcc4/recipe/files/gcc/libunixlib/signal/_signal.s
 @@ -13,6 +13,78 @@
@@ -16786,8 +16782,7 @@ index 2109ed1..d7e7a86 100644
  
  #ifdef __ARM_EABI__
  	STMFD	sp!, {v1, v3}
-<<<<<<< HEAD
-@@ -366,6 +484,16 @@ __h_error:
+@@ -366,6 +503,16 @@ __h_error:
  	MOV	a1, #0			@ snapshot on our sp stack.
  	STR	a1, [v1]
  
@@ -16804,16 +16799,13 @@ index 2109ed1..d7e7a86 100644
  	@ Set errno to EOPSYS
  	MOV	a2, #EOPSYS
  	__set_errno	a2, a1, v6
-@@ -407,10 +535,26 @@ __h_error:
+@@ -407,10 +554,26 @@ __h_error:
  	WORD	__ul_callbackfp
  	WORD	__ul_errbuf_errblock
  	WORD	__pthread_running_thread
 +	WORD	__ul_errno_at_error
 +	WORD	errno
  
-=======
-@@ -411,6 +548,20 @@ __h_error:
->>>>>>> v5.0.3.19-rc2
  unrecoverable_error:
  	@ Bit 31-was set, therefore it was a hardware error.
  
@@ -16834,10 +16826,7 @@ index 2109ed1..d7e7a86 100644
  #if !defined(__SOFTFP__)
  	@ Test the type of hardware error.  We currently aren't doing
  	@ much other than saying it was a Floating Point Exception
-<<<<<<< HEAD
-@@ -631,15 +775,17 @@ __h_sigsys:
-=======
-@@ -516,6 +667,10 @@ non_fp_exception:
+@@ -516,6 +679,10 @@ non_fp_exception:
  #ifndef __SOFTFP__
  .L18:
  	WORD	__ul_fp_registers
@@ -16848,8 +16837,7 @@ index 2109ed1..d7e7a86 100644
  #endif
  	DECLARE_FUNCTION __h_error
  
-@@ -631,15 +786,17 @@ __h_sigsys:
->>>>>>> v5.0.3.19-rc2
+@@ -631,15 +798,17 @@ __h_sigsys:
  	MOV	lr, ip			@ lr = callback register block
  
  	STMIA	lr!, {a1-ip}		@ store non-banked registers
@@ -16868,11 +16856,7 @@ index 2109ed1..d7e7a86 100644
  	DECLARE_FUNCTION __h_sigsys
  
  @-----------------------------------------------------------------------
-<<<<<<< HEAD
-@@ -684,6 +830,32 @@ __h_cback:
-=======
-@@ -684,6 +841,32 @@ __h_cback:
->>>>>>> v5.0.3.19-rc2
+@@ -684,6 +853,32 @@ __h_cback:
  
  	MOV	lr, ip
   PICEQ "LDR	r11, [ip, #PTHREAD_CALLEVERY_RMA_GOT_PTR]"
@@ -16905,11 +16889,7 @@ index 2109ed1..d7e7a86 100644
  	LDR	a3, .L9			@=__ul_memory
   PICEQ "LDR	a3, [r11, a3]"
  	LDR	a2, [a3, #MEM_ROBASE]
-<<<<<<< HEAD
-@@ -692,14 +864,44 @@ __h_cback:
-=======
-@@ -692,14 +875,39 @@ __h_cback:
->>>>>>> v5.0.3.19-rc2
+@@ -692,14 +887,44 @@ __h_cback:
  
  	@ When using shared libraries, the PC can be higher than the
  	@ application limit.
@@ -16957,11 +16937,7 @@ index 2109ed1..d7e7a86 100644
  	LDR	a3, .L9+4		@ __ul_global
   PICEQ "LDR	a3, [r11, a3]"
  	LDR	a1, [a3, #GBL_PTH_SYSTEM_RUNNING]
-<<<<<<< HEAD
-@@ -708,6 +910,68 @@ __h_cback:
-=======
-@@ -708,6 +916,68 @@ __h_cback:
->>>>>>> v5.0.3.19-rc2
+@@ -708,6 +933,68 @@ __h_cback:
  	B	__h_cback_common
  
  return_quickly:
@@ -17030,11 +17006,7 @@ index 2109ed1..d7e7a86 100644
  	MOV	lr, ip
  	LDR	a1, [lr, #16*4]
  	MSR	SPSR_cxsf, a1
-<<<<<<< HEAD
-@@ -715,15 +979,45 @@ return_quickly:
-=======
-@@ -715,15 +985,45 @@ return_quickly:
->>>>>>> v5.0.3.19-rc2
+@@ -715,15 +1002,45 @@ return_quickly:
  	MOV	a1, a1
  	LDR	lr, [lr, #15*4]
  	MOVS	pc, lr
@@ -17080,11 +17052,7 @@ index 2109ed1..d7e7a86 100644
  
  	LDR	a3, .L9+4		@=__ul_global
   PICEQ "LDR	a3, [v6, a3]"
-<<<<<<< HEAD
-@@ -735,7 +1029,8 @@ __h_cback_common:
-=======
-@@ -735,7 +1035,8 @@ __h_cback_common:
->>>>>>> v5.0.3.19-rc2
+@@ -735,7 +1052,8 @@ __h_cback_common:
  	BL	__setup_signalhandler_stack
  
  	@ Back to USR mode now we have a stack, but with IRQs disabled.
@@ -17094,11 +17062,7 @@ index 2109ed1..d7e7a86 100644
  
  	@ The USR mode registers r0-r15 and CPSR are extracted from the
  	@ callback register block while IRQs are disabled. The registers
-<<<<<<< HEAD
-@@ -747,6 +1042,14 @@ __h_cback_common:
-=======
-@@ -747,6 +1048,14 @@ __h_cback_common:
->>>>>>> v5.0.3.19-rc2
+@@ -747,6 +1065,14 @@ __h_cback_common:
  	STMFD	sp!, {a2, a3, a4, v1, v2, v3, v4, v5}
  	LDR	a2, [a1, #8*4]		@ Copy CPSR
  	STMFD	sp!, {a2}
@@ -17113,11 +17077,7 @@ index 2109ed1..d7e7a86 100644
  
  	@ Check for an escape condition
  	LDR	a1, [ip, #PTHREAD_CALLEVERY_CALLBACK_FLAG]
-<<<<<<< HEAD
-@@ -778,11 +1081,17 @@ __h_cback_common:
-=======
-@@ -778,11 +1087,17 @@ __h_cback_common:
->>>>>>> v5.0.3.19-rc2
+@@ -778,11 +1104,17 @@ __h_cback_common:
  
  	MOV	a1, #0
  	LDR	a2, [ip, #PTHREAD_CALLEVERY_CALLBACK_A1]
@@ -17135,11 +17095,7 @@ index 2109ed1..d7e7a86 100644
  
  	LDR	a3, .L9+4	@=__ul_global
   PICEQ "LDR	a3, [v6, a3]"
-<<<<<<< HEAD
-@@ -807,13 +1116,102 @@ __h_cback_common:
-=======
-@@ -807,13 +1122,102 @@ __h_cback_common:
->>>>>>> v5.0.3.19-rc2
+@@ -807,13 +1139,102 @@ __h_cback_common:
  				@ another callback
  	MOV	lr, a1
  	LDR	a1, [lr], #4	@ Get user PSR
@@ -17242,11 +17198,7 @@ index 2109ed1..d7e7a86 100644
  
  	@ Setup a USR mode stack for the signal handler and pthread
  	@ context switcher. Should be called in USR, SVC or IRQ mode.
-<<<<<<< HEAD
-@@ -840,6 +1238,9 @@ __setup_signalhandler_stack:
-=======
-@@ -840,6 +1244,9 @@ __setup_signalhandler_stack:
->>>>>>> v5.0.3.19-rc2
+@@ -840,6 +1261,9 @@ __setup_signalhandler_stack:
  	MOVNE	pc, lr
  
  	ADD	a1, a3, #GBL_SIGNALHANDLER_SP
@@ -17256,11 +17208,7 @@ index 2109ed1..d7e7a86 100644
  	TEQ	pc, pc
  	MOVNE	a2, pc
  	MRSEQ	a2, CPSR
-<<<<<<< HEAD
-@@ -848,6 +1249,34 @@ __setup_signalhandler_stack:
-=======
-@@ -848,6 +1255,34 @@ __setup_signalhandler_stack:
->>>>>>> v5.0.3.19-rc2
+@@ -848,6 +1272,34 @@ __setup_signalhandler_stack:
  	LDMIANE	a1, {sp}^	@ Not USR mode, set USR sp
  	LDREQ	sp, [a1, #0]	@ USR mode
  	MOV	pc, lr
@@ -17295,11 +17243,7 @@ index 2109ed1..d7e7a86 100644
  .L11:
  	WORD	__ul_global
  	DECLARE_FUNCTION __setup_signalhandler_stack
-<<<<<<< HEAD
-@@ -863,10 +1292,25 @@ __h_exit:
-=======
-@@ -863,10 +1298,25 @@ __h_exit:
->>>>>>> v5.0.3.19-rc2
+@@ -863,10 +1315,25 @@ __h_exit:
  	@ can not be trusted as we come here when OS_Exit is called
  	@ and this can be from anywhere (including the <Alt><Break>
  	@ TaskManager implementation).
@@ -17329,11 +17273,7 @@ index 2109ed1..d7e7a86 100644
  	DECLARE_FUNCTION __h_exit
  
  @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-<<<<<<< HEAD
-@@ -908,8 +1352,7 @@ __h_sigalrm:
-=======
-@@ -908,8 +1358,7 @@ __h_sigalrm:
->>>>>>> v5.0.3.19-rc2
+@@ -908,8 +1375,7 @@ __h_sigalrm:
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
  	@ Calculate delay in csecs between successive calls
@@ -17343,11 +17283,7 @@ index 2109ed1..d7e7a86 100644
  	ADD	a1, a1, #1
  	@ Function to call
  	ADR	a2, __h_sigalrm_init
-<<<<<<< HEAD
-@@ -939,6 +1382,7 @@ __h_sigalrm_init:
-=======
-@@ -939,6 +1388,7 @@ __h_sigalrm_init:
->>>>>>> v5.0.3.19-rc2
+@@ -939,6 +1405,7 @@ __h_sigalrm_init:
  
  #if PIC
  	.data
@@ -17355,11 +17291,7 @@ index 2109ed1..d7e7a86 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-<<<<<<< HEAD
-@@ -977,8 +1421,7 @@ __h_sigvtalrm:
-=======
-@@ -977,8 +1427,7 @@ __h_sigvtalrm:
->>>>>>> v5.0.3.19-rc2
+@@ -977,8 +1444,7 @@ __h_sigvtalrm:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -17369,11 +17301,7 @@ index 2109ed1..d7e7a86 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigvtalrm_init
  	MOV	a3, ip
-<<<<<<< HEAD
-@@ -1006,6 +1449,7 @@ __h_sigvtalrm_init:
-=======
-@@ -1006,6 +1455,7 @@ __h_sigvtalrm_init:
->>>>>>> v5.0.3.19-rc2
+@@ -1006,6 +1472,7 @@ __h_sigvtalrm_init:
  
  #if PIC
  	.data
@@ -17381,11 +17309,7 @@ index 2109ed1..d7e7a86 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-<<<<<<< HEAD
-@@ -1045,8 +1489,7 @@ __h_sigprof:
-=======
-@@ -1045,8 +1495,7 @@ __h_sigprof:
->>>>>>> v5.0.3.19-rc2
+@@ -1045,8 +1512,7 @@ __h_sigprof:
  	TEQEQ	a2, #0
   PICEQ "LDMFDEQ	sp!, {a1, a2, a3, v4, pc}"
   PICNE "LDMFDEQ	sp!, {a1, a2, a3, pc}"
@@ -17395,11 +17319,7 @@ index 2109ed1..d7e7a86 100644
  	ADD	a1, a1, #1
  	ADR	a2, __h_sigprof_init
  	MOV	a3, ip
-<<<<<<< HEAD
-@@ -1074,6 +1517,7 @@ __h_sigprof_init:
-=======
-@@ -1074,6 +1523,7 @@ __h_sigprof_init:
->>>>>>> v5.0.3.19-rc2
+@@ -1074,6 +1540,7 @@ __h_sigprof_init:
  
  #if PIC
  	.data
@@ -17407,11 +17327,7 @@ index 2109ed1..d7e7a86 100644
  #endif
  
  	@ Set to one to prevent multiple CallEverys being set up.
-<<<<<<< HEAD
-@@ -1083,6 +1527,7 @@ __h_sigprof_sema:
-=======
-@@ -1083,6 +1533,7 @@ __h_sigprof_sema:
->>>>>>> v5.0.3.19-rc2
+@@ -1083,6 +1550,7 @@ __h_sigprof_sema:
  	DECLARE_OBJECT __h_sigprof_sema
  
  	.data
