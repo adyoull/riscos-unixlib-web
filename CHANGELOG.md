@@ -5,6 +5,13 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-web87 (unreleased, experimental, browser only; branch mwc)
+
+- malloc's cache for each thread (P39, P43, P103) fills by 2 blocks of a size the
+  first time, then 4, 8 and so on to half of what it may keep. It took half at once,
+  up to 32 blocks of 16 KB, so about a dozen threads that hardly allocate held 17 MB
+  in each of Strada's page tasks.
+
 ## 5.0.3.19-web86 (unreleased, experimental, browser only; branch mwc)
 
 - **`int __ul_mmap_slot_info (unsigned int out[4])`**: how full the slot of a
