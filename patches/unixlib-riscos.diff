@@ -1,5 +1,5 @@
 diff --git a/gcc4/recipe/files/gcc/libunixlib/Makefile.am b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
-index e887b17a6..510a1e3ff 100644
+index e887b17a6..6c8079f87 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 +++ b/gcc4/recipe/files/gcc/libunixlib/Makefile.am
 @@ -151,10 +151,12 @@ fenv_src = \
@@ -335,7 +335,7 @@ index e887b17a6..510a1e3ff 100644
 +unixlib_asm_objs = $(patsubst %.s,%.lo,$(notdir $(filter %.s,$(libunixlib_la_SOURCES))))
 +$(unixlib_asm_objs) crt0.o gcrt0.o sul.o pthticker.o: $(unixlib_asm_deps)
 +
-+libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 23:3:18 -Wl,--version-script -Wl,$(top_srcdir)/vscript
++libunixlib_la_LDFLAGS = -Wc,-lgcc_s -Wc,-nostdlib -version-info 24:0:19 -Wl,--version-script -Wl,$(top_srcdir)/vscript
  
  libm_la_SOURCES = libm-support/libm.c
  
@@ -786,7 +786,7 @@ index d27945a40..dc9707ab6 100644
        if (link_count >= SYMLINK_MAX_LINKS)
  	{
 diff --git a/gcc4/recipe/files/gcc/libunixlib/configure.ac b/gcc4/recipe/files/gcc/libunixlib/configure.ac
-index 53fe31ce1..fe5ed5d04 100644
+index 53fe31ce1..554187b5f 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/configure.ac
 +++ b/gcc4/recipe/files/gcc/libunixlib/configure.ac
 @@ -5,7 +5,7 @@ dnl Process this file with autoconf to produce a configure script
@@ -794,7 +794,7 @@ index 53fe31ce1..fe5ed5d04 100644
  
  AC_PREREQ(2.64)
 -AC_INIT([RISC OS UnixLib C Runtime Library], 5.0, [http://gccsdk.riscos.info/], [libunixlib])
-+AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-rc2-web82, [riscos-unixlib-web (private): not for public reports], [libunixlib])
++AC_INIT([RISC OS UnixLib C Runtime Library], 5.0.3.19-web87, [riscos-unixlib-web (private): not for public reports], [libunixlib])
  AC_CONFIG_SRCDIR([assert/assert.c])
  AC_CONFIG_HEADER(config.h)
  
@@ -823,12 +823,12 @@ index a16a82f4c..af58de6fa 100644
  crt1_data:
  	.word	_init			@ #0
 diff --git a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
-index 7775d5614..f8e249caf 100644
+index 7775d5614..8c3777a30 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 +++ b/gcc4/recipe/files/gcc/libunixlib/doc/UnixLib/Help
 @@ -1,4 +1,4 @@
 -                                UnixLib 5.0
-+                         UnixLib 5.0.3.19-rc2-web82
++                         UnixLib 5.0.3.19-web87
                                  ~~~~~~~~~~~
  
  This document provides a VERY short introduction to UnixLib, and only covers
@@ -1667,10 +1667,10 @@ index 000000000..f9d077a95
 +#endif
 diff --git a/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h
 new file mode 100644
-index 000000000..0739b75a8
+index 000000000..496d8a015
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/incl-local/internal/mwc.h
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,232 @@
 +/* 2026 (P14): MWC (MultiWorkerCores), the Multicore project's module that
 +   runs threads on the other cores.  Its interface: Multicore/mwc/
 +   INTERFACE.md (level 1).  Copyright (c) 2026 UnixLib Developers.  */
@@ -1898,6 +1898,7 @@ index 000000000..0739b75a8
 +
 +/* sysconf (_SC_NPROCESSORS_ONLN) with UnixLib$MWC=1: workers + 1, or 0.  */
 +extern int __ul_mwc_processors (void);
++extern int __ul_mwc_workers (void);
 +
 +#endif
 +
@@ -3969,7 +3970,7 @@ index 08110ea05..acf665ed5 100644
  __END_DECLS
  
 diff --git a/gcc4/recipe/files/gcc/libunixlib/include/pthread.h b/gcc4/recipe/files/gcc/libunixlib/include/pthread.h
-index 6879876b1..6eb8b034d 100644
+index 6879876b1..260675824 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/include/pthread.h
 +++ b/gcc4/recipe/files/gcc/libunixlib/include/pthread.h
 @@ -24,99 +24,14 @@
@@ -4120,7 +4121,7 @@ index 6879876b1..6eb8b034d 100644
  /* Condition variables */
  
  /* Static default initialiser for a pthread_cond_t */
-@@ -490,6 +433,20 @@ extern int pthread_getname_np (pthread_t thread_id,
+@@ -490,6 +433,26 @@ extern int pthread_getname_np (pthread_t thread_id,
  extern int pthread_getattr_np (pthread_t thread_id,
  			       pthread_attr_t *attr);
  
@@ -4133,15 +4134,21 @@ index 6879876b1..6eb8b034d 100644
 +   - the system variable UnixLib$MWC set to 1 does the same for every
 +     program started while it's set (read once, at the first
 +     pthread_create or sysconf (_SC_NPROCESSORS_ONLN)).
-+   All are ignored when MWC (0.02 or later) isn't loaded.  */
++   All are ignored when MWC (0.02 or later) isn't loaded.
++   sysconf (_SC_NPROCESSORS_ONLN) counts MWC's worker cores only after one
++   of those two requests: a program that uses only the attribute is told 1
++   (or UnixLib$Processors), and can call pthread_mwc_workers_np.  */
 +extern int pthread_attr_setmwc_np (pthread_attr_t *attr, int on);
 +extern int pthread_attr_getmwc_np (const pthread_attr_t *attr, int *on);
 +extern int pthread_mwc_default_np (int on);
++/* (5.0.3.19) The worker cores a thread can ask for with
++   pthread_attr_setmwc_np, 3 on a Pi 4; 0 without MWC.  Changes nothing.  */
++extern int pthread_mwc_workers_np (void);
 +
  #endif /* __USE_GNU */
  
  /*
-@@ -509,6 +466,11 @@ int
+@@ -509,6 +472,11 @@ int
  pthread_resume_thread(pthread_t thread);
  
  /* Return the registers for the given thread.  */
@@ -10433,10 +10440,10 @@ index b83909ded..4132a3a52 100644
  }
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mwc.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mwc.c
 new file mode 100644
-index 000000000..8b498b7cc
+index 000000000..5c45578a9
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mwc.c
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,254 @@
 +/* 2026 (P14): asking for threads on other cores (MWC).
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -10664,6 +10671,21 @@ index 000000000..8b498b7cc
 +#endif
 +}
 +
++/* 2026 (P187, asked for by the QEMU port): how many other cores a thread
++   can ask for.  Only asks: nothing is set, and no thread is made.  */
++int
++pthread_mwc_workers_np (void)
++{
++#if defined(__ARM_EABI__) && !defined(__TARGET_SCL__)
++  int saved = errno;
++  int n = __ul_mwc_workers ();
++  errno = saved;
++  return n;
++#else
++  return 0;
++#endif
++}
++
 +int
 +pthread_attr_getmwc_np (const pthread_attr_t *attr, int *on)
 +{
@@ -10678,10 +10700,10 @@ index 000000000..8b498b7cc
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
 new file mode 100644
-index 000000000..190dc7431
+index 000000000..5b68dc1f7
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/pthread/mwcrun.c
-@@ -0,0 +1,2874 @@
+@@ -0,0 +1,2934 @@
 +/* 2026 (P17): threads on the other cores (MWC), gate 5: running them.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -12598,6 +12620,54 @@ index 000000000..190dc7431
 +		   &state) != NULL;
 +}
 +
++/* 2026 (P185, from Multicore): aux thread T has ended (killed, or gone,
++   if KILLED) without going through pthread_exit: a bare OS_Exit, which
++   MWC makes the end of the thread, or MWC_Kill.  Do what pthread_exit
++   would have: count it out, and wake a core-0 thread joining it, which
++   waited for ever and stopped the desktop.  With the hold taken; not for
++   a fault (handle_faults).  */
++static void
++aux_ended_early (pthread_t t, int killed)
++{
++  if (t->mwc_exited)
++    return;
++  t->mwc_exited = 1;
++  t->ret = killed ? PTHREAD_CANCELED : NULL;
++  if (t->detachstate == PTHREAD_CREATE_DETACHED)
++    t->mwc_zombie = 1;
++  if (__ul_global.pthread_num_running_threads > 0)
++    __ul_global.pthread_num_running_threads--;
++  if (t->joined != NULL && !t->joined->mwc_aux
++      && t->joined->state == STATE_JOIN)
++    __pthread_wake (t->joined);
++}
++
++/* On core 0, from the idle thread: look for such threads, but only while
++   something here waits for one (a join, or the main thread after its
++   pthread_exit).  MWC is asked, rather than its state word read: the word
++   is gone after Wimp_CloseDown.  */
++static void
++find_ended_early (void)
++{
++  __pthread_disable_ints ();
++  for (pthread_t t = aux_list; t; t = t->mwc_next)
++    {
++      int state = 0;
++      if (t->mwc_exited || t->mwc_handle == 0
++	  || !(rt.main_waits
++	       || (t->joined != NULL && !t->joined->mwc_aux
++		   && t->joined->state == STATE_JOIN))
++	  || __atomic_load_n (&t->mwc_fault_rec, __ATOMIC_ACQUIRE))
++	continue;
++      if (_swix (MWC_SWI (MWC_ThreadInfo), _IN(0) | _OUT(0), t->mwc_handle,
++		 &state) != NULL)
++	aux_ended_early (t, 1);
++      else if (state == 3 || state == 4)
++	aux_ended_early (t, state == 4);
++    }
++  __pthread_enable_ints ();
++}
++
 +/* pthread_join for an aux thread TOJOIN, already checked and marked as
 +   joined by the caller.  */
 +int
@@ -12678,6 +12748,9 @@ index 000000000..190dc7431
 +	handle_faults ();
 +      return 0;
 +    }
++  __pthread_disable_ints ();
++  aux_ended_early (tojoin, v == 4);	/* (P185) */
++  __pthread_enable_ints ();
 +  aux_free (tojoin);
 +  return 0;
 +}
@@ -13032,6 +13105,7 @@ index 000000000..190dc7431
 +	if (s & (1u << sig))
 +	  raise (sig);
 +    }
++  find_ended_early ();		/* (P185) */
 +  __atomic_thread_fence (__ATOMIC_ACQUIRE);
 +  if (rt.exit_req)
 +    trace ("exit: asked for by an aux thread", rt.exit_req, rt.exit_status);
@@ -13305,6 +13379,17 @@ index 000000000..190dc7431
 +  return rt.parked;
 +}
 +
++/* MWC's worker cores; 0 if MWC isn't loaded or can't be used (P187).  */
++int
++__ul_mwc_workers (void)
++{
++  if (!__atomic_load_n (&__ul_mwc.asked, __ATOMIC_ACQUIRE))
++    __ul_mwc_detect ("MWC_Info");
++  if (!__ul_mwc.present || __ul_mwc.version < 2 || rt.failed)
++    return 0;
++  return (int) __ul_mwc.workers;
++}
++
 +/* sysconf (_SC_NPROCESSORS_ONLN) with UnixLib$MWC=1 and MWC usable: the
 +   worker cores plus this one.  0 otherwise.  */
 +int
@@ -13312,11 +13397,8 @@ index 000000000..190dc7431
 +{
 +  if (!__ul_mwc_read_env () && !__ul_mwc_program_default)
 +    return 0;
-+  if (!__atomic_load_n (&__ul_mwc.asked, __ATOMIC_ACQUIRE))
-+    __ul_mwc_detect ("MWC_Info");
-+  if (!__ul_mwc.present || __ul_mwc.version < 2 || rt.failed)
-+    return 0;
-+  return (int) __ul_mwc.workers + 1;
++  int workers = __ul_mwc_workers ();
++  return workers > 0 ? workers + 1 : 0;
 +}
 +
 +#endif
@@ -21600,7 +21682,7 @@ index 169ee9e76..0ffdbe09a 100644
  	ret = __vfprintf(fp, fmt0, ap);
  	/* FUNLOCKFILE(fp); */
 diff --git a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
-index 46a40ba10..056592c97 100644
+index 46a40ba10..75161c080 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/stdlib/alloc.c
 @@ -741,20 +741,7 @@ extern "C" {
@@ -22186,7 +22268,7 @@ index 46a40ba10..056592c97 100644
  
      if (cp != (char*)MORECORE_FAILURE) {
  
-@@ -3905,6 +4155,544 @@ void *malloc_trim_unlocked (void *state, size_t pad)
+@@ -3905,6 +4155,555 @@ void *malloc_trim_unlocked (void *state, size_t pad)
  #endif
  }
  
@@ -22320,6 +22402,7 @@ index 46a40ba10..056592c97 100644
 +  void *head[TC_BINS + TC_LBINS];
 +  unsigned char count[TC_BINS + TC_LBINS];
 +  unsigned int bytes;		/* (P43) the chunk sizes kept, in all */
++  unsigned char misses[TC_BINS + TC_LBINS];	/* (web87) refills, to 7 */
 +};
 +
 +static int tc_state;		/* 0 not read, 1 off, 2 on */
@@ -22516,12 +22599,22 @@ index 46a40ba10..056592c97 100644
 +}
 +
 +/* With the lock held, after a miss on IDX: take half a size's worth of
-+   blocks of REQ bytes from the heap for the cache.  */
++   blocks of REQ bytes from the heap for the cache.
++
++   (web87, from Strada, 27 Dec) Half a size's worth only once the thread has
++   missed on that size a few times: 2 blocks, then 4, 8 and so on.  Each
++   first use took the lot (up to 32 blocks of 16 KB), so a dozen threads
++   that hardly allocate held 17 MB in a web page's task with next to
++   nothing in it, and there is a task for each tab.  */
 +static void
 +tc_refill_unlocked (mstate av, struct __ul_tcache *tc, int idx, size_t req)
 +{
 +  tc_depth_update ();	/* (P114) */
 +  unsigned int want = tc_limit (idx) / 2;
++  if (want > 2u << tc->misses[idx])
++    want = 2u << tc->misses[idx];
++  if (tc->misses[idx] < 7)
++    tc->misses[idx]++;
 +  for (unsigned int i = 0; i < want; i++)
 +    {
 +      void *m = malloc_unlocked (av, req);
@@ -22731,7 +22824,7 @@ index 46a40ba10..056592c97 100644
  
  /* Standard C malloc interface functions.  Note that we explicitly
     disable contexting switching rather than use a mutex here, because
-@@ -3916,7 +4704,54 @@ void *__malloc (size_t bytes)
+@@ -3916,7 +4715,54 @@ void *__malloc (size_t bytes)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22786,7 +22879,7 @@ index 46a40ba10..056592c97 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = malloc_unlocked (gbl->malloc_state, bytes);
-@@ -3930,6 +4765,88 @@ void __free (void *ptr)
+@@ -3930,6 +4776,88 @@ void __free (void *ptr)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22875,7 +22968,7 @@ index 46a40ba10..056592c97 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    free_unlocked (gbl->malloc_state, ptr);
-@@ -3942,6 +4859,37 @@ void *__realloc (void *ptr, size_t bytes)
+@@ -3942,6 +4870,37 @@ void *__realloc (void *ptr, size_t bytes)
  {
    struct ul_global *gbl = &__ul_global;
  
@@ -22913,7 +23006,7 @@ index 46a40ba10..056592c97 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = realloc_unlocked (gbl->malloc_state, ptr, bytes);
-@@ -3957,6 +4905,12 @@ void *__memalign (size_t alignment, size_t bytes)
+@@ -3957,6 +4916,12 @@ void *__memalign (size_t alignment, size_t bytes)
    void *ptr;
    struct ul_global *gbl = &__ul_global;
  
@@ -22926,7 +23019,7 @@ index 46a40ba10..056592c97 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = memalign_unlocked (gbl->malloc_state, alignment, bytes);
-@@ -3982,6 +4936,22 @@ int __posix_memalign(void **memptr, size_t alignment, size_t size)
+@@ -3982,6 +4947,22 @@ int __posix_memalign(void **memptr, size_t alignment, size_t size)
  }
  weak_alias (__posix_memalign, posix_memalign)
  
@@ -22949,7 +23042,7 @@ index 46a40ba10..056592c97 100644
  void *__valloc (size_t bytes)
  {
    void *ptr;
-@@ -4015,6 +4985,26 @@ void *__calloc (size_t n, size_t elem_size)
+@@ -4015,6 +4996,26 @@ void *__calloc (size_t n, size_t elem_size)
    void *ptr;
    struct ul_global *gbl = &__ul_global;
  
@@ -22976,7 +23069,7 @@ index 46a40ba10..056592c97 100644
    if (gbl->pthread_system_running)
      __pthread_disable_ints ();
    ptr = int_calloc (gbl->malloc_state, n, elem_size);
-@@ -4050,6 +5040,448 @@ int __malloc_trim (size_t bytes)
+@@ -4050,6 +5051,448 @@ int __malloc_trim (size_t bytes)
  }
  weak_alias (__malloc_trim, malloc_trim)
  
@@ -23425,7 +23518,7 @@ index 46a40ba10..056592c97 100644
  
  /*
     There is exactly one instance of this struct in this malloc.
-@@ -4066,4 +5498,5 @@ void __ul_malloc_init (void)
+@@ -4066,4 +5509,5 @@ void __ul_malloc_init (void)
  {
    __ul_global.malloc_state = (void *) &gbl_state;
    malloc_init_state (__ul_global.malloc_state);
@@ -28374,10 +28467,10 @@ index 14d4f3ee6..1c29f4a35 100644
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
 new file mode 100644
-index 000000000..364970699
+index 000000000..7d22598fe
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/mman-pmp.c
-@@ -0,0 +1,1720 @@
+@@ -0,0 +1,1757 @@
 +/* Anonymous memory mappings in UnixLib's own dynamic area.
 +   Copyright (c) 2026 UnixLib Developers.
 +
@@ -29962,6 +30055,43 @@ index 000000000..364970699
 +  return 1;
 +}
 +
++/* (web86) How full the program's slot is (__ul_mmap_in_slot), in pages:
++   OUT [0] the most it may have, [1] mapped now, [2] with memory (it never
++   shrinks), [3] the longest free run.  0 if its memory isn't in its slot.
++   For a program that frees caches before it is full.  Reads only, no lock:
++   pages changing meanwhile may or may not be counted.  */
++int
++__ul_mmap_slot_info (unsigned int *out)
++{
++  if (pmp_state <= 0)
++    return 0;
++  for (int i = 0; i < pmp_count; i++)
++    {
++      const struct pmp *a = &pmps[i];
++      const unsigned char *kind = a->kind;
++      if (!a->slot || !kind)
++	continue;
++      unsigned used = 0, run = 0, most = 0;
++      for (unsigned p = 0; p < a->pages; p++)
++	if (PG_AVAIL (kind[p]))
++	  {
++	    if (++run > most)
++	      most = run;
++	  }
++	else
++	  {
++	    used++;
++	    run = 0;
++	  }
++      out[0] = a->pages;
++      out[1] = used;
++      out[2] = a->top;
++      out[3] = most;
++      return 1;
++    }
++  return 0;
++}
++
 +/* 2026 (P130): for a fatal fault's report (signal/post.c): if ADDR is in
 +   one of UnixLib's mmap areas, which, and what its page is.  0 if not
 +   ours.  Reads only (no lock: the program is ending).  */
@@ -30149,10 +30279,10 @@ index 000000000..c1d8f1f33
 +}
 diff --git a/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
 new file mode 100644
-index 000000000..651573d24
+index 000000000..dd9af157c
 --- /dev/null
 +++ b/gcc4/recipe/files/gcc/libunixlib/sys/shm-own.c
-@@ -0,0 +1,690 @@
+@@ -0,0 +1,774 @@
 +/* Shared memory between programs in one area of UnixLib's own
 +   (riscos-unixlib-web W31).
 +   Copyright (c) 2026 UnixLib Developers.
@@ -30172,9 +30302,16 @@ index 000000000..651573d24
 +   program), as ARMEABISupport 1.08's do; shm_unlink only takes its name
 +   away.
 +
-+   Programs change the description only with thread switches off and no
-+   Wimp_Poll in between, so no other program (they change only at
-+   Wimp_Poll) and no other thread can be part way through a change.
++   Programs change the description only with thread switches off, so no
++   other thread of theirs can be part way through a change.  (W49) That
++   isn't enough for another program: with MWC a thread on a worker core
++   and another task, on core 0, run at the same moment, and two of them
++   took the same object, or the same pages.  So the head has a lock too
++   (area_lock), for all programs.  It is held only for changes to the
++   table and the bitmap, never across a SWI: one from a worker is carried
++   out by core 0, which may be the one waiting for the lock.  So pages are
++   marked in use before they are claimed, and given back before they are
++   marked free; an object that is going has refs of GOING until then.
 +
 +   A descriptor is a number from SHM_FD_BASE, this program's own (a
 +   table below); mmap of it returns the object's address in the area.
@@ -30214,7 +30351,13 @@ index 000000000..651573d24
 +#define HEAD_PAGES 37		/* the head and the object table */
 +#define MAP_PAGE HEAD_PAGES	/* the page-use bitmap */
 +#define FIRST_DATA (MAP_PAGE + 1)
-+#define AREA_MB 64
++/* W50: 128 MB, not 64: three of a browser's tabs, with their pictures of
++   5.7 MB each, filled it.  Only addresses: pages are claimed as needed.
++   The last RESERVE pages are for objects of up to SMALL pages, so that
++   large ones can't leave no room for a message (one was lost).  */
++#define AREA_MB 128
++#define RESERVE 2048
++#define SMALL 256
 +#define NAME_LEN 56
 +
 +struct shm_object
@@ -30236,7 +30379,11 @@ index 000000000..651573d24
 +  void *handler;		/* the area's handler code, in the RMA */
 +  int ap;			/* access privilege for read/write pages */
 +  struct shm_object objects[OBJECTS];
++  /* W49.  After the rest: programs with an older UnixLib don't know of it
++     (they share the area as before, without its protection).  */
++  int lock;			/* 1: a program is changing the above */
 +};
++#define GOING (-1)		/* refs: its pages are being given back */
 +_Static_assert (sizeof (struct shm_head) <= HEAD_PAGES * PAGE,
 +		"the head doesn't fit in HEAD_PAGES");
 +
@@ -30261,6 +30408,31 @@ index 000000000..651573d24
 +  0xE1500000,			/* CMP   r0, r0      V clear */
 +  0xE1A0F00E			/* MOV   pc, lr */
 +};
++
++/* W49: the lock between programs (thread switches are off already).  A
++   program that was stopped with it held would hold up all the others for
++   ever: after a second it is taken from it.  */
++static void
++area_lock (void)
++{
++  unsigned start = 0, now, spins = 0;
++  while (__atomic_exchange_n (&head->lock, 1, __ATOMIC_ACQUIRE))
++    while (__atomic_load_n (&head->lock, __ATOMIC_RELAXED))
++      if (!(++spins & 0xFFF)
++	  && !_swix (OS_ReadMonotonicTime, _OUT (0), &now))
++	{
++	  if (!start)
++	    start = now | 1;
++	  else if ((int) (now - start) > 100)
++	    return;
++	}
++}
++
++static void
++area_unlock (void)
++{
++  __atomic_store_n (&head->lock, 0, __ATOMIC_RELEASE);
++}
 +
 +static int
 +page_list (int reason, unsigned (*list)[3], unsigned n)
@@ -30293,7 +30465,7 @@ index 000000000..651573d24
 +      unsigned want = ((first + n + 255) & ~255u) - head->phys_max, got = 0;
 +      _swix (OS_DynamicArea, _INR (0, 2) | _OUT (2), 23, head->area, want,
 +	     &got);
-+      head->phys_max += got;
++      __atomic_add_fetch (&head->phys_max, got, __ATOMIC_RELAXED);
 +      if (first + n > head->phys_max)
 +	return 0;
 +    }
@@ -30349,8 +30521,10 @@ index 000000000..651573d24
 +static int
 +find_pages (unsigned n)
 +{
-+  unsigned run = 0;
-+  for (unsigned p = FIRST_DATA; p < head->pages; p++)
++  unsigned run = 0, end = head->pages;
++  if (n > SMALL && end > 4 * RESERVE)
++    end -= RESERVE;
++  for (unsigned p = FIRST_DATA; p < end; p++)
 +    {
 +      run = map_test (p) ? 0 : run + 1;
 +      if (run == n)
@@ -30401,10 +30575,16 @@ index 000000000..651573d24
 +  int area, max;
 +  void *base;
 +  unsigned pages = AREA_MB * (1024 * 1024 / PAGE);
-+  if (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
-+	     0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
-+	     code, 0, AREA_NAME, 256, &area, &base, &max))
++  while (_swix (OS_DynamicArea, _INR (0, 9) | _OUT (1) | _OUT (3) | _OUT (5),
++		0, -1, 0, -1, (1 << 7) | (1 << 8) | (1 << 20), pages * PAGE,
++		code, 0, AREA_NAME, 256, &area, &base, &max))
 +    {
++      /* W50: no such run of addresses: half as many will do.  */
++      if (pages > 64 * (1024 * 1024 / PAGE))
++	{
++	  pages /= 2;
++	  continue;
++	}
 +      _swix (OS_Module, _INR (0, 2), 7, 0, code);
 +      return 0;
 +    }
@@ -30481,7 +30661,7 @@ index 000000000..651573d24
 +  else
 +    ok = make_area ();
 +  if (ok)
-+    head->users++;
++    __atomic_add_fetch (&head->users, 1, __ATOMIC_RELAXED);
 +  __pthread_enable_ints ();
 +  state = ok ? 1 : -1;
 +  return ok;
@@ -30504,17 +30684,22 @@ index 000000000..651573d24
 +object_unref (int object)
 +{
 +  struct shm_object *o = &head->objects[object];
-+  if (o->refs <= 0)
-+    return;
-+  if (--o->refs == 0)
++  area_lock ();
++  if (o->refs <= 0 || --o->refs > 0)
 +    {
-+      if (o->pages)
-+	{
-+	  pages_set (o->first, o->pages, 0);
-+	  map_set (o->first, o->pages, 0);
-+	}
-+      memset (o, 0, sizeof *o);
++      area_unlock ();
++      return;
 +    }
++  if (o->pages)
++    {
++      o->refs = GOING;		/* neither found by name nor free */
++      area_unlock ();
++      pages_set (o->first, o->pages, 0);
++      area_lock ();
++      map_set (o->first, o->pages, 0);
++    }
++  memset (o, 0, sizeof *o);
++  area_unlock ();
 +}
 +
 +int
@@ -30527,13 +30712,14 @@ index 000000000..651573d24
 +    return __set_errno (ENAMETOOLONG);
 +
 +  __pthread_disable_ints ();
++  area_lock ();
 +  int object = -1, spare = -1;
 +  for (int i = 0; i < OBJECTS; i++)
 +    {
 +      struct shm_object *o = &head->objects[i];
 +      if (o->refs > 0 && o->name[0] && !strcmp (o->name, name))
 +	object = i;
-+      else if (o->refs <= 0 && spare < 0)
++      else if (o->refs == 0 && spare < 0)
 +	spare = i;
 +    }
 +  int result;
@@ -30542,6 +30728,7 @@ index 000000000..651573d24
 +  else if (object < 0 && !(oflag & O_CREAT))
 +    {
 +      /* W44: perhaps ARMEABISupport's (made while the table was full) */
++      area_unlock ();
 +      __pthread_enable_ints ();
 +      return -2;
 +    }
@@ -30551,6 +30738,7 @@ index 000000000..651573d24
 +	{
 +	  if (spare < 0)
 +	    {
++	      area_unlock ();
 +	      __pthread_enable_ints ();
 +	      static int said;
 +	      if (!said)
@@ -30573,6 +30761,7 @@ index 000000000..651573d24
 +      else
 +	head->objects[object].refs++;
 +    }
++  area_unlock ();
 +  __pthread_enable_ints ();
 +  return result;
 +}
@@ -30584,12 +30773,14 @@ index 000000000..651573d24
 +    return -2;
 +  int found = 0;
 +  __pthread_disable_ints ();
++  area_lock ();
 +  for (int i = 0; i < OBJECTS; i++)
 +    if (head->objects[i].refs > 0 && !strcmp (head->objects[i].name, name))
 +      {
 +	head->objects[i].name[0] = '\0';
 +	found = 1;
 +      }
++  area_unlock ();
 +  __pthread_enable_ints ();
 +  return found ? 0 : -2;
 +}
@@ -30622,7 +30813,11 @@ index 000000000..651573d24
 +  int object = fds[fd - SHM_FD_BASE];
 +  int result = new_fd (object);
 +  if (result >= 0)
-+    head->objects[object].refs++;
++    {
++      area_lock ();
++      head->objects[object].refs++;
++      area_unlock ();
++    }
 +  __pthread_enable_ints ();
 +  return result < 0 ? __set_errno (EMFILE) : result;
 +}
@@ -30647,22 +30842,39 @@ index 000000000..651573d24
 +	result = __set_errno (EBUSY);
 +      else
 +	{
++	  area_lock ();
 +	  int first = find_pages (want);
-+	  if (first < 0 || !pages_set (first, want, 1))
++	  if (first >= 0)
++	    map_set (first, want, 1);
++	  area_unlock ();
++	  if (first < 0)
 +	    result = __set_errno (ENOMEM);
++	  else if (!pages_set (first, want, 1))
++	    {
++	      pages_set (first, want, 0);
++	      area_lock ();
++	      map_set (first, want, 0);
++	      area_unlock ();
++	      result = __set_errno (ENOMEM);
++	    }
 +	  else
 +	    {
-+	      map_set (first, want, 1);
-+	      if (o->pages)
-+		{
-+		  memcpy ((char *) head + (size_t) first * PAGE,
-+			  (char *) head + (size_t) o->first * PAGE,
-+			  (size_t) o->pages * PAGE);
-+		  pages_set (o->first, o->pages, 0);
-+		  map_set (o->first, o->pages, 0);
-+		}
++	      unsigned was_first = o->first, was_pages = o->pages;
++	      if (was_pages)
++		memcpy ((char *) head + (size_t) first * PAGE,
++			(char *) head + (size_t) was_first * PAGE,
++			(size_t) was_pages * PAGE);
++	      area_lock ();
 +	      o->first = first;
 +	      o->pages = want;
++	      area_unlock ();
++	      if (was_pages)
++		{
++		  pages_set (was_first, was_pages, 0);
++		  area_lock ();
++		  map_set (was_first, was_pages, 0);
++		  area_unlock ();
++		}
 +	    }
 +	}
 +    }
@@ -30709,7 +30921,9 @@ index 000000000..651573d24
 +  else
 +    {
 +      result = (char *) head + (size_t) o->first * PAGE + offset;
++      area_lock ();
 +      o->refs++;
++      area_unlock ();
 +      mapped[object]++;
 +    }
 +  __pthread_enable_ints ();
@@ -30790,7 +31004,7 @@ index 000000000..651573d24
 +      }
 +  extern void __unixlib_exit_trace (const char *, int);	/* W47 temporary */
 +  __unixlib_exit_trace ("shm unrefs done, users", head->users);
-+  if (--head->users <= 0)
++  if (__atomic_sub_fetch (&head->users, 1, __ATOMIC_ACQ_REL) <= 0)
 +    {
 +      int area = head->area;
 +      void *code = head->handler;
@@ -35460,7 +35674,7 @@ index 950254e85..f708375ef 100644
  
    struct __unixlib_fd *file_desc = getfd (fd);
 diff --git a/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c b/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c
-index 3da22d333..32383c406 100644
+index 3da22d333..5890b941d 100644
 --- a/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c
 +++ b/gcc4/recipe/files/gcc/libunixlib/unix/ul_getenv.c
 @@ -46,6 +46,45 @@ __getenv_from_os (const char *name, char *buf, size_t buflen, char **call)
@@ -35509,7 +35723,7 @@ index 3da22d333..32383c406 100644
    if (buf == NULL)
      {
        /* Find size of buffer required.  */
-@@ -193,17 +232,121 @@ __getenv_from_env (const char *name)
+@@ -193,17 +232,127 @@ __getenv_from_env (const char *name)
     name doesn't contain a $ then we look the value up in the program's
     private environment.
     Return found value or NULL.  */
@@ -35522,8 +35736,8 @@ index 3da22d333..32383c406 100644
 +   malloc cache at pthread_join); a thread switch on core 0 between the
 +   free and the store could do the same.  Once threads exist, each thread
 +   has its own buffer (thread-specific data, freed when the thread ends),
-+   so a value stays valid until the same thread's calls have replaced it
-+   (web82: eight more values, below).  Before any thread exists, the one buffer is used as
++   so a value stays valid until the same thread's next call, as before for
++   a single thread.  Before any thread exists, the one buffer is used as
 +   before.  */
 +/* 2026 (P157): the key is made under UnixLib's hold, not with
 +   pthread_once.  getenv is called with the hold already taken (by
@@ -35533,38 +35747,37 @@ index 3da22d333..32383c406 100644
 +   thread making the key, which needs the lock, never finished (review
 +   of GTK's report, 20 Dec).  The hold is taken again here (it nests), so
 +   two threads can't both make it.  0 not yet, 1 made, -1 failed.  */
++/* 2026 (P186, asked for by Strada): the last GETENV_KEEP values stay valid,
++   not only the last one.  C allows the next call to change what the last
++   one gave, but ported programs read two variables and then use the
++   first: that was freed memory.  A variable that isn't set takes no
++   place.  */
++#define GETENV_KEEP 8
++struct getenv_ring
++{
++  unsigned int next;		/* the oldest: the next to go */
++  char *value[GETENV_KEEP];
++};
++
 +static pthread_key_t getenv_key;
 +static int getenv_key_ok;
 +
-+/* 2026 (web82): the last GETENV_KEPT values are kept, not one.  C lets the
-+   next getenv overwrite the value, but programs written for other systems
-+   hold two at once, and here the first was already freed: Strada read
-+   "Strada$TabTasks", then "Strada$SlotMemory" (not set), and the first,
-+   "on", no longer matched.  A variable that isn't set takes no place.  */
-+#define GETENV_KEPT 8
-+struct getenv_ring
-+{
-+  char *value[GETENV_KEPT];
-+  unsigned next;
-+};
-+
 +static void
-+getenv_ring_add (struct getenv_ring *ring, char *val)
++getenv_ring_free (void *ring)
 +{
-+  unsigned i = ring->next++ % GETENV_KEPT;
-+  char *old = ring->value[i];
-+  ring->value[i] = val;
-+  free (old);
++  struct getenv_ring *r = ring;
++  for (int i = 0; i < GETENV_KEEP; i++)
++    free (r->value[i]);
++  free (r);
 +}
 +
-+/* A thread's end: its values and their list.  */
 +static void
-+getenv_ring_free (void *arg)
++getenv_ring_add (struct getenv_ring *r, char *val)
 +{
-+  struct getenv_ring *ring = arg;
-+  for (unsigned i = 0; i < GETENV_KEPT; i++)
-+    free (ring->value[i]);
-+  free (ring);
++  char *old = r->value[r->next];
++  r->value[r->next] = val;
++  r->next = (r->next + 1) % GETENV_KEEP;
++  free (old);
 +}
 +
 +static void
@@ -35603,7 +35816,8 @@ index 3da22d333..32383c406 100644
 -
 -      free (buf);
 -      buf = __getenv_from_os (name, NULL, 0, NULL);
-+      static struct getenv_ring first;
++      /* (Kept as it is once threads exist: another may be using them.)  */
++      static struct getenv_ring before_threads;
 +      char *val = __getenv_from_os (name, NULL, 0, NULL);
  
 -      return buf;
@@ -35611,27 +35825,33 @@ index 3da22d333..32383c406 100644
 +	return NULL;
 +      if (!__ul_global.pthread_system_running)
 +	{
-+	  getenv_ring_add (&first, val);
++	  getenv_ring_add (&before_threads, val);
 +	  return val;
 +	}
 +      getenv_key_make ();
 +      if (getenv_key_ok > 0)
 +	{
-+	  struct getenv_ring *ring = pthread_getspecific (getenv_key);
-+	  if (ring == NULL)
++	  struct getenv_ring *r = pthread_getspecific (getenv_key);
++	  if (r == NULL)
 +	    {
-+	      ring = calloc (1, sizeof (*ring));
-+	      if (ring != NULL && pthread_setspecific (getenv_key, ring) != 0)
++	      struct getenv_ring *made = calloc (1, sizeof (*made));
++	      /* (calloc's logging may have called getenv: then there is one.)  */
++	      r = pthread_getspecific (getenv_key);
++	      if (r != NULL)
++		free (made);
++	      else if (made != NULL)
 +		{
-+		  free (ring);
-+		  ring = NULL;
++		  if (pthread_setspecific (getenv_key, made) == 0)
++		    r = made;
++		  else
++		    free (made);
 +		}
 +	    }
-+	  if (ring != NULL)
-+	    getenv_ring_add (ring, val);
++	  if (r != NULL)
++	    getenv_ring_add (r, val);
 +	}
-+      /* (Without a key or a list the value is never freed: a small leak,
-+	 not a buffer another thread may still be reading.)  */
++      /* (Without a key or a ring the value is never freed: a small leak, not a
++	 buffer another thread may still be reading.)  */
 +      return val;
      }
    else

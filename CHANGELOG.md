@@ -5,6 +5,14 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.20-rc1-web88 (unreleased, experimental, browser only; branch mwc)
+
+- **Merged riscos-unixlib 5.0.3.20-rc1:** P188 (on RISC OS on Linux core 0
+  could miss the lock that keeps threads on other cores apart, on processors
+  newer than the Pi 4's), P189 (folders on Fat32FS were listed as empty) and
+  P190 (`UnixLib$CtxCheck` stops a thread in an impossible state).
+- Conflicts: version strings, the test list, CHANGELOG; patches regenerated.
+
 ## 5.0.3.19-web87 (unreleased, experimental, browser only; branch mwc)
 
 - malloc's cache for each thread (P39, P43, P103) fills by 2 blocks of a size the
@@ -632,6 +640,19 @@ How to release: docs/MAINTAINING.md.
     Strada needed D2 too. The check passes on the web build's library,
     `crt0.o` and `gcrt0.o`, its own assembler files included.
 - Conflicts: version strings only.
+## 5.0.3.20-rc1 (2026-12-27, pre-release, tag v5.0.3.20-rc1)
+
+- **RISC OS on Linux: a program with threads on other cores could crash** (P188), on processors newer than the Pi 4's: core 0 could miss the lock that keeps them apart, and `pthread_yield` could save a bad state for the thread. Found by the QEMU port from Chris Gransden's log. Nothing changes on native RISC OS.
+- **Folders on FAT32 drives (Fat32FS) were listed as empty** (P189), so fheroes2 found no maps and !DOSBox no files. Reported by André Timmermans; the cause was found by fheroes2.
+- **`UnixLib$CtxCheck`** also stops a thread that is switched out in an impossible state (P190). Asked for by Multicore.
+- **`PThreadTicker`'s zip** can be opened on Linux and macOS. From riscos-crossdev.
+- **New test:** `DirList`, best run on a FAT32 drive.
+
+**Tested:**
+- **In an emulator:** both faults, which 5.0.3.19 shows and this doesn't.
+- **On the Pi 4 and the ARMX6 (MWC 1.24):** the regression sets RA and RB, and the thread, fault, lock, join and folder tests pass. On the Pi, `HeapCheck` couldn't run: the machine had no address space left, and 5.0.3.19 failed the same way then.
+- **Not yet run where it matters:** on RISC OS on Linux, and on a FAT32 drive.
+
 ## 5.0.3.19 (2026-12-26, tag v5.0.3.19)
 
 5.0.3.19-rc2 with three more changes (P185, P186, P187). libtool `-version-info` 24:0:19 (one new function; the shared library is still `libunixlib.so.5`).

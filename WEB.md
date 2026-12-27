@@ -4,7 +4,7 @@ The UnixLib that Strada, the WebKit browser for RISC OS, is linked with: a
 copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib) with what a
 browser engine needs beyond it. This file covers only what's different here.
 
-**Now: 5.0.3.19-web87** (27 December 2026), on riscos-unixlib 5.0.3.19.
+**Now: 5.0.3.20-rc1-web88** (27 December 2026), on riscos-unixlib 5.0.3.20-rc1.
 
 ## Why a separate library
 
@@ -22,7 +22,7 @@ browser engine needs beyond it. This file covers only what's different here.
   riscos-crossdev, never a shared library.
 - **SharedUnixLibrary is not changed.**
 - **Versions** are riscos-unixlib's version, then `-webN`, such as
-  `5.0.3.19-web87`. Tags are the same with a `v`. The branch is `mwc`.
+  `5.0.3.20-rc1-web88`. Tags are the same with a `v`. The branch is `mwc`.
 - One change per commit, a CHANGELOG entry, `make patches`, `make check`, and a
   test, as docs/MAINTAINING.md says.
 - Keep it close to riscos-unixlib: merge each release or candidate as it comes.
@@ -134,6 +134,7 @@ Lessons for a program using this library on several cores:
 | web85 | 5.0.3.19 | Shared memory: 128 MB of addresses, the last 8 MB kept for small objects, so that messages always have room |
 | web86 | 5.0.3.19 | `__ul_mmap_slot_info`: how full a program's slot is |
 | web87 | 5.0.3.19 | malloc's thread caches fill slowly: 17 MB less in a quiet page task |
+| web88 | 5.0.3.20-rc1 | RISC OS on Linux: core 0 could miss the lock between cores on newer processors. Folders on FAT32 drives are listed |
 
 ## How it began: 5.0.3.4-web1
 
