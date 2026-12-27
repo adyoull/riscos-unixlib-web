@@ -5,6 +5,12 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.19-web86 (unreleased, experimental, browser only; branch mwc)
+
+- **`int __ul_mmap_slot_info (unsigned int out[4])`**: how full the slot of a
+  program that called `__ul_mmap_in_slot` is (limit, mapped, with memory,
+  longest free run, in pages). Strada frees caches before a tab's slot is full.
+
 ## 5.0.3.19-web85 (unreleased, experimental, browser only; branch mwc)
 
 - **"UnixLib shared memory 2" has 128 MB of addresses, not 64** (W50). Three

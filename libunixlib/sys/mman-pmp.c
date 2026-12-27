@@ -1582,6 +1582,43 @@ __pmp_stats (unsigned int *out)
   return 1;
 }
 
+/* (web86) How full the program's slot is (__ul_mmap_in_slot), in pages:
+   OUT [0] the most it may have, [1] mapped now, [2] with memory (it never
+   shrinks), [3] the longest free run.  0 if its memory isn't in its slot.
+   For a program that frees caches before it is full.  Reads only, no lock:
+   pages changing meanwhile may or may not be counted.  */
+int
+__ul_mmap_slot_info (unsigned int *out)
+{
+  if (pmp_state <= 0)
+    return 0;
+  for (int i = 0; i < pmp_count; i++)
+    {
+      const struct pmp *a = &pmps[i];
+      const unsigned char *kind = a->kind;
+      if (!a->slot || !kind)
+	continue;
+      unsigned used = 0, run = 0, most = 0;
+      for (unsigned p = 0; p < a->pages; p++)
+	if (PG_AVAIL (kind[p]))
+	  {
+	    if (++run > most)
+	      most = run;
+	  }
+	else
+	  {
+	    used++;
+	    run = 0;
+	  }
+      out[0] = a->pages;
+      out[1] = used;
+      out[2] = a->top;
+      out[3] = most;
+      return 1;
+    }
+  return 0;
+}
+
 /* 2026 (P130): for a fatal fault's report (signal/post.c): if ADDR is in
    one of UnixLib's mmap areas, which, and what its page is.  0 if not
    ours.  Reads only (no lock: the program is ending).  */
