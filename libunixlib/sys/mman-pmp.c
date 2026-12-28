@@ -1,5 +1,6 @@
 /* Anonymous memory mappings in UnixLib's own dynamic area.
    Copyright (c) 2026 UnixLib Developers.
+   Copyright (c) 2026 Andrew Youll.
 
    2026 (P54): from riscos-unixlib-web (W29, W34, W36, W37, W42, W47c;
    the web tree's file mappings, W33, and thread stacks, W30, stay
@@ -1748,7 +1749,16 @@ __ul_own_stack_free (pthread_t thread)
     return 0;
   int r;
   if (thread->mmap_stack != NULL)
-    (void) __pmp_munmap (thread->mmap_stack, thread->mmap_len, &r);
+    {
+      /* 2026 (P191): the guard is made read/write again first, so its page
+	 goes into the cache with the rest.  munmap gives a PROT_NONE page
+	 back to RISC OS, and the next thread's stack had to claim one: two
+	 SWIs more a thread, each a round trip to core 0 from a worker.  */
+      if (thread->own_stack_guard != 0)
+	(void) __pmp_mprotect (thread->mmap_stack, thread->own_stack_guard,
+			       PROT_READ | PROT_WRITE, &r);
+      (void) __pmp_munmap (thread->mmap_stack, thread->mmap_len, &r);
+    }
   thread->mmap_stack = NULL;
   thread->mmap_len = 0;
   thread->own_stack = 0;

@@ -1,6 +1,7 @@
 /* 2026 (P14): MWC (MultiWorkerCores), the Multicore project's module that
    runs threads on the other cores.  Its interface: Multicore/mwc/
-   INTERFACE.md (level 1).  Copyright (c) 2026 UnixLib Developers.  */
+   INTERFACE.md (level 1).  Copyright (c) 2026 UnixLib Developers.
+   Copyright (c) 2026 Andrew Youll.  */
 
 #ifndef __INTERNAL_MWC_H
 #define __INTERNAL_MWC_H
@@ -62,10 +63,11 @@ extern int __ul_mwc_read_env (void);
 extern int __pthread_mwc_wanted (const pthread_attr_t *attr);
 
 /* 2026 (P16): a stack for THREAD (its stack_size, plus a guard page) from
-   ARMEABISupport_MMapOp, mapped when it's made.  Returns 1 and sets
+   UnixLib's own mmap area, or ARMEABISupport_MMapOp if that can't, mapped
+   when it's made.  Returns 1 and sets
    thread->mmap_stack and mmap_len; 0 if there isn't the memory; -1 if
    the guard page couldn't be made (then nothing is kept: use an ordinary
-   stack, committed).  Only SWIs: no UnixLib lock is taken.  */
+   stack, committed).  */
 extern int __ul_mwc_new_stack (pthread_t thread);
 
 /* Give back THREAD's mmap stack, if it has one (safe in the scheduler:
