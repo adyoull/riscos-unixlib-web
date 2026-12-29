@@ -54,6 +54,10 @@ static void
 __convert_fd_set (int nfds, const fd_set *iset, fd_set *oset, int *max_fd)
 {
 #define WORD_BITS 32
+/* How many bits of word WORD of an fd_set are below NFDS (WORD is one that
+   has some).  */
+#define LAST_WORD_BITS(nfds, word) \
+  ((nfds) - (word) * WORD_BITS < WORD_BITS ? (nfds) - (word) * WORD_BITS : WORD_BITS)
   /* Round up to whole words */
   int words = (nfds + WORD_BITS - 1) / WORD_BITS;
 
@@ -68,16 +72,11 @@ __convert_fd_set (int nfds, const fd_set *iset, fd_set *oset, int *max_fd)
         {
           /* Cast to 'unsigned int' in order to have more efficient code.  */
           int bits;
-	  /*
-	   * FIXME: Is this logic flawed? In Webkit, some of the sockets seem to go
-	   *	    unchecked. Are we testing all relevant bits in all words?
-	   *	    For ARMEABI (GCC 8), check all bits - seems to work better, but we'll
-	   *	    leave the original code for GCC 4.
-	   */
-#ifndef __ARM_EABI__
-	  if ((bits = ((unsigned int)nfds % WORD_BITS)) == 0)
-#endif
-            bits = WORD_BITS;
+	  /* 2026: only the last word stops at NFDS.  This took NFDS % 32 for
+	     every word, so with more than 32 fds most of the first 32 went
+	     unchecked ("In Webkit, some of the sockets seem to go
+	     unchecked", as this said before).  */
+          bits = LAST_WORD_BITS (nfds, words);
 
           while (bits-- > 0)
             {
@@ -120,8 +119,11 @@ __return_fd_set (int nfds, fd_set *iset, const fd_set *oset)
         {
           /* Cast to 'unsigned int' in order to have more efficient code.  */
           int bits;
-          if ((bits = ((unsigned int)nfds % WORD_BITS)) == 0)
-            bits = WORD_BITS;
+          /* 2026 (P192, from Strada): as above.  Here the sockets left out
+             kept the bit they came with, so every one of them waited for
+             was given as ready: Strada's network task never rested once it
+             had an fd of 32 or more, and pages stopped part way.  */
+          bits = LAST_WORD_BITS (nfds, words);
 
           while (bits-- > 0)
             {

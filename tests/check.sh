@@ -12,6 +12,9 @@ echo "== host tests: malloc's large bins (P53)"
 tests/host/malloc/run.sh
 echo "== host tests: thread ticker"
 tests/host/ticker/run.sh
+
+echo "== select with many descriptors (host)"
+tests/host/selectset/run.sh
 echo "== host tests: wide characters (swprintf, wcsftime, wcsto*)"
 tests/host/wchar/run.sh
 echo "== host tests: getservbyname_r and friends"

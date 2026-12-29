@@ -5,6 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.21-rc1-web90 (unreleased, experimental, browser only; branch mwc)
+
+- **`select` and `poll` with a file descriptor of 32 or more (P192):** sockets among
+  the first 32 that had nothing to read or no room to write were given as ready, all
+  the time. The results were copied back a word of 32 at a time, and the last word's
+  number of descriptors was used for every word. From GCCSDK's UnixLib. A program with
+  that many never rested in its main loop (Strada's network task, with HTTP/2: pages
+  stopped part way). For riscos-unixlib too.
+
 ## 5.0.3.21-rc1-web89 (unreleased, experimental, browser only; branch mwc)
 
 riscos-unixlib 5.0.3.20 and 5.0.3.21-rc1 merged (their notes are further down):
