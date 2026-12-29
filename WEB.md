@@ -4,7 +4,7 @@ The UnixLib that Strada, the WebKit browser for RISC OS, is linked with: a
 copy of [riscos-unixlib](https://github.com/adyoull/riscos-unixlib) with what a
 browser engine needs beyond it. This file covers only what's different here.
 
-**Now: 5.0.3.22-rc1-web91** (29 December 2026), on riscos-unixlib 5.0.3.22-rc1.
+**Now: 5.0.3.22-rc2-web92** (29 December 2026), on riscos-unixlib 5.0.3.22-rc2.
 
 ## Why a separate library
 
@@ -22,7 +22,7 @@ browser engine needs beyond it. This file covers only what's different here.
   riscos-crossdev, never a shared library.
 - **SharedUnixLibrary is not changed.**
 - **Versions** are riscos-unixlib's version, then `-webN`, such as
-  `5.0.3.22-rc1-web91`. Tags are the same with a `v`. The branch is `mwc`.
+  `5.0.3.22-rc2-web92`. Tags are the same with a `v`. The branch is `mwc`.
 - One change per commit, a CHANGELOG entry, `make patches`, `make check`, and a
   test, as docs/MAINTAINING.md says.
 - Keep it close to riscos-unixlib: merge each release or candidate as it comes.
@@ -138,6 +138,7 @@ Lessons for a program using this library on several cores:
 | web89 | 5.0.3.21-rc1 | A thread on another core starts and ends much faster: its stack comes from UnixLib's own mmap area (David Sharp) |
 | web90 | 5.0.3.21-rc1 | `select` and `poll` with more than 32 file descriptors: sockets with nothing to read were given as ready |
 | web91 | 5.0.3.22-rc1 | P192 as in riscos-unixlib; `select` and `poll` on duplicated sockets and after `vfork` (P193) |
+| web92 | 5.0.3.22-rc2 | Quitting, and `exec`, with threads busy on other cores (P194 to P197) |
 
 ## How it began: 5.0.3.4-web1
 
