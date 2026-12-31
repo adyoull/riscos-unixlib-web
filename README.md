@@ -23,7 +23,7 @@ changes, so every port links against the same library.
 
 AI (Anthropic's Claude) has been used as a coding assistant on this fork.
 
-**Version: UnixLib 5.0.3.22-web93 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.22 (MWC: threads on the other cores, suspend, priorities on worker cores; GPU waits through UpCall 6; select/poll sleep on an aux thread).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
+**Version: UnixLib 5.0.3.22-web94 (experimental, browser only; see WEB.md), on riscos-unixlib 5.0.3.22 (MWC: threads on the other cores, suspend, priorities on worker cores; GPU waits through UpCall 6; select/poll sleep on an aux thread).** Base: UnixLib 5.0, `gcc4/recipe/files/gcc/libunixlib`
 from [jhamby/riscos-gccsdk](https://github.com/jhamby/riscos-gccsdk) at
 `64c6f81` (2023-08-11). The first commit is that copy, unchanged; every change
 after it is a separate commit.

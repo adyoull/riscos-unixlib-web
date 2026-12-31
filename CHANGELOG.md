@@ -5,6 +5,15 @@ Versions are UnixLib version numbers, continuing from GCCSDK's UnixLib 5.0
 repo were numbered 0.1.x: 0.1.0, and 0.1.1-rc1, the pre-release of 5.0.1.
 How to release: docs/MAINTAINING.md.
 
+## 5.0.3.22-web94 (unreleased, experimental, browser only; branch mwc)
+
+- **A thread on another core that crashed could leave the program stuck.** The signal's
+  handler runs on core 0 for it. One that doesn't want the fault puts the default action
+  back and returns, for the instruction to fault again (JavaScriptCore's does); but the
+  thread has gone, so nothing did, and the program went on without it. The signal is
+  raised again when the handler left the default action, which ends the program.
+- The first such crash's registers, and the code addresses on its stack, go to stderr.
+
 ## 5.0.3.22-web93 (unreleased, experimental, browser only; branch mwc)
 
 - **Merged riscos-unixlib 5.0.3.22:** the same code as rc2; only the tests changed.
